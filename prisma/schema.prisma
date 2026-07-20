@@ -193,17 +193,18 @@ model empleado_horario {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model equipo {
-  id              BigInt    @id @default(autoincrement())
-  nombre          String    @db.VarChar(100)
-  id_campana      BigInt?
-  objetivo        String?
-  estado          String?   @default("activo") @db.VarChar(20)
-  equipo_padre_id BigInt?
-  creado_en       DateTime? @default(now()) @db.Timestamp(6)
-  actualizado_en  DateTime? @default(now()) @db.Timestamp(6)
-  campana         campana?  @relation(fields: [id_campana], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_campana")
-  equipo          equipo?   @relation("equipoToequipo", fields: [equipo_padre_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_padre")
-  other_equipo    equipo[]  @relation("equipoToequipo")
+  id                     BigInt                   @id @default(autoincrement())
+  nombre                 String                   @db.VarChar(100)
+  id_campana             BigInt?
+  objetivo               String?
+  estado                 String?                  @default("activo") @db.VarChar(20)
+  equipo_padre_id        BigInt?
+  creado_en              DateTime?                @default(now()) @db.Timestamp(6)
+  actualizado_en         DateTime?                @default(now()) @db.Timestamp(6)
+  campana                campana?                 @relation(fields: [id_campana], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_campana")
+  equipo                 equipo?                  @relation("equipoToequipo", fields: [equipo_padre_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_padre")
+  other_equipo           equipo[]                 @relation("equipoToequipo")
+  grupo_fusionado_equipo grupo_fusionado_equipo[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -283,13 +284,14 @@ model horario_registro {
   observacion       String?
   creado_en         DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en    DateTime? @default(now()) @db.Timestamp(6)
+  fecha             DateTime? @db.Date
   usuario           usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_horario_registro_empleado")
 
-  @@unique([id_empleado, entrada], map: "unique_empleado_entrada")
   @@index([id_empleado, entrada], map: "idx_horario_registro_empleado_fecha")
   @@index([estado], map: "idx_horario_registro_estado")
   @@index([entrada], map: "idx_horario_registro_fecha")
   @@index([id_empleado, entrada], map: "idx_horario_registro_sin_salida", where: raw("(salida IS NULL)"))
+  @@index([id_empleado, fecha], map: "idx_horario_registro_empleado_dia")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -522,6 +524,7 @@ model usuario {
   chiste_reaccion                                    chiste_reaccion[]
   comision_historial                                 comision_historial[]
   comision_venta                                     comision_venta[]
+  documentos                                         documentos[]
   empleado_horario                                   empleado_horario[]
   feriado                                            feriado[]
   horario_registro                                   horario_registro[]
@@ -530,6 +533,7 @@ model usuario {
   justificacion_justificacion_id_supervisorTousuario justificacion[]           @relation("justificacion_id_supervisorTousuario")
   meta                                               meta[]
   meta_historial                                     meta_historial[]
+  recibos_honorarios                                 recibos_honorarios[]
   reporte_diario_empleado                            reporte_diario_empleado[]
   tarea_tarea_id_creadorTousuario                    tarea[]                   @relation("tarea_id_creadorTousuario")
   tarea_tarea_id_empleadoTousuario                   tarea[]                   @relation("tarea_id_empleadoTousuario")
@@ -633,4 +637,53 @@ model usuario_practicante {
   creado_en      DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en DateTime? @default(now()) @db.Timestamp(6)
   usuario        usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_practicante_usuario")
+}
+
+model grupo_fusionado {
+  id                     BigInt                   @id @default(autoincrement())
+  nombre                 String                   @db.VarChar(100)
+  fecha_fusion           DateTime?                @default(now()) @db.Timestamp(6)
+  creado_en              DateTime?                @default(now()) @db.Timestamp(6)
+  actualizado_en         DateTime?                @default(now()) @db.Timestamp(6)
+  grupo_fusionado_equipo grupo_fusionado_equipo[]
+}
+
+model grupo_fusionado_equipo {
+  id_grupo        BigInt
+  id_equipo       BigInt
+  supervisor_id   BigInt?
+  empleado_ids    Json?           @default("[]")
+  equipo          equipo          @relation(fields: [id_equipo], references: [id], onUpdate: NoAction)
+  grupo_fusionado grupo_fusionado @relation(fields: [id_grupo], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([id_grupo, id_equipo])
+  @@index([id_equipo], map: "idx_gfe_equipo")
+  @@index([id_grupo], map: "idx_gfe_grupo")
+}
+
+model documentos {
+  id             BigInt    @id @default(autoincrement())
+  id_empleado    BigInt
+  nombre_archivo String    @db.VarChar(255)
+  categoria      String    @db.VarChar(100)
+  ruta_archivo   String    @db.VarChar(500)
+  peso_bytes     BigInt?   @default(0)
+  fecha_subida   DateTime? @default(now()) @db.Timestamp(6)
+  usuario        usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_doc_empleado")
+
+  @@index([categoria], map: "idx_doc_categoria")
+  @@index([id_empleado], map: "idx_doc_empleado")
+}
+
+model recibos_honorarios {
+  id                BigInt    @id @default(autoincrement())
+  id_empleado       BigInt
+  mes_facturacion   String    @db.VarChar(20)
+  numero_recibo     String    @unique @db.VarChar(50)
+  monto_total       Decimal   @db.Decimal(12, 2)
+  fecha_declaracion DateTime? @default(now()) @db.Timestamp(6)
+  usuario           usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_recibo_empleado")
+
+  @@index([id_empleado], map: "idx_recibo_empleado")
+  @@index([mes_facturacion], map: "idx_recibo_mes")
 }
