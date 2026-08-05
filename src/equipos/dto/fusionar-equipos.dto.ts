@@ -4,9 +4,9 @@ import { IsString, IsNotEmpty, IsArray } from 'class-validator';
 export class FusionarEquiposDto {
   @IsString()
   @IsNotEmpty()
-  nombre: string = ''; // ✅ Seguro para el linter
+  nombre: string = '';
 
   @IsArray()
   @IsString({ each: true })
-  supervisoresIds: string[] = []; // ✅ Array vacío por defecto
+  equipoIds: string[] = [];
 }

@@ -11,6 +11,12 @@ import { BanosModule } from './banos/banos.module';
 import { AsistenciaModule } from './asistencia/asistencia.module';
 import { DocumentosModule } from './documentos/documentos.module';
 import { RecibosModule } from './recibos/recibos.module';
+import { TipoEmpleadoModule } from './catalogos/tipo-empleado/tipo-empleado.module';
+import { NacionalidadModule } from './catalogos/nacionalidad/nacionalidad.module';
+import { DocIdentidadModule } from './catalogos/doc-identidad/doc-identidad.module';
+import { BancoModule } from './catalogos/banco/banco.module';
+import { TareaCategoriaModule } from './catalogos/tarea-categoria/tarea-categoria.module';
+import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module';
 
 @Module({
   imports: [
@@ -33,6 +39,12 @@ import { RecibosModule } from './recibos/recibos.module';
     AsistenciaModule,
     DocumentosModule,
     RecibosModule,
+    TipoEmpleadoModule,
+    NacionalidadModule,
+    DocIdentidadModule,
+    BancoModule,
+    TareaCategoriaModule,
+    TipoNoticiaModule,
   ],
 })
 export class AppModule {}

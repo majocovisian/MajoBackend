@@ -1,0 +1,105 @@
+import { IsOptional, IsString, IsDateString, MaxLength } from 'class-validator';
+
+export class UpdateUsuarioDto {
+  // Personales
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  nombres?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  apellidos?: string;
+
+  @IsOptional()
+  @IsDateString()
+  fecha_nacimiento?: string;
+
+  @IsOptional()
+  @IsString()
+  direccion?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  url_foto_perfil?: string;
+
+  @IsOptional()
+  id_nacionalidad?: number;
+
+  @IsOptional()
+  id_distrito?: number;
+
+  // Contacto
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  correo_personal?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  telefono?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  whatsapp?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  telefono_emergencia?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  contacto_emergencia?: string;
+
+  // Identidad
+  @IsOptional()
+  id_doc_identidad?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  numero_documento?: string;
+
+  @IsOptional()
+  @IsDateString()
+  fecha_emision?: string;
+
+  @IsOptional()
+  @IsDateString()
+  fecha_vencimiento?: string;
+
+  // Banco
+  @IsOptional()
+  id_banco?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  numero_cuenta?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  cci?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  tipo_moneda?: string;
+
+  // Laboral
+  @IsOptional()
+  id_tipo_empleado?: number;
+
+  @IsOptional()
+  id_campana?: number;
+
+  @IsOptional()
+  id_horario?: number;
+}
