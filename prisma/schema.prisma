@@ -237,7 +237,7 @@ model equipo {
   campana                campana?                 @relation(fields: [id_campana], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_campana")
   equipo                 equipo?                  @relation("equipoToequipo", fields: [equipo_padre_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_padre")
   other_equipo           equipo[]                 @relation("equipoToequipo")
-  supervisor             usuario?                 @relation("equipo_supervisor", fields: [supervisor_id], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_equipo_supervisor")
+  supervisor             usuario?                 @relation("equipo_supervisor", fields: [supervisor_id], references: [id], onUpdate: NoAction, map: "fk_equipo_supervisor")
   equipo_miembro         equipo_miembro[]
   grupo_fusionado_equipo grupo_fusionado_equipo[]
 
@@ -540,7 +540,7 @@ model tarea {
   @@index([id_creador], map: "idx_tarea_creador")
   @@index([id_empleado], map: "idx_tarea_empleado")
   @@index([estado], map: "idx_tarea_estado")
-  @@index([fecha_vencimiento], map: "idx_tarea_vencimiento", where: raw("((estado)::text <> ALL ((ARRAY['completada'::character varying, 'cancelada'::character varying])::text[]))"))
+  @@index([fecha_vencimiento], map: "idx_tarea_vencimiento", where: raw("((estado)::text <> ALL (ARRAY[('completada'::character varying)::text, ('cancelada'::character varying)::text]))"))
 }
 
 model tarea_categoria {
@@ -620,7 +620,7 @@ model usuario {
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
   empleado_horario                                   empleado_horario[]
-  equipo_supervisor                                  equipo[]                 @relation("equipo_supervisor")
+  equipo_supervisor                                  equipo[]                  @relation("equipo_supervisor")
   equipo_miembro                                     equipo_miembro[]
   feriado                                            feriado[]
   horario_registro                                   horario_registro[]
