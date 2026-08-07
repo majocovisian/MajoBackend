@@ -237,7 +237,7 @@ model equipo {
   campana                campana?                 @relation(fields: [id_campana], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_campana")
   equipo                 equipo?                  @relation("equipoToequipo", fields: [equipo_padre_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_padre")
   other_equipo           equipo[]                 @relation("equipoToequipo")
-  supervisor             usuario?                 @relation("equipo_supervisor", fields: [supervisor_id], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_equipo_supervisor")
+  supervisor             usuario?                 @relation("equipo_supervisor", fields: [supervisor_id], references: [id], onUpdate: NoAction, map: "fk_equipo_supervisor")
   equipo_miembro         equipo_miembro[]
   grupo_fusionado_equipo grupo_fusionado_equipo[]
 
@@ -468,16 +468,20 @@ model nacionalidad {
 }
 
 model recibos_honorarios {
-  id                BigInt    @id @default(autoincrement())
-  id_empleado       BigInt
-  mes_facturacion   String    @db.VarChar(20)
-  numero_recibo     String    @unique @db.VarChar(50)
-  monto_total       Decimal   @db.Decimal(12, 2)
-  fecha_declaracion DateTime? @default(now()) @db.Timestamp(6)
-  usuario           usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_recibo_empleado")
+  id              BigInt    @id @default(autoincrement())
+  id_empleado     BigInt
+  mes             Int
+  anio            Int
+  ruta_archivo    String?   @db.VarChar(500)
+  ruta_foto       String?   @db.VarChar(500)
+  nombre_original String?   @db.VarChar(255)
+  estado          String?   @default("subido") @db.VarChar(20)
+  creado_en       DateTime? @default(now()) @db.Timestamp(6)
+  usuario         usuario   @relation(fields: [id_empleado], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_recibo_empleado")
 
+  @@unique([id_empleado, mes, anio], map: "unique_recibo_empleado_mes")
   @@index([id_empleado], map: "idx_recibo_empleado")
-  @@index([mes_facturacion], map: "idx_recibo_mes")
+  @@index([mes, anio], map: "idx_recibo_mes_anio")
 }
 
 model reporte_diario_empleado {
@@ -620,7 +624,7 @@ model usuario {
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
   empleado_horario                                   empleado_horario[]
-  equipo_supervisor                                  equipo[]                 @relation("equipo_supervisor")
+  equipo_supervisor                                  equipo[]                  @relation("equipo_supervisor")
   equipo_miembro                                     equipo_miembro[]
   feriado                                            feriado[]
   horario_registro                                   horario_registro[]

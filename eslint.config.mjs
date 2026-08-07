@@ -35,6 +35,8 @@ export default tseslint.config(
       '@typescript-eslint/require-await' : 'off',
       '@typescript-eslint/no-unsafe-return' : 'off',
       '@typescript-eslint/no-unsafe-call' : 'off',
+      "@typescript-eslint/prefer-promise-reject-errors": "off",
+      "@typescript-eslint/no-require-imports": "off",
       '@typescript-eslint/no-unsafe-argument' : "off",
       'prettier/prettier': ['error', { endOfLine: 'auto' }],
     },
