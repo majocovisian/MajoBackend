@@ -359,6 +359,7 @@ model horario_registro {
   fecha             DateTime? @db.Date
   usuario           usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_horario_registro_empleado")
 
+  @@unique([id_empleado, entrada], map: "unique_empleado_entrada")
   @@index([id_empleado, fecha], map: "idx_horario_registro_empleado_dia")
   @@index([id_empleado, entrada], map: "idx_horario_registro_empleado_fecha")
   @@index([estado], map: "idx_horario_registro_estado")
