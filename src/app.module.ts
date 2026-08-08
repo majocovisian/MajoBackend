@@ -17,6 +17,7 @@ import { DocIdentidadModule } from './catalogos/doc-identidad/doc-identidad.modu
 import { BancoModule } from './catalogos/banco/banco.module';
 import { TareaCategoriaModule } from './catalogos/tarea-categoria/tarea-categoria.module';
 import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module';
+import { TareasModule } from './tareas/tareas.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module'
     BancoModule,
     TareaCategoriaModule,
     TipoNoticiaModule,
+    TareasModule,
   ],
 })
 export class AppModule {}
