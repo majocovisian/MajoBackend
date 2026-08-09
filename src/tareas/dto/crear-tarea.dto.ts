@@ -1,28 +1,25 @@
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CrearTareaDto {
-  @IsString()
-  @IsNotEmpty()
+  @IsString() @IsNotEmpty()
   titulo: string;
 
-  @IsString()
-  @IsOptional()
+  @IsString() @IsOptional()
   descripcion?: string;
 
-  @IsString()
-  @IsOptional()
+  @IsString() @IsOptional()
   categoria?: string;
 
-  @IsString()
-  @IsOptional()
+  @IsString() @IsOptional()
   prioridad?: string;
 
-  @IsString()
-  @IsOptional()
+  @IsString() @IsOptional()
   fechaVencimiento?: string;
 
-  @IsArray()
-  @IsNotEmpty()
+  @IsString() @IsOptional()
+  entregableEsperado?: string;
+
+  @IsArray() @IsNotEmpty()
   asignadosIds: (string | number)[];
 
   @IsOptional()

@@ -1,8 +1,37 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { TareasGateway } from './tareas.gateway';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
 import { EntregarTareaDto } from './dto/actualizar-tarea.dto';
+
+const ESTADO_LABEL: Record<string, string> = {
+  pendiente: 'Pendiente',
+  en_progreso: 'En Progreso',
+  en_revision: 'En Revisión',
+  completada: 'Completada',
+  devuelta: 'Devuelta',
+  cancelada: 'Cancelada',
+};
+
+const PRIORIDAD_LABEL: Record<string, string> = {
+  baja: 'Baja',
+  media: 'Media',
+  alta: 'Alta',
+  critica: 'Crítica',
+};
+
+const ACTIVIDAD_MENSAJE: Record<string, string> = {
+  creada: 'Tarea creada y asignada',
+  iniciada: 'Tarea iniciada por el responsable',
+  enviada: 'Tarea entregada para revisión',
+  aprobada: 'Tarea aprobada',
+  devuelta: 'Tarea devuelta con observaciones',
+  cancelada: 'Tarea cancelada',
+};
 
 @Injectable()
 export class TareasService {
@@ -10,6 +39,8 @@ export class TareasService {
     private readonly prisma: PrismaService,
     private readonly tareasGateway: TareasGateway,
   ) {}
+
+  /* ================= Helpers ================= */
 
   private serializar<T>(data: T): T {
     return JSON.parse(
@@ -19,177 +50,462 @@ export class TareasService {
     );
   }
 
-  // Obtener personas/empleados según la jerarquía de roles
-  async findPersonas(role: string, userId?: string) {
-    const rolNormalizado = role?.toLowerCase();
-
-    // 1. ADMINISTRADOR: Devuelve a todos los perfiles registrados
-    if (rolNormalizado === 'admin' || rolNormalizado === 'administrador') {
-      const perfiles = await this.prisma.usuario_detalle.findMany();
-
-      return this.serializar(
-        perfiles.map((p: any) => ({
-          id: p.id_empleado || p.id,
-          nombreCompleto:
-            `${p.nombres || ''} ${p.apellidos || ''}`.trim() || 'Sin Nombre',
-          cargo: p.cargo || 'Empleado',
-        })),
-      );
+  private parseBigIntId(id: string | number): bigint {
+    const valor = String(id ?? '').trim();
+    if (!valor) throw new BadRequestException('ID no válido');
+    try {
+      return BigInt(valor);
+    } catch {
+      throw new BadRequestException(`ID no válido: ${id}`);
     }
-
-    // 2. SUPERVISOR: Devuelve a los miembros asignados o en su defecto a todos
-    if (
-      (rolNormalizado === 'supervisor' || rolNormalizado === 'jefe') &&
-      userId
-    ) {
-      const miembros = await this.prisma.equipo_miembro.findMany({
-        where: {
-          equipo: {
-            supervisor_id: BigInt(userId),
-          },
-        },
-      });
-
-      const idsEmpleados = miembros.map((m: any) => m.id_empleado);
-
-      // Si no tiene miembros asignados aún en la tabla equipo_miembro, devuelve todos
-      const perfilesEquipo = await this.prisma.usuario_detalle.findMany({
-        where:
-          idsEmpleados.length > 0
-            ? { id_empleado: { in: idsEmpleados } }
-            : {},
-      });
-
-      return this.serializar(
-        perfilesEquipo.map((p: any) => ({
-          id: p.id_empleado || p.id,
-          nombreCompleto:
-            `${p.nombres || ''} ${p.apellidos || ''}`.trim() || 'Sin Nombre',
-          cargo: p.cargo || 'Empleado',
-        })),
-      );
-    }
-
-    // Por defecto devuelve todos los usuarios registrados
-    const perfilesBase = await this.prisma.usuario_detalle.findMany();
-    return this.serializar(
-      perfilesBase.map((p: any) => ({
-        id: p.id_empleado || p.id,
-        nombreCompleto:
-          `${p.nombres || ''} ${p.apellidos || ''}`.trim() || 'Sin Nombre',
-        cargo: p.cargo || 'Empleado',
-      })),
-    );
   }
 
-  async findAll(role: string, userId?: string) {
-    const tareas = await this.prisma.tarea.findMany({
-      orderBy: { creado_en: 'desc' },
+  private normalizarRol(nombre?: string | null): string {
+    const r = (nombre ?? '').toLowerCase();
+    if (r.includes('admin')) return 'admin';
+    if (r.includes('super') || r.includes('jefe')) return 'supervisor';
+    if (r.includes('practic')) return 'practicante';
+    return 'empleado';
+  }
+
+  private normalizarPrioridad(p?: string | null): string {
+    const base = (p ?? 'media')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return ['baja', 'media', 'alta', 'critica'].includes(base) ? base : 'media';
+  }
+
+  private formatearFecha(d?: Date | string | null): string {
+    if (!d) return 'Sin fecha';
+    const fecha = new Date(d);
+    if (isNaN(fecha.getTime())) return 'Sin fecha';
+    return fecha.toLocaleDateString('es-PE', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  }
+
+  private formatearPeso(bytes?: bigint | number | null): string {
+    const b = Number(bytes ?? 0);
+    if (b <= 0) return '—';
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  private readonly includeTarea = {
+    usuario_tarea_id_creadorTousuario: {
+      include: { usuario_detalle: { include: { rol: true, campana: true } } },
+    },
+    usuario_tarea_id_empleadoTousuario: {
+      include: { usuario_detalle: { include: { rol: true, campana: true } } },
+    },
+    tarea_categoria: true,
+    tarea_evidencia: { orderBy: { creado_en: 'desc' as const } },
+    tarea_comentario: {
+      orderBy: { creado_en: 'desc' as const },
       include: {
-        usuario_tarea_id_creadorTousuario: {
-          select: {
-            usuario_detalle: { select: { nombres: true, apellidos: true } },
-          },
-        },
-        usuario_tarea_id_empleadoTousuario: {
-          select: {
-            usuario_detalle: { select: { nombres: true, apellidos: true } },
-          },
-        },
-        tarea_categoria: { select: { nombre: true } },
+        usuario: { include: { usuario_detalle: { include: { rol: true } } } },
       },
+    },
+    tarea_historial: {
+      orderBy: { creado_en: 'desc' as const },
+      include: {
+        usuario: { include: { usuario_detalle: { include: { rol: true } } } },
+      },
+    },
+  };
+
+  /* ================= Mappers (contrato del frontend) ================= */
+
+  private mapearPersona(u: any) {
+    if (!u) {
+      return {
+        id: '0',
+        nombre: 'Sin asignar',
+        rol: 'empleado',
+        departamento: 'General',
+        email: '',
+      };
+    }
+    const d = u.usuario_detalle;
+    return {
+      id: u.id.toString(),
+      nombre: d ? `${d.nombres} ${d.apellidos}`.trim() : 'Sin nombre',
+      rol: this.normalizarRol(d?.rol?.nombre),
+      departamento: d?.campana?.nombre ?? 'General',
+      email: u.correo_empresarial ?? '',
+    };
+  }
+
+  private mapearTarea(t: any) {
+    const comentarios = t.tarea_comentario ?? [];
+    const historial = t.tarea_historial ?? [];
+
+    const comentarioEntrega = comentarios.find(
+      (c: any) => String(c.id_empleado) === String(t.id_empleado),
+    )?.comentario;
+    const comentarioRevision = comentarios.find(
+      (c: any) => String(c.id_empleado) === String(t.id_creador),
+    )?.comentario;
+
+    const enviada = historial.find((h: any) => h.accion === 'enviada');
+    const aprobada = historial.find((h: any) => h.accion === 'aprobada');
+
+    return {
+      id: t.id.toString(),
+      titulo: t.titulo,
+      descripcion: t.descripcion ?? '',
+      categoria: t.tarea_categoria?.nombre ?? undefined,
+      prioridad: PRIORIDAD_LABEL[t.prioridad] ?? 'Media',
+      estado: ESTADO_LABEL[t.estado] ?? 'Pendiente',
+      progreso: t.progreso ?? 0,
+      idCreador: Number(t.id_creador),
+      idEmpleado: Number(t.id_empleado),
+      asignadoA: this.mapearPersona(t.usuario_tarea_id_empleadoTousuario),
+      asignadoPor: this.mapearPersona(t.usuario_tarea_id_creadorTousuario),
+      supervisor: this.mapearPersona(t.usuario_tarea_id_creadorTousuario),
+      fechaCreacion: this.formatearFecha(t.creado_en),
+      fechaVencimiento: t.fecha_vencimiento
+        ? this.formatearFecha(t.fecha_vencimiento)
+        : 'Sin vencimiento',
+      entregadoEn: enviada ? this.formatearFecha(enviada.creado_en) : undefined,
+      aprobadoEn: aprobada ? this.formatearFecha(aprobada.creado_en) : undefined,
+      etiquetas: [
+        PRIORIDAD_LABEL[t.prioridad] ?? 'Media',
+        t.tarea_categoria?.nombre,
+      ].filter(Boolean),
+      entregableEsperado: t.entregable_esperado ?? 'Sin entregable definido',
+      comentarioEntrega,
+      comentarioRevision,
+      evidencias: (t.tarea_evidencia ?? []).map((e: any) => ({
+        id: e.id.toString(),
+        nombre: e.nombre,
+        tipo: e.tipo,
+        peso: this.formatearPeso(e.peso),
+        url: e.ruta,
+        subidoEn: this.formatearFecha(e.creado_en),
+      })),
+      actividad: historial.map((h: any) => ({
+        id: h.id.toString(),
+        autor: h.usuario?.usuario_detalle
+          ? `${h.usuario.usuario_detalle.nombres} ${h.usuario.usuario_detalle.apellidos}`.trim()
+          : 'Sistema',
+        rol: this.normalizarRol(h.usuario?.usuario_detalle?.rol?.nombre),
+        tipo: h.accion,
+        mensaje: h.comentario || ACTIVIDAD_MENSAJE[h.accion] || h.accion,
+        fecha: this.formatearFecha(h.creado_en),
+      })),
+    };
+  }
+
+  /* ================= Personas ================= */
+
+  async findPersonas(role: string, userId?: string) {
+    const rol = this.normalizarRol(role);
+
+    const include = {
+      usuario: { select: { correo_empresarial: true, estado: true } },
+      rol: { select: { nombre: true } },
+      campana: { select: { nombre: true } },
+    };
+    const mapear = (p: any) => ({
+      id: p.id_empleado.toString(),
+      nombre: `${p.nombres} ${p.apellidos}`.trim() || 'Sin nombre',
+      rol: this.normalizarRol(p.rol?.nombre),
+      departamento: p.campana?.nombre ?? 'General',
+      email: p.usuario?.correo_empresarial ?? '',
     });
 
-    return this.serializar(tareas);
+    if (rol === 'admin') {
+      const perfiles = await this.prisma.usuario_detalle.findMany({
+        where: { usuario: { estado: 'activo' } },
+        include,
+        orderBy: { nombres: 'asc' },
+      });
+      return this.serializar(perfiles.map(mapear));
+    }
+
+    if (rol === 'supervisor' && userId) {
+      const supervisorId = this.parseBigIntId(userId);
+      const equipos = await this.prisma.equipo.findMany({
+        where: { supervisor_id: supervisorId },
+        include: { equipo_miembro: { select: { id_empleado: true } } },
+      });
+      const ids = [
+        ...new Set(
+          equipos.flatMap((e) => e.equipo_miembro.map((m) => m.id_empleado)),
+        ),
+      ];
+      const miembros = ids.length
+        ? await this.prisma.usuario_detalle.findMany({
+            where: { id_empleado: { in: ids } },
+            include,
+          })
+        : [];
+      const propio = await this.prisma.usuario_detalle.findUnique({
+        where: { id_empleado: supervisorId },
+        include,
+      });
+      const lista = propio
+        ? [mapear(propio), ...miembros.map(mapear)]
+        : miembros.map(mapear);
+      return this.serializar(lista);
+    }
+
+    if (userId) {
+      const propio = await this.prisma.usuario_detalle.findUnique({
+        where: { id_empleado: this.parseBigIntId(userId) },
+        include,
+      });
+      return propio ? this.serializar([mapear(propio)]) : [];
+    }
+
+    return [];
   }
 
+  /* ================= Listado según rol ================= */
+
+  async findAll(role: string, userId?: string) {
+    const rol = this.normalizarRol(role);
+    const where: any = {};
+
+    if (rol === 'supervisor' && userId) {
+      const supervisorId = this.parseBigIntId(userId);
+      const equipos = await this.prisma.equipo.findMany({
+        where: { supervisor_id: supervisorId },
+        include: { equipo_miembro: { select: { id_empleado: true } } },
+      });
+      const ids = equipos.flatMap((e) =>
+        e.equipo_miembro.map((m) => m.id_empleado),
+      );
+      where.OR = [{ id_creador: supervisorId }, { id_empleado: { in: ids } }];
+    } else if ((rol === 'empleado' || rol === 'practicante') && userId) {
+      where.id_empleado = this.parseBigIntId(userId);
+    }
+
+    const tareas = await this.prisma.tarea.findMany({
+      where,
+      orderBy: { creado_en: 'desc' },
+      include: this.includeTarea,
+    });
+
+    return this.serializar(tareas.map((t) => this.mapearTarea(t)));
+  }
+
+  /* ================= Crear ================= */
+
   async crear(dto: CrearTareaDto) {
-    const tareasCreadas = await this.prisma.$transaction(
+    if (!dto.asignadosIds?.length) {
+      throw new BadRequestException('Selecciona al menos un asignado');
+    }
+
+    const creadorId = this.parseBigIntId(dto.creadorId as string);
+    const creador = await this.prisma.usuario_detalle.findUnique({
+      where: { id_empleado: creadorId },
+      include: { rol: true },
+    });
+    if (!creador) throw new NotFoundException('Creador no encontrado');
+
+    const rolCreador = this.normalizarRol(creador.rol?.nombre);
+    if (rolCreador === 'empleado' || rolCreador === 'practicante') {
+      throw new BadRequestException('Tu rol no puede crear tareas');
+    }
+
+    if (rolCreador === 'supervisor') {
+      const equipos = await this.prisma.equipo.findMany({
+        where: { supervisor_id: creadorId },
+        include: { equipo_miembro: { select: { id_empleado: true } } },
+      });
+      const permitidos = new Set(
+        equipos.flatMap((e) =>
+          e.equipo_miembro.map((m) => m.id_empleado.toString()),
+        ),
+      );
+      const invalido = dto.asignadosIds.find(
+        (id) => !permitidos.has(String(id)),
+      );
+      if (invalido !== undefined) {
+        throw new BadRequestException(
+          `No puedes asignar tareas al empleado ${invalido}: no pertenece a tu equipo`,
+        );
+      }
+    }
+
+    let idCategoria: bigint | null = null;
+    if (dto.categoria) {
+      const cat = await this.prisma.tarea_categoria.upsert({
+        where: { nombre: dto.categoria },
+        update: {},
+        create: { nombre: dto.categoria },
+      });
+      idCategoria = cat.id;
+    }
+
+    const creadas = await this.prisma.$transaction(
       dto.asignadosIds.map((idEmpleado) =>
         this.prisma.tarea.create({
           data: {
             titulo: dto.titulo,
-            descripcion: dto.descripcion,
-            id_creador: dto.creadorId ? BigInt(dto.creadorId) : null,
-            id_empleado: BigInt(idEmpleado),
-            prioridad: dto.prioridad ? dto.prioridad.toLowerCase() : 'media',
+            descripcion: dto.descripcion ?? null,
+            entregable_esperado: (dto as any).entregableEsperado ?? null,
+            id_creador: creadorId,
+            id_empleado: this.parseBigIntId(idEmpleado),
+            id_categoria: idCategoria,
+            prioridad: this.normalizarPrioridad(dto.prioridad),
             fecha_vencimiento: dto.fechaVencimiento
               ? new Date(dto.fechaVencimiento)
               : null,
             estado: 'pendiente',
             progreso: 0,
+            tarea_historial: {
+              create: {
+                id_empleado: creadorId,
+                accion: 'creada',
+                comentario: 'Tarea creada y asignada',
+              },
+            },
           },
+          include: this.includeTarea,
         }),
       ),
     );
 
-    const tareasSerializadas = this.serializar(tareasCreadas);
+    const mapeadas = this.serializar(creadas.map((t) => this.mapearTarea(t)));
+    mapeadas.forEach((t) => this.tareasGateway.notificarCambio('INSERT', t));
+    return mapeadas;
+  }
 
-    tareasSerializadas.forEach((tarea) => {
-      this.tareasGateway.notificarCambio('INSERT', tarea);
+  /* ================= Transiciones (versión segura, sin 500) ================= */
+
+  private async transicionarSegura(
+    id: string,
+    accion: string,
+    data: any,
+    opts?: {
+      comentario?: string;
+      evidenciaNombre?: string;
+      actorEsEmpleado?: boolean;
+    },
+  ) {
+    const tareaId = this.parseBigIntId(id);
+
+    const existente = await this.prisma.tarea.findUnique({
+      where: { id: tareaId },
     });
+    if (!existente) throw new NotFoundException(`Tarea ${id} no encontrada`);
 
-    return tareasSerializadas;
+    // 1) Lo crítico: actualizar la tarea (solo columnas existentes)
+    await this.prisma.tarea.update({ where: { id: tareaId }, data });
+
+    // 2) Registros secundarios: NUNCA deben romper el flujo
+    try {
+      const actor = opts?.actorEsEmpleado
+        ? existente.id_empleado
+        : existente.id_creador;
+
+      if (opts?.comentario) {
+        await this.prisma.tarea_comentario.create({
+          data: {
+            id_tarea: tareaId,
+            id_empleado: actor,
+            comentario: opts.comentario,
+          },
+        });
+      }
+
+      if (opts?.evidenciaNombre) {
+        await this.prisma.tarea_evidencia.create({
+          data: {
+            id_tarea: tareaId,
+            nombre: opts.evidenciaNombre,
+            tipo: 'archivo',
+            ruta: `/uploads/tareas/${tareaId}/${opts.evidenciaNombre}`,
+          },
+        });
+      }
+
+      await this.prisma.tarea_historial.create({
+        data: {
+          id_tarea: tareaId,
+          id_empleado: actor,
+          accion,
+          comentario: opts?.comentario ?? null,
+        },
+      });
+    } catch (e) {
+      console.error('⚠️ No se registró historial/comentario/evidencia:', e);
+    }
+
+    // 3) Respuesta con la misma forma que findAll
+    const completa = await this.prisma.tarea.findUnique({
+      where: { id: tareaId },
+      include: this.includeTarea,
+    });
+    if (!completa) throw new NotFoundException(`Tarea ${id} no encontrada`);
+
+    const tarea = this.serializar(this.mapearTarea(completa));
+    this.tareasGateway.notificarCambio('UPDATE', tarea);
+    return tarea;
   }
 
   async iniciar(id: string) {
-    const actualizada = await this.prisma.tarea.update({
-      where: { id: BigInt(id) },
-      data: { estado: 'en_progreso', progreso: 25 },
+    return this.transicionarSegura(id, 'iniciada', {
+      estado: 'en_progreso',
+      progreso: 25,
     });
-
-    const tarea = this.serializar(actualizada);
-    this.tareasGateway.notificarCambio('UPDATE', tarea);
-    return tarea;
   }
 
   async entregar(id: string, dto: EntregarTareaDto) {
-    const actualizada = await this.prisma.tarea.update({
-      where: { id: BigInt(id) },
-      data: { estado: 'en_revision', progreso: 90 },
-    });
-
-    const tarea = this.serializar(actualizada);
-    this.tareasGateway.notificarCambio('UPDATE', tarea);
-    return tarea;
+    return this.transicionarSegura(
+      id,
+      'enviada',
+      { estado: 'en_revision', progreso: 90 },
+      {
+        comentario: dto.comentario,
+        evidenciaNombre: dto.evidenciaNombre,
+        actorEsEmpleado: true,
+      },
+    );
   }
 
   async aprobar(id: string, comentario: string) {
-    const actualizada = await this.prisma.tarea.update({
-      where: { id: BigInt(id) },
-      data: { estado: 'completada', progreso: 100 },
-    });
-
-    const tarea = this.serializar(actualizada);
-    this.tareasGateway.notificarCambio('UPDATE', tarea);
-    return tarea;
+    return this.transicionarSegura(
+      id,
+      'aprobada',
+      { estado: 'completada', progreso: 100 },
+      { comentario },
+    );
   }
 
   async devolver(id: string, comentario: string) {
-    const actualizada = await this.prisma.tarea.update({
-      where: { id: BigInt(id) },
-      data: { estado: 'devuelta', progreso: 50 },
-    });
-
-    const tarea = this.serializar(actualizada);
-    this.tareasGateway.notificarCambio('UPDATE', tarea);
-    return tarea;
+    return this.transicionarSegura(
+      id,
+      'devuelta',
+      { estado: 'devuelta', progreso: 50 },
+      { comentario },
+    );
   }
 
   async cancelar(id: string) {
-    const actualizada = await this.prisma.tarea.update({
-      where: { id: BigInt(id) },
-      data: { estado: 'cancelada' },
+    return this.transicionarSegura(id, 'cancelada', {
+      estado: 'cancelada',
     });
-
-    const tarea = this.serializar(actualizada);
-    this.tareasGateway.notificarCambio('UPDATE', tarea);
-    return tarea;
   }
 
   async eliminar(id: string) {
-    await this.prisma.tarea.delete({ where: { id: BigInt(id) } });
-    this.tareasGateway.notificarCambio('DELETE', { id });
-    return { success: true, id };
+    const tareaId = this.parseBigIntId(id);
+    try {
+      await this.prisma.tarea.delete({ where: { id: tareaId } });
+      this.tareasGateway.notificarCambio('DELETE', { id });
+      return { success: true, id };
+    } catch (error: any) {
+      if (error?.code === 'P2025') {
+        throw new NotFoundException(`Tarea ${id} no encontrada`);
+      }
+      throw error;
+    }
   }
 }
