@@ -7,16 +7,21 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { mkdirSync } from 'fs';
+import { join } from 'path';
 import { TareasService } from './tareas.service';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
 import { EntregarTareaDto, ComentarioTareaDto } from './dto/actualizar-tarea.dto';
 
 @Controller('tareas')
 export class TareasController {
-  constructor(private readonly tareasService: TareasService) {}
+  constructor(private readonly tareasService: TareasService) { }
 
-  // IMPORTANTE: /tareas/personas DEBE ir ANTES de /tareas (@Get())
   @Get('personas')
   async getPersonas(
     @Query('role') role: string,
@@ -43,12 +48,38 @@ export class TareasController {
     return this.tareasService.iniciar(id);
   }
 
+  // 👇 AHORA RECIBE EL ARCHIVO REAL (multipart/form-data)
   @Patch(':id/entregar')
+  @UseInterceptors(
+    FileInterceptor('archivo', {
+      storage: diskStorage({
+        destination: (req, _file, cb) => {
+          const idTarea = String(req.params.id); // 👈 forzamos a string
+          const dir = join(process.cwd(), 'uploads', 'tareas', idTarea);
+          mkdirSync(dir, { recursive: true });
+          cb(null, dir);
+        },
+        filename: (_req, file, cb) => {
+          const seguro = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+          cb(null, `${Date.now()}_${seguro}`);
+        },
+      }),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
   async entregarTarea(
     @Param('id') id: string,
     @Body() dto: EntregarTareaDto,
+    @UploadedFile() archivo?: any,
   ) {
-    return this.tareasService.entregar(id, dto);
+    const evidencia = archivo
+      ? {
+        nombre: archivo.originalname,
+        ruta: `/uploads/tareas/${id}/${archivo.filename}`,
+        peso: archivo.size,
+      }
+      : undefined;
+    return this.tareasService.entregar(id, dto, evidencia);
   }
 
   @Patch(':id/aprobar')

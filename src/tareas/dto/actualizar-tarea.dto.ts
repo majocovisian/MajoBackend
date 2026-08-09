@@ -1,14 +1,17 @@
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class EntregarTareaDto {
-  @IsString() @IsNotEmpty()
+  @IsString() 
+  @IsNotEmpty()
   comentario: string;
 
-  @IsString() @IsOptional()
+  @IsString() 
+  @IsOptional()
   evidenciaNombre?: string;
 }
 
 export class ComentarioTareaDto {
-  @IsString() @IsNotEmpty()
+  @IsString()
+  @IsOptional()
   comentario: string;
 }

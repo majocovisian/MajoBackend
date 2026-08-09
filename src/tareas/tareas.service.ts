@@ -7,6 +7,8 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { TareasGateway } from './tareas.gateway';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
 import { EntregarTareaDto } from './dto/actualizar-tarea.dto';
+import { existsSync, unlinkSync } from 'fs';
+import { join } from 'path';
 
 const ESTADO_LABEL: Record<string, string> = {
   pendiente: 'Pendiente',
@@ -38,7 +40,7 @@ export class TareasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tareasGateway: TareasGateway,
-  ) {}
+  ) { }
 
   /* ================= Helpers ================= */
 
@@ -241,9 +243,9 @@ export class TareasService {
       ];
       const miembros = ids.length
         ? await this.prisma.usuario_detalle.findMany({
-            where: { id_empleado: { in: ids } },
-            include,
-          })
+          where: { id_empleado: { in: ids } },
+          include,
+        })
         : [];
       const propio = await this.prisma.usuario_detalle.findUnique({
         where: { id_empleado: supervisorId },
@@ -386,7 +388,7 @@ export class TareasService {
     data: any,
     opts?: {
       comentario?: string;
-      evidenciaNombre?: string;
+      evidencia?: { nombre: string; ruta: string; peso: number };
       actorEsEmpleado?: boolean;
     },
   ) {
@@ -416,13 +418,14 @@ export class TareasService {
         });
       }
 
-      if (opts?.evidenciaNombre) {
+      if (opts?.evidencia) {
         await this.prisma.tarea_evidencia.create({
           data: {
             id_tarea: tareaId,
-            nombre: opts.evidenciaNombre,
+            nombre: opts.evidencia.nombre,
             tipo: 'archivo',
-            ruta: `/uploads/tareas/${tareaId}/${opts.evidenciaNombre}`,
+            peso: BigInt(opts.evidencia.peso ?? 0),
+            ruta: opts.evidencia.ruta,
           },
         });
       }
@@ -458,34 +461,44 @@ export class TareasService {
     });
   }
 
-  async entregar(id: string, dto: EntregarTareaDto) {
+  async entregar(
+    id: string,
+    dto: EntregarTareaDto,
+    evidencia?: { nombre: string; ruta: string; peso: number },
+  ) {
     return this.transicionarSegura(
       id,
       'enviada',
       { estado: 'en_revision', progreso: 90 },
-      {
-        comentario: dto.comentario,
-        evidenciaNombre: dto.evidenciaNombre,
-        actorEsEmpleado: true,
-      },
+      { comentario: dto.comentario, evidencia, actorEsEmpleado: true },
     );
   }
 
-  async aprobar(id: string, comentario: string) {
+  async aprobar(id: string, comentario?: string) {
+    const texto = (comentario ?? '').trim();
     return this.transicionarSegura(
       id,
       'aprobada',
       { estado: 'completada', progreso: 100 },
-      { comentario },
+      { comentario: texto || undefined }, 
     );
   }
 
-  async devolver(id: string, comentario: string) {
+  async devolver(id: string, comentario?: string) {
+    const texto = (comentario ?? '').trim();
+    if (!texto) {
+      throw new BadRequestException(
+        'Escribe una observación para devolver la tarea.',
+      );
+    }
+
+    await this.limpiarEvidencias(this.parseBigIntId(id));
+
     return this.transicionarSegura(
       id,
       'devuelta',
       { estado: 'devuelta', progreso: 50 },
-      { comentario },
+      { comentario: texto },
     );
   }
 
@@ -497,8 +510,22 @@ export class TareasService {
 
   async eliminar(id: string) {
     const tareaId = this.parseBigIntId(id);
+
     try {
-      await this.prisma.tarea.delete({ where: { id: tareaId } });
+      const existente = await this.prisma.tarea.findUnique({
+        where: { id: tareaId },
+      });
+      if (!existente) {
+        throw new NotFoundException(`Tarea ${id} no encontrada`);
+      }
+
+      await this.prisma.$transaction([
+        this.prisma.tarea_comentario.deleteMany({ where: { id_tarea: tareaId } }),
+        this.prisma.tarea_evidencia.deleteMany({ where: { id_tarea: tareaId } }),
+        this.prisma.tarea_historial.deleteMany({ where: { id_tarea: tareaId } }),
+        this.prisma.tarea.delete({ where: { id: tareaId } }),
+      ]);
+
       this.tareasGateway.notificarCambio('DELETE', { id });
       return { success: true, id };
     } catch (error: any) {
@@ -506,6 +533,30 @@ export class TareasService {
         throw new NotFoundException(`Tarea ${id} no encontrada`);
       }
       throw error;
+    }
+  }
+
+  private async limpiarEvidencias(tareaId: bigint) {
+    const evidencias = await this.prisma.tarea_evidencia.findMany({
+      where: { id_tarea: tareaId },
+    });
+
+    for (const ev of evidencias) {
+      try {
+        if (ev.ruta) {
+          const relativa = ev.ruta.replace(/^\/uploads\/?/, '');
+          const absoluta = join(process.cwd(), 'uploads', relativa);
+          if (existsSync(absoluta)) unlinkSync(absoluta);
+        }
+      } catch (e) {
+        console.error('⚠️ No se pudo borrar el archivo físico:', e);
+      }
+    }
+
+    if (evidencias.length > 0) {
+      await this.prisma.tarea_evidencia.deleteMany({
+        where: { id_tarea: tareaId },
+      });
     }
   }
 }
