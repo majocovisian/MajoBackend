@@ -63,7 +63,7 @@ export class EstadisticasService {
     return diffMin > TOLERANCIA_MINUTOS ? diffMin : 0;
   }
 
-  // Obtiene empleados segun rol, filtrando por estado y excluyendo rol Admin del listado
+  // Obtiene la lista de empleados segun el rol, filtrando por estado y excluyendo rol Admin del listado
   async getEmpleadosParaFiltro(
     usuarioIdRaw: string | bigint,
     rolRaw: string,
@@ -71,7 +71,6 @@ export class EstadisticasService {
   ) {
     const usuarioId = BigInt(usuarioIdRaw);
     const rol = this.normalizeRol(rolRaw);
-    // activo | inactivo | todos (admin puede ver inactivos; supervisor/empleado solo activos)
     const estado = (estadoRaw || 'activo').toLowerCase().trim();
 
     // Solo Admin puede consultar inactivos/todos; resto siempre activos
@@ -174,7 +173,7 @@ export class EstadisticasService {
     return asignacion?.horario ?? null;
   }
 
-  // NUEVO: resumen completo por ruta /:anio/:mes/:id - datos precalculados listos para pintar
+  // Resumen completo por ruta /:anio/:mes/:id - datos precalculados listos para pintar
   async getResumenPorRuta(
     anio: number,
     mes: number,
@@ -195,7 +194,7 @@ export class EstadisticasService {
     const fechaInicio = new Date(Date.UTC(anio, mes - 1, 1, 0, 0, 0));
     const fechaFin = new Date(Date.UTC(anio, mes - 1, diasDelMes, 23, 59, 59));
 
-    // Consultas en paralelo: empleado, registros, banos, justificaciones y horario vigente
+    // Consultas en paralelo: empleado, registros, banos, TODAS las justificaciones (aprobadas y pendientes) y horario vigente
     const [usuario, registros, banos, justificaciones, horario] =
       await Promise.all([
         this.prisma.usuario_detalle.findUnique({
@@ -232,19 +231,27 @@ export class EstadisticasService {
           },
           select: { fecha: true, tiempo_total: true, exceso: true },
         }),
-        this.prisma.justificacion_dia.findMany({
+        // CAMBIO: Traemos aprobadas Y pendientes (quitamos el filtro estado: 'aprobado')
+        this.prisma.justificacion.findMany({
           where: {
-            fecha: { gte: fechaInicio, lte: fechaFin },
-            justificacion: { id_empleado: idEmpleado },
+            id_empleado: idEmpleado,
+            fecha_inicio: { lte: fechaFin },
+            fecha_fin: { gte: fechaInicio },
+            estado: { in: ['aprobado', 'pendiente'] },
           },
-          select: { fecha: true },
+          select: {
+            estado: true, // Necesitamos el estado para separarlas
+            fecha_inicio: true,
+            fecha_fin: true,
+            justificacion_dia: { select: { fecha: true } },
+          },
         }),
         this.obtenerHorarioVigente(idEmpleado, fechaInicio),
       ]);
 
     if (!usuario) throw new NotFoundException('Empleado no encontrado');
 
-    // Indexar por clave YYYY-MM-DD para acceso O(1) sin ambiguedad de zona horaria
+    // Indexar registros y banos por clave YYYY-MM-DD para acceso O(1) sin ambiguedad de zona horaria
     const registroPorDia = new Map<string, (typeof registros)[number]>();
     for (const r of registros) {
       const k = this.aFechaKey(r.fecha);
@@ -255,18 +262,28 @@ export class EstadisticasService {
       const k = this.aFechaKey(b.fecha);
       if (k) banoPorDia.set(k, b);
     }
+
+    // CAMBIO: Separamos en dos Sets: Aprobadas (morado) y Pendientes (azul)
     const justificadoSet = new Set<string>();
+    const pendienteSet = new Set<string>();
+
     for (const j of justificaciones) {
-      const k = this.aFechaKey(j.fecha);
-      if (k) justificadoSet.add(k);
+      for (const jd of j.justificacion_dia ?? []) {
+        const k = this.aFechaKey(jd.fecha);
+        if (k) {
+          if (j.estado === 'aprobado') {
+            justificadoSet.add(k);
+          } else if (j.estado === 'pendiente') {
+            pendienteSet.add(k);
+          }
+        }
+      }
     }
 
     // Reglas de horario por dia de la semana (0=domingo ... 6=sabado)
     const reglaPorDiaSemana = new Map<
       number,
-      typeof horario extends null
-        ? never
-        : NonNullable<typeof horario>['horario_dias'][number]
+      NonNullable<typeof horario>['horario_dias'][number]
     >();
     if (horario) {
       for (const hd of horario.horario_dias)
@@ -278,7 +295,7 @@ export class EstadisticasService {
       puntual: 0,
       tardanza: 0,
       falta: 0,
-      justificaciones: justificaciones.length,
+      justificaciones: justificadoSet.size,
       tiempoTardanzaMinutos: 0,
       tiempoBanoMinutos: 0,
     };
@@ -294,12 +311,18 @@ export class EstadisticasService {
       const registro = registroPorDia.get(keyDia);
       const bano = banoPorDia.get(keyDia);
       const esJustificado = justificadoSet.has(keyDia);
+      const esPendiente = pendienteSet.has(keyDia); // NUEVO
       const regla = reglaPorDiaSemana.get(diaSemana);
       const esLaborable = regla ? !!regla.es_laborable : false;
 
-      // Determinar estado: justificado > tardanza/puntual (segun calculo) > falta (laborable sin registro) > libre
-      let estado: 'libre' | 'puntual' | 'tardanza' | 'falta' | 'justificado' =
-        'libre';
+      // Determinar estado: justificado (aprobado) > pendiente > tardanza/puntual (calculado) > falta (laborable sin registro) > libre
+      let estado:
+        | 'libre'
+        | 'puntual'
+        | 'tardanza'
+        | 'falta'
+        | 'justificado'
+        | 'pendiente' = 'libre';
       let minutosTardanza = 0;
 
       if (registro) {
@@ -315,6 +338,8 @@ export class EstadisticasService {
 
         if (esJustificado) {
           estado = 'justificado';
+        } else if (esPendiente) {
+          estado = 'pendiente'; // NUEVO: Si hay registro pero está pendiente de aprobación
         } else if (minutosTardanza > 0) {
           estado = 'tardanza';
           kpisMensual.tardanza++;
@@ -323,10 +348,16 @@ export class EstadisticasService {
           estado = 'puntual';
           kpisMensual.puntual++;
         }
-      } else if (esLaborable && !esJustificado) {
-        // Dia laboral sin registro y sin justificacion = FALTA
-        estado = 'falta';
-        kpisMensual.falta++;
+      } else if (esLaborable) {
+        // Dia laboral sin registro
+        if (esJustificado) {
+          estado = 'justificado';
+        } else if (esPendiente) {
+          estado = 'pendiente'; // NUEVO: Si no hay registro pero se solicitó justificación y está pendiente
+        } else {
+          estado = 'falta';
+          kpisMensual.falta++;
+        }
       }
       // Si no es laborable y no hay registro => queda 'libre' (gris)
 
@@ -370,7 +401,7 @@ export class EstadisticasService {
     });
   }
 
-  // Legacy: resumen mensual por query params (se mantiene para compatibilidad con el hook actual)
+  // Legacy: resumen mensual por query params (se mantiene para compatibilidad)
   async getResumenMensual(
     filtros: FiltrosEstadisticasDto,
     usuarioIdRaw: string | bigint,
@@ -421,14 +452,18 @@ export class EstadisticasService {
             justificado: true,
           },
         }),
-        this.prisma.justificacion_dia.findMany({
+        // CAMBIO: Traemos aprobadas y pendientes
+        this.prisma.justificacion.findMany({
           where: {
-            fecha: { gte: fechaInicio, lte: fechaFin },
-            ...(empleadoId
-              ? { justificacion: { id_empleado: BigInt(empleadoId) } }
-              : {}),
+            id_empleado: empleadoId ? BigInt(empleadoId) : undefined,
+            fecha_inicio: { lte: fechaFin },
+            fecha_fin: { gte: fechaInicio },
+            estado: { in: ['aprobado', 'pendiente'] },
           },
-          select: { fecha: true },
+          select: {
+            estado: true,
+            justificacion_dia: { select: { fecha: true } },
+          },
         }),
       ]);
 
@@ -442,10 +477,18 @@ export class EstadisticasService {
         const k = this.aFechaKey(r.fecha);
         if (k) reportePorDia.set(k, r);
       }
+
+      // CAMBIO: Dos sets para el legado
       const justificadoSet = new Set<string>();
+      const pendienteSet = new Set<string>();
       for (const j of justificaciones) {
-        const k = this.aFechaKey(j.fecha);
-        if (k) justificadoSet.add(k);
+        for (const jd of j.justificacion_dia ?? []) {
+          const k = this.aFechaKey(jd.fecha);
+          if (k) {
+            if (j.estado === 'aprobado') justificadoSet.add(k);
+            else if (j.estado === 'pendiente') pendienteSet.add(k);
+          }
+        }
       }
 
       const kpis = {
@@ -453,7 +496,8 @@ export class EstadisticasService {
         puntual: 0,
         tardanza: 0,
         falta: 0,
-        justificaciones: justificaciones.length,
+        justificaciones: justificaciones.filter((j) => j.estado === 'aprobado')
+          .length,
         tiempoTardanzaMinutos: 0,
         tiempoBanoMinutos: 0,
       };
@@ -464,15 +508,24 @@ export class EstadisticasService {
         const keyDia = `${prefijoMes}-${String(dia).padStart(2, '0')}`;
         const registroDia = registroPorDia.get(keyDia);
         const reporteDia = reportePorDia.get(keyDia);
+
         const esJustificado =
           justificadoSet.has(keyDia) || !!reporteDia?.justificado;
+        const esPendiente = pendienteSet.has(keyDia); // NUEVO
 
         let estadoVisual:
-          'libre' | 'puntual' | 'tardanza' | 'falta' | 'justificado' = 'libre';
+          | 'libre'
+          | 'puntual'
+          | 'tardanza'
+          | 'falta'
+          | 'justificado'
+          | 'pendiente' = 'libre';
 
         if (registroDia) {
           kpis.asistencias++;
           if (esJustificado) estadoVisual = 'justificado';
+          else if (esPendiente)
+            estadoVisual = 'pendiente'; // NUEVO
           else if (registroDia.estado === 'falta') {
             kpis.falta++;
             estadoVisual = 'falta';
@@ -487,11 +540,18 @@ export class EstadisticasService {
             kpis.tiempoTardanzaMinutos += reporteDia.tardanza_minutos || 0;
             kpis.tiempoBanoMinutos += reporteDia.exceso_bano || 0;
           }
-        } else if (reporteDia) {
-          kpis.asistencias++;
-          kpis.tiempoTardanzaMinutos += reporteDia.tardanza_minutos || 0;
-          kpis.tiempoBanoMinutos += reporteDia.exceso_bano || 0;
-          estadoVisual = esJustificado ? 'justificado' : 'falta';
+        } else if (reporteDia || esPendiente || esJustificado) {
+          // Modificado para capturar pendientes sin reporte
+          if (esPendiente) {
+            estadoVisual = 'pendiente';
+          } else if (esJustificado) {
+            estadoVisual = 'justificado';
+          } else {
+            kpis.asistencias++;
+            kpis.tiempoTardanzaMinutos += reporteDia?.tardanza_minutos || 0;
+            kpis.tiempoBanoMinutos += reporteDia?.exceso_bano || 0;
+            estadoVisual = 'falta';
+          }
         }
 
         diasCalendario.push({
