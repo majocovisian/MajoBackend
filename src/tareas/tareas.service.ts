@@ -52,6 +52,44 @@ export class TareasService {
     );
   }
 
+  private async idsEmpleadosAsignables(supervisorId: bigint): Promise<bigint[]> {
+    // 1) Equipos propios del supervisor
+    const equiposPropios = await this.prisma.equipo.findMany({
+      where: { supervisor_id: supervisorId },
+      select: { id: true },
+    });
+    const propiosIds = equiposPropios.map((e) => e.id);
+    if (!propiosIds.length) return [];
+
+    const enlacesPropios = await this.prisma.grupo_fusionado_equipo.findMany({
+      where: { id_equipo: { in: propiosIds } },
+      select: { id_grupo: true },
+    });
+    const gruposIds = [...new Set(enlacesPropios.map((e) => e.id_grupo))];
+    if (!gruposIds.length) {
+      const propios = await this.prisma.equipo_miembro.findMany({
+        where: { id_equipo: { in: propiosIds } },
+        select: { id_empleado: true },
+      });
+      return [...new Set(propios.map((m) => m.id_empleado))];
+    }
+
+    const enlaces = await this.prisma.grupo_fusionado_equipo.findMany({
+      where: { id_grupo: { in: gruposIds } },
+      select: { id_equipo: true },
+    });
+    const todosLosEquipos = [
+      ...new Set([...propiosIds, ...enlaces.map((e) => e.id_equipo)]),
+    ];
+
+    const miembros = await this.prisma.equipo_miembro.findMany({
+      where: { id_equipo: { in: todosLosEquipos } },
+      select: { id_empleado: true },
+    });
+
+    return [...new Set(miembros.map((m) => m.id_empleado))];
+  }
+
   private parseBigIntId(id: string | number): bigint {
     const valor = String(id ?? '').trim();
     if (!valor) throw new BadRequestException('ID no válido');
@@ -232,15 +270,7 @@ export class TareasService {
 
     if (rol === 'supervisor' && userId) {
       const supervisorId = this.parseBigIntId(userId);
-      const equipos = await this.prisma.equipo.findMany({
-        where: { supervisor_id: supervisorId },
-        include: { equipo_miembro: { select: { id_empleado: true } } },
-      });
-      const ids = [
-        ...new Set(
-          equipos.flatMap((e) => e.equipo_miembro.map((m) => m.id_empleado)),
-        ),
-      ];
+      const ids = await this.idsEmpleadosAsignables(supervisorId);
       const miembros = ids.length
         ? await this.prisma.usuario_detalle.findMany({
           where: { id_empleado: { in: ids } },
@@ -254,7 +284,8 @@ export class TareasService {
       const lista = propio
         ? [mapear(propio), ...miembros.map(mapear)]
         : miembros.map(mapear);
-      return this.serializar(lista);
+      return this.serializar(lista)
+
     }
 
     if (userId) {
@@ -272,18 +303,25 @@ export class TareasService {
 
   async findAll(role: string, userId?: string) {
     const rol = this.normalizarRol(role);
-    const where: any = {};
+
+    const inicioHoy = new Date();
+    inicioHoy.setHours(0, 0, 0, 0);
+
+    const where: any = {
+      NOT: {
+        estado: 'completada',
+        tarea_historial: {
+          some: { accion: 'aprobada', creado_en: { lt: inicioHoy } },
+        },
+      },
+    };
 
     if (rol === 'supervisor' && userId) {
       const supervisorId = this.parseBigIntId(userId);
-      const equipos = await this.prisma.equipo.findMany({
-        where: { supervisor_id: supervisorId },
-        include: { equipo_miembro: { select: { id_empleado: true } } },
-      });
-      const ids = equipos.flatMap((e) =>
-        e.equipo_miembro.map((m) => m.id_empleado),
-      );
-      where.OR = [{ id_creador: supervisorId }, { id_empleado: { in: ids } }];
+      where.OR = [
+        { id_creador: supervisorId },
+        { id_empleado: supervisorId },
+      ];
     } else if ((rol === 'empleado' || rol === 'practicante') && userId) {
       where.id_empleado = this.parseBigIntId(userId);
     }
@@ -317,14 +355,8 @@ export class TareasService {
     }
 
     if (rolCreador === 'supervisor') {
-      const equipos = await this.prisma.equipo.findMany({
-        where: { supervisor_id: creadorId },
-        include: { equipo_miembro: { select: { id_empleado: true } } },
-      });
       const permitidos = new Set(
-        equipos.flatMap((e) =>
-          e.equipo_miembro.map((m) => m.id_empleado.toString()),
-        ),
+        (await this.idsEmpleadosAsignables(creadorId)).map((i) => i.toString()),
       );
       const invalido = dto.asignadosIds.find(
         (id) => !permitidos.has(String(id)),
@@ -480,7 +512,7 @@ export class TareasService {
       id,
       'aprobada',
       { estado: 'completada', progreso: 100 },
-      { comentario: texto || undefined }, 
+      { comentario: texto || undefined },
     );
   }
 
