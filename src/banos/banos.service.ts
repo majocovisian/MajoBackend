@@ -17,13 +17,10 @@ export class BanosService {
       orderBy: { creado_en: 'desc' },
     });
 
-    // Mapeamos para incluir usuario actual y convertir BigInt a String
     return Promise.all(
       banos.map(async (b) => {
         let usuarioActual: string | null = null;
-
         if (b.estado === 'ocupado') {
-          // Buscamos el turno activo e incluimos los detalles del empleado
           const turnoActivo = await this.prisma.bano_turno.findFirst({
             where: { id_bano: b.id, hora_fin: null },
             include: {
@@ -32,16 +29,13 @@ export class BanosService {
               },
             },
           });
-
           if (turnoActivo?.usuario?.usuario_detalle) {
             const detalle = turnoActivo.usuario.usuario_detalle;
             usuarioActual = `${detalle.nombres} ${detalle.apellidos}`;
           } else if (turnoActivo?.usuario) {
-            // Fallback si no hay detalle pero sí usuario base
             usuarioActual = turnoActivo.usuario.correo_empresarial || 'Usuario';
           }
         }
-
         return {
           id: b.id.toString(),
           nombre: b.nombre,
@@ -64,7 +58,6 @@ export class BanosService {
         estado: 'disponible',
       },
     });
-
     return {
       id: nuevo.id.toString(),
       nombre: nuevo.nombre,
@@ -89,7 +82,6 @@ export class BanosService {
         ...(data.estado && { estado: data.estado }),
       },
     });
-
     return {
       id: actualizado.id.toString(),
       nombre: actualizado.nombre,
@@ -99,20 +91,32 @@ export class BanosService {
     };
   }
 
+  async remove(id: string) {
+    const idBigInt = BigInt(id);
+    const bano = await this.prisma.bano.findUnique({
+      where: { id: idBigInt },
+    });
+    if (!bano) throw new NotFoundException('Baño no encontrado');
+
+    await this.prisma.$transaction([
+      this.prisma.bano_turno.deleteMany({ where: { id_bano: idBigInt } }),
+      this.prisma.bano.delete({ where: { id: idBigInt } }),
+    ]);
+
+    return { success: true, id };
+  }
+
   async ocuparBano(banoId: string, empleadoId: string) {
     const idBigInt = BigInt(banoId);
     const empBigInt = BigInt(empleadoId);
 
-    // Verificar que no haya otro turno activo para este empleado
     const turnoExistente = await this.prisma.bano_turno.findFirst({
       where: { id_empleado: empBigInt, hora_fin: null },
     });
-
     if (turnoExistente) {
       throw new ConflictException('Ya tienes un baño ocupado actualmente');
     }
 
-    // Transacción atómica: Crear turno + Actualizar estado
     const [turno] = await this.prisma.$transaction([
       this.prisma.bano_turno.create({
         data: {
@@ -131,13 +135,10 @@ export class BanosService {
     return { success: true, turnoId: turno.id.toString() };
   }
 
-  // src/banos/banos.service.ts
-
   async liberarBano(banoId: string, empleadoId?: string) {
     const idBigInt = BigInt(banoId);
     const now = new Date();
 
-    // Buscar turno activo: Prioriza empleado si se pasa, sino cualquiera en el baño
     const whereClause = empleadoId
       ? { id_bano: idBigInt, id_empleado: BigInt(empleadoId), hora_fin: null }
       : { id_bano: idBigInt, hora_fin: null };
@@ -145,22 +146,17 @@ export class BanosService {
     const turnoActivo = await this.prisma.bano_turno.findFirst({
       where: whereClause,
     });
-
     if (!turnoActivo) {
-      throw new ConflictException(
-        'No hay turno activo para liberar en este baño',
-      );
+      throw new ConflictException('No hay turno activo para liberar en este baño');
     }
 
     const duracionSegundos = Math.floor(
       (now.getTime() - turnoActivo.hora_inicio.getTime()) / 1000,
     );
 
-    // Normalizar fecha a inicio del día
     const hoy = new Date();
     hoy.setHours(0, 0, 0, 0);
 
-    // Transacción atómica
     await this.prisma.$transaction([
       this.prisma.bano_turno.update({
         where: { id: turnoActivo.id },
@@ -172,7 +168,6 @@ export class BanosService {
       }),
     ]);
 
-    // Acumular en bano_diario (solo si hay empleado válido)
     if (turnoActivo.id_empleado) {
       const diarioExistente = await this.prisma.bano_diario.findUnique({
         where: {
@@ -182,7 +177,6 @@ export class BanosService {
           },
         },
       });
-
       if (diarioExistente) {
         await this.prisma.bano_diario.update({
           where: { id: diarioExistente.id },
@@ -211,11 +205,9 @@ export class BanosService {
   async mantenimientoBano(banoId: string) {
     const idBigInt = BigInt(banoId);
 
-    // Verificar que no haya turnos activos antes de poner en mantenimiento
     const turnoActivo = await this.prisma.bano_turno.findFirst({
       where: { id_bano: idBigInt, hora_fin: null },
     });
-
     if (turnoActivo) {
       throw new ConflictException(
         'No se puede poner en mantenimiento: hay un turno activo',
