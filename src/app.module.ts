@@ -10,7 +10,6 @@ import { EquiposModule } from './equipos/equipos.module';
 import { BanosModule } from './banos/banos.module';
 import { AsistenciaModule } from './asistencia/asistencia.module';
 import { DocumentosModule } from './documentos/documentos.module';
-import { RecibosModule } from './recibos/recibos.module';
 import { TipoEmpleadoModule } from './catalogos/tipo-empleado/tipo-empleado.module';
 import { NacionalidadModule } from './catalogos/nacionalidad/nacionalidad.module';
 import { DocIdentidadModule } from './catalogos/doc-identidad/doc-identidad.module';
@@ -18,6 +17,10 @@ import { BancoModule } from './catalogos/banco/banco.module';
 import { TareaCategoriaModule } from './catalogos/tarea-categoria/tarea-categoria.module';
 import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module';
 import { TareasModule } from './tareas/tareas.module';
+import { HonorariosModule } from './honorarios/honorarios.module';
+import { ComisionVentaModule } from './comision-venta/comision-venta.module';
+import { EstadisticasModule } from './estadisticas/estadisticas.module';
+import { JustificacionesModule } from './justificaciones/justificaciones.module';
 
 @Module({
   imports: [
@@ -39,7 +42,6 @@ import { TareasModule } from './tareas/tareas.module';
     BanosModule,
     AsistenciaModule,
     DocumentosModule,
-    RecibosModule,
     TipoEmpleadoModule,
     NacionalidadModule,
     DocIdentidadModule,
@@ -47,6 +49,10 @@ import { TareasModule } from './tareas/tareas.module';
     TareaCategoriaModule,
     TipoNoticiaModule,
     TareasModule,
+    HonorariosModule,
+    ComisionVentaModule,
+    EstadisticasModule,
+    JustificacionesModule,
   ],
 })
 export class AppModule {}
