@@ -295,7 +295,7 @@ export class JustificacionesService {
 
       // Lanzamos un error 500 con el mensaje real (solo para desarrollo, en producción ocultar detalles)
       throw new BadRequestException(
-        `Error interno al procesar la solicitud: ${error.message}`,
+        `Error interno al procesar la solicitud: ${(error as Error).message}`,
       );
     }
   }

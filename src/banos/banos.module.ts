@@ -1,15 +1,25 @@
 // src/banos/banos.module.ts
 import { Module } from '@nestjs/common';
-import { BanosController } from './banos.controller';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BanosService } from './banos.service';
-import { PrismaModule } from '../prisma/prisma.module'; // Ajusta la ruta si tu PrismaModule está en otro lugar
-import { UpdateBanoDto } from './dto/update-bano.dto';
-import { CreateBanoDto } from './dto/create-bano.dto';
+import { BanosController } from './banos.controller';
+import { BanoGateway } from './bano.gateway';
+import { EstadisticasModule } from '../estadisticas/estadisticas.module';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [
+    EstadisticasModule, // ✅ para inyectar EstadisticasGateway (sin ciclo: estadísticas no importa baños)
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get<string>('JWT_SECRET'),
+      }),
+      inject: [ConfigService],
+    }),
+  ],
   controllers: [BanosController],
-  providers: [BanosService],
-  exports: [BanosService], // Permite usar este servicio en otros módulos si es necesario
+  providers: [BanosService, BanoGateway],
+  exports: [BanosService],
 })
 export class BanosModule {}

@@ -232,7 +232,7 @@ model equipo {
   estado                 String?                  @default("activo") @db.VarChar(20)
   equipo_padre_id        BigInt?
   creado_en              DateTime?                @default(now()) @db.Timestamp(6)
-  actualizado_en         DateTime?                @default(now()) @db.Timestamp(6)
+  actualizado_en         DateTime?                @db.Timestamp(6)
   supervisor_id          BigInt?
   campana                campana?                 @relation(fields: [id_campana], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_campana")
   equipo                 equipo?                  @relation("equipoToequipo", fields: [equipo_padre_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_equipo_padre")
@@ -260,7 +260,7 @@ model equipo_miembro {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model feriado {
   id                    BigInt    @id @default(autoincrement())
-  fecha                 DateTime  @unique @db.Date
+  fecha                 DateTime  @db.Date
   nombre                String    @db.VarChar(200)
   descripcion           String?
   tipo                  String?   @default("feriado") @db.VarChar(20)
@@ -275,9 +275,11 @@ model feriado {
   horas_extras_tipo     String?   @default("simple") @db.VarChar(20)
   creado_en             DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en        DateTime? @default(now()) @db.Timestamp(6)
+  fecha_fin             DateTime? @db.Date
   usuario               usuario?  @relation(fields: [id_empleado], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_feriado_empleado")
 
   @@index([fecha], map: "idx_feriado_fecha")
+  @@index([fecha, fecha_fin], map: "idx_feriado_periodo")
 }
 
 model grupo_fusionado {
@@ -320,9 +322,13 @@ model horario {
   hora_salida      DateTime           @db.Time(6)
   creado_en        DateTime?          @default(now()) @db.Timestamp(6)
   actualizado_en   DateTime?          @default(now()) @db.Timestamp(6)
+  estado           String             @default("activo") @db.VarChar(20)
   empleado_horario empleado_horario[]
   horario_dias     horario_dias[]
+  horario_registro horario_registro[]
   usuario_detalle  usuario_detalle[]
+
+  @@index([estado], map: "idx_horario_estado")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -357,13 +363,16 @@ model horario_registro {
   creado_en         DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en    DateTime? @default(now()) @db.Timestamp(6)
   fecha             DateTime? @db.Date
+  id_horario        BigInt?
   usuario           usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_horario_registro_empleado")
+  horario           horario?  @relation(fields: [id_horario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_horario_registro_horario")
 
   @@unique([id_empleado, entrada], map: "unique_empleado_entrada")
   @@index([id_empleado, fecha], map: "idx_horario_registro_empleado_dia")
   @@index([id_empleado, entrada], map: "idx_horario_registro_empleado_fecha")
   @@index([estado], map: "idx_horario_registro_estado")
   @@index([entrada], map: "idx_horario_registro_fecha")
+  @@index([id_horario], map: "idx_horario_registro_horario")
   @@index([id_empleado, entrada], map: "idx_horario_registro_sin_salida", where: raw("(salida IS NULL)"))
 }
 
@@ -625,7 +634,7 @@ model usuario {
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
   empleado_horario                                   empleado_horario[]
-  equipo_supervisor                                  equipo[]                  @relation("equipo_supervisor")
+  equipo_supervisor                                  equipo[]                 @relation("equipo_supervisor")
   equipo_miembro                                     equipo_miembro[]
   feriado                                            feriado[]
   horario_registro                                   horario_registro[]
@@ -741,7 +750,7 @@ model usuario_practicante {
   actualizado_en DateTime?  @default(now()) @db.Timestamp(6)
   id_instituto   BigInt?
   id_carrera     BigInt?
-  carrera_rel    carrera?   @relation(fields: [id_carrera], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_carrera")
+  carrera_rel        carrera?   @relation(fields: [id_carrera], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_carrera")
   instituto      instituto? @relation(fields: [id_instituto], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_instituto")
   usuario        usuario    @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_practicante_usuario")
 }

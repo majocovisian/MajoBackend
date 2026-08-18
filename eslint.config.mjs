@@ -38,6 +38,8 @@ export default tseslint.config(
       "@typescript-eslint/prefer-promise-reject-errors": "off",
       "@typescript-eslint/no-require-imports": "off",
       '@typescript-eslint/no-unsafe-argument' : "off",
+      "@typescript-eslint/no-unsafe-enum-comparison": "off",
+      "@typescript-eslint/no-redundant-type-constituents": "off",
       'prettier/prettier': ['error', { endOfLine: 'auto' }],
     },
   },

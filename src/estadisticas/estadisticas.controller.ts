@@ -1,11 +1,14 @@
+// src/modules/estadisticas/estadisticas.controller.ts
 import {
   Controller,
   Get,
   Put,
+  Delete,
   Query,
   Param,
   Body,
   ParseIntPipe,
+  ForbiddenException,
 } from '@nestjs/common';
 import { EstadisticasService } from './estadisticas.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -17,7 +20,6 @@ import { ActualizarRegistroDto } from './dto/actualizar-registro.dto';
 export class EstadisticasController {
   constructor(private readonly estadisticasService: EstadisticasService) {}
 
-  // Lista de empleados para el select segun rol del usuario autenticado
   @Get('empleados')
   async getEmpleados(
     @Query('estado') estado: string | undefined,
@@ -30,7 +32,6 @@ export class EstadisticasController {
     );
   }
 
-  // Resumen mensual legacy (query params) - se mantiene para no romper el hook actual
   @Get('resumen-mensual')
   async getResumenMensual(
     @Query() filtros: FiltrosEstadisticasDto,
@@ -43,7 +44,20 @@ export class EstadisticasController {
     );
   }
 
-  // Resumen por ruta: /api/estadisticas/:anio/:mes/:idEmpleado - respuesta completa precalculada
+  @Get('dia/:id/:fecha')
+  async getDetalleDia(
+    @Param('id', ParseIntPipe) idEmpleado: number,
+    @Param('fecha') fecha: string,
+    @CurrentUser() user: { id: string; rol: string },
+  ) {
+    return this.estadisticasService.getDetalleDia(
+      BigInt(idEmpleado),
+      fecha,
+      BigInt(user.id),
+      user.rol,
+    );
+  }
+
   @Get(':anio/:mes/:id')
   async getResumenPorRuta(
     @Param('anio', ParseIntPipe) anio: number,
@@ -60,7 +74,6 @@ export class EstadisticasController {
     );
   }
 
-  // Edita un registro de horario (Supervisor solo entrada, Admin todos los campos)
   @Put('registro/:id')
   async actualizarRegistro(
     @Param('id') id: string,
@@ -73,5 +86,44 @@ export class EstadisticasController {
       BigInt(user.id),
       user.rol,
     );
+  }
+
+  @Delete('registro/:id')
+  async eliminarRegistro(
+    @Param('id') id: string,
+    @CurrentUser() user: { id: string; rol: string },
+  ) {
+    return this.estadisticasService.eliminarRegistro(
+      id,
+      BigInt(user.id),
+      user.rol,
+    );
+  }
+
+  @Get('mensual/:idEmpleado')
+  mensualEmpleado(
+    @Param('idEmpleado') idEmpleado: string,
+    @CurrentUser() user: { id: string; rol: string },
+    @Query('mes') mes?: string,
+  ) {
+    return this.estadisticasService.getResumenMensualEmpleado(
+      BigInt(idEmpleado),
+      mes,
+      BigInt(user.id),
+      user.rol,
+    );
+  }
+
+  @Get('panel-admin')
+  async getPanelAdmin(
+    @Query('periodo') periodo: 'diario' | 'semanal' | 'mensual' = 'semanal',
+    @CurrentUser() user: { id: string; rol: string },
+  ) {
+    // ✅ Normalizar rol (llega "Admin" capitalizado desde el JWT)
+    const rol = (user.rol ?? '').toLowerCase().trim();
+    if (rol !== 'admin') {
+      throw new ForbiddenException('Solo administradores');
+    }
+    return this.estadisticasService.getPanelAdmin(BigInt(user.id), periodo);
   }
 }

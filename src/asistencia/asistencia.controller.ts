@@ -1,73 +1,50 @@
-// src/features/asistencia/controllers/asistencia.controller.ts
-import {
-  Controller,
-  Post,
-  Get,
-  Param,
-  Query,
-  UseGuards,
-  Body,
-} from '@nestjs/common';
-import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard'; // Ajusta la ruta a tu guard real
-import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
-import type { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
-import { AsistenciaService } from 'src/asistencia/asistencia.service';
-import { MarcarAsistenciaDto } from 'src/asistencia/dto/marcar-asistencia.dto';
-import { FiltroAsistenciaDto } from 'src/asistencia/dto/filtro-asistencia.dto';
+// src/asistencia/asistencia.controller.ts
+import { Controller, Get, Post, Body, Param, Query, Req } from '@nestjs/common';
+import { AsistenciaService } from './asistencia.service';
+import { AsistenciaGateway } from './asistencia.gateway';
+import { RegistrarTiempoDto } from './dto/registrar-tiempo.dto';
 
 @Controller('asistencia')
-@UseGuards(JwtAuthGuard)
 export class AsistenciaController {
-  constructor(private readonly asistenciaService: AsistenciaService) {}
+  constructor(
+    private readonly asistenciaService: AsistenciaService,
+    private readonly gateway: AsistenciaGateway,
+  ) {}
 
-  @Post('marcar')
-  marcar(@CurrentUser() user: JwtPayload, @Body() dto: MarcarAsistenciaDto) {
-    return this.asistenciaService.marcar(user, dto);
+  // Fallback REST: marca y avisa por socket
+  @Post('registrar')
+  async registrar(@Req() req: any, @Body() dto: RegistrarTiempoDto) {
+    const registro = await this.asistenciaService.registrarTiempo(
+      BigInt(req.user.id),
+      dto.tipo,
+    );
+    this.gateway.notificarCambio(dto.tipo, BigInt(req.user.id), registro);
+    return registro;
   }
 
-  @Get('hoy')
-  obtenerHoy(@CurrentUser() user: JwtPayload) {
-    return this.asistenciaService.obtenerRegistroHoy(BigInt(user.id_empleado));
+  @Get('estado-dia/:idEmpleado')
+  estadoDia(@Param('idEmpleado') idEmpleado: string) {
+    return this.asistenciaService.obtenerEstadoDelDia(BigInt(idEmpleado));
   }
 
-  @Get('metricas')
-  obtenerMetricas(
-    @CurrentUser() user: JwtPayload,
-    @Query() filtro: FiltroAsistenciaDto,
+  @Get('calendario-semanal/:idEmpleado')
+  calendarioSemanal(
+    @Param('idEmpleado') idEmpleado: string,
+    @Query('fecha') fecha: string,
   ) {
-    return this.asistenciaService.obtenerMetricas(
-      BigInt(user.id_empleado),
-      filtro,
+    return this.asistenciaService.obtenerEstadoCalendarioSemanal(
+      BigInt(idEmpleado),
+      new Date(fecha),
     );
   }
 
-  @Get('calendario')
-  obtenerCalendario(
-    @CurrentUser() user: JwtPayload,
-    @Query() filtro: FiltroAsistenciaDto,
-  ) {
-    return this.asistenciaService.obtenerCalendario(
-      BigInt(user.id_empleado),
-      filtro,
-    );
-  }
-
-  @Get('detalle/:id')
-  obtenerDetalle(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
-    return this.asistenciaService.obtenerDetalle(
-      BigInt(user.id_empleado),
-      BigInt(id),
-    );
-  }
-
-  @Post('sincronizar-bano')
-  sincronizarBano(
-    @CurrentUser() user: JwtPayload,
-    @Body() body: { banoTurnoId: number },
-  ) {
-    return this.asistenciaService.sincronizarBano(
-      BigInt(user.id_empleado),
-      BigInt(body.banoTurnoId),
-    );
+  // Cron: procesa y avisa cada salida automática
+  @Post('salida-automatica')
+  async salidaAutomatica() {
+    const resultados = await this.asistenciaService.procesarSalidaAutomatica();
+    for (const reg of resultados) {
+      this.gateway.notificarCambio('salida_automatica', reg.id_empleado, reg);
+    }
+    return resultados;
   }
 }

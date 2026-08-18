@@ -8,15 +8,16 @@ import {
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 
-// Gateway de Socket.IO para justificaciones en tiempo real (patron identico a comisiones)
+// Gateway de Socket.IO para justificaciones en tiempo real
 @WebSocketGateway({
   namespace: '/justificaciones',
   cors: {
-    origin: ['http://localhost:3001'],
+    // 👇 CORRECCIÓN: Permitimos cualquier origen en desarrollo para evitar bloqueos
+    origin: '*',
     credentials: true,
   },
-  // Solo websocket para evitar problemas con polling y cookies
-  transports: ['websocket'],
+  // 👇 CORRECCIÓN: Añadimos 'polling' como fallback para evitar el error "closed before established"
+  transports: ['websocket', 'polling'],
 })
 export class JustificacionesGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect

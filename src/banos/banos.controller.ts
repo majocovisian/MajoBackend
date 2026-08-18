@@ -1,41 +1,92 @@
-import { Controller, Get, Post, Put, Body, Param } from '@nestjs/common';
+// src/banos/banos.controller.ts
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  UploadedFile,
+  UseInterceptors,
+  Req,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname } from 'path';
+import { IsString, IsNotEmpty } from 'class-validator';
 import { BanosService } from './banos.service';
-import { CreateBanoDto } from './dto/create-bano.dto';
-import { UpdateBanoDto } from './dto/update-bano.dto';
-import { Public } from '../common/decorators/public.decorator';
+import { CrearBanoDto } from './dto/crear-bano.dto';
+import { EditarBanoDto } from './dto/editar-bano.dto';
 
-@Public()
+class OcuparBanoDto {
+  @IsNotEmpty()
+  @IsString()
+  id_bano: string;
+}
+
+const storageBanos = diskStorage({
+  destination: './uploads/banos',
+  filename: (_req, file, cb) => {
+    const uniqueName = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    cb(null, uniqueName + extname(file.originalname));
+  },
+});
+
 @Controller('banos')
 export class BanosController {
   constructor(private readonly banosService: BanosService) {}
 
   @Get()
-  findAll() {
-    return this.banosService.findAll();
+  listar() {
+    return this.banosService.listarBanos();
+  }
+
+  // ✅ Fallback REST para ocupar/liberar (el socket es la vía principal)
+  @Post('ocupar')
+  ocupar(@Req() req: any, @Body() dto: OcuparBanoDto) {
+    return this.banosService.ocuparBano(
+      BigInt(dto.id_bano),
+      BigInt(req.user.id),
+    );
+  }
+
+  @Post('liberar')
+  liberar(@Req() req: any) {
+    return this.banosService.liberarBano(BigInt(req.user.id));
+  }
+
+  @Get('exceso-diario/:idEmpleado')
+  excesoDiario(@Param('idEmpleado') idEmpleado: string) {
+    return this.banosService.obtenerExcesoDiario(BigInt(idEmpleado));
   }
 
   @Post()
-  create(@Body() dto: CreateBanoDto) {
-    return this.banosService.create(dto);
+  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos }))
+  crear(
+    @Body() dto: CrearBanoDto,
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+  ) {
+    return this.banosService.crearBano(dto, archivo);
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateBanoDto) {
-    return this.banosService.update(id, dto);
+  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos }))
+  editar(
+    @Param('id') id: string,
+    @Body() dto: EditarBanoDto,
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+  ) {
+    return this.banosService.editarBano(BigInt(id), dto, archivo);
   }
 
-  @Post(':id/ocupar')
-  ocupar(@Param('id') id: string, @Body() body: { empleadoId: string }) {
-    return this.banosService.ocuparBano(id, body.empleadoId);
+  @Delete(':id')
+  eliminar(@Param('id') id: string) {
+    return this.banosService.eliminarBano(BigInt(id));
   }
 
-  @Post(':id/liberar')
-  liberar(@Param('id') id: string, @Body() body: { empleadoId: string }) {
-    return this.banosService.liberarBano(id, body.empleadoId);
-  }
-
-  @Post(':id/mantenimiento')
-  mantenimiento(@Param('id') id: string) {
-    return this.banosService.mantenimientoBano(id);
+  @Post('liberacion-automatica')
+  liberacionAutomatica() {
+    return this.banosService.procesarLiberacionAutomatica();
   }
 }

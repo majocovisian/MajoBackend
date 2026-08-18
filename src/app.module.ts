@@ -1,5 +1,6 @@
 // src/app.module.ts
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
@@ -20,9 +21,12 @@ import { HonorariosModule } from './honorarios/honorarios.module';
 import { ComisionVentaModule } from './comision-venta/comision-venta.module';
 import { EstadisticasModule } from './estadisticas/estadisticas.module';
 import { JustificacionesModule } from './justificaciones/justificaciones.module';
+import { HorariosModule } from './horarios/horarios.module';
+import { FeriadosModule } from './feriados/feriados.module';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     // Configuración global de variables de entorno
     ConfigModule.forRoot({
       isGlobal: true,
@@ -51,6 +55,8 @@ import { JustificacionesModule } from './justificaciones/justificaciones.module'
     ComisionVentaModule,
     EstadisticasModule,
     JustificacionesModule,
+    HorariosModule,
+    FeriadosModule,
   ],
 })
 export class AppModule {}
