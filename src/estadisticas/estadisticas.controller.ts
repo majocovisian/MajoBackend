@@ -9,6 +9,7 @@ import {
   Body,
   ParseIntPipe,
   ForbiddenException,
+  Req,
 } from '@nestjs/common';
 import { EstadisticasService } from './estadisticas.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -125,5 +126,19 @@ export class EstadisticasController {
       throw new ForbiddenException('Solo administradores');
     }
     return this.estadisticasService.getPanelAdmin(BigInt(user.id), periodo);
+  }
+
+  @Get('reporte-dia')
+  async getReporteDia(
+    @CurrentUser() user: { id: string; rol: string },
+    @Query('modo') modo?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.estadisticasService.getReporteDia(
+      BigInt(user.id),
+      user.rol,
+      modo === 'todos' ? 'todos' : 'recientes',
+      search,
+    );
   }
 }

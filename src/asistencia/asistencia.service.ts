@@ -51,6 +51,33 @@ export class AsistenciaService {
     return Math.floor((b.getTime() - a.getTime()) / 60000);
   }
 
+  private ahoraPeru(): Date {
+    const ahora = new Date();
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(ahora);
+    const get = (type: string) =>
+      parts.find((p) => p.type === type)?.value || '0';
+    return new Date(
+      Date.UTC(
+        parseInt(get('year')),
+        parseInt(get('month')) - 1,
+        parseInt(get('day')),
+        parseInt(get('hour')),
+        parseInt(get('minute')),
+        parseInt(get('second')),
+      ),
+    );
+  }
+
   // Combina la fecha del día con la hora-de-pared de un horario (UTC)
   private combinar(fecha: Date, hora: Date): Date {
     return new Date(
@@ -68,14 +95,14 @@ export class AsistenciaService {
 
   // ─── 1. REGISTRAR TIEMPO (WebSocket + REST) ──────────────
   async obtenerRegistroHoy(idEmpleado: bigint) {
-    const hoy = this.soloFecha(new Date());
+    const hoy = this.soloFecha(this.ahoraPeru());
     return this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: hoy },
     });
   }
 
   async registrarTiempo(idEmpleado: bigint, tipo: TipoMarca) {
-    const ahora = new Date(); // ✅ wall-clock del servidor = convención UTC
+    const ahora = this.ahoraPeru();
     const hoy = this.soloFecha(ahora);
     let registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: hoy },
@@ -254,7 +281,7 @@ export class AsistenciaService {
   async procesarSalidaAutomatica() {
     const config = await this.getConfig();
     const horasOffset = config['salida_automatica_offset_horas'] ?? 11;
-    const ahora = new Date();
+    const ahora = this.ahoraPeru();
     const registrosSinSalida = await this.prisma.horario_registro.findMany({
       where: { salida: null, entrada: { not: null } },
       include: {
@@ -452,7 +479,7 @@ export class AsistenciaService {
 
   // ─── 10. ESTADO DEL DÍA (carga inicial / F5) ──────────────
   async obtenerEstadoDelDia(idEmpleado: bigint) {
-    const hoy = this.soloFecha(new Date());
+    const hoy = this.soloFecha(this.ahoraPeru());
     const [registro, reporte, turnoBanoActivo, banoDiario] = await Promise.all([
       this.prisma.horario_registro.findFirst({
         where: { id_empleado: idEmpleado, fecha: hoy },
