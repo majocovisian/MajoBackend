@@ -1,9 +1,10 @@
-// src/catalogos/campanas/campanas.module.ts
 import { Module } from '@nestjs/common';
 import { CampanasController } from './campanas.controller';
 import { CampanasService } from './campanas.service';
+import { CatalogosGatewayModule } from '../../common/catalogos-gateway/catalogos-gateway.module';
 
 @Module({
+  imports: [CatalogosGatewayModule],
   controllers: [CampanasController],
   providers: [CampanasService],
   exports: [CampanasService],

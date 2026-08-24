@@ -14,21 +14,31 @@ import { DocIdentidadService } from './doc-identidad.service';
 export class DocIdentidadController {
   constructor(private readonly service: DocIdentidadService) {}
 
-  @Public() @Get() findAll() {
+  @Public()
+  @Get()
+  findAll() {
     return this.service.findAll();
   }
-  @Public() @Post() create(
-    @Body() dto: { nombre: string; cantidad_caracteres?: number },
-  ) {
+
+  @Public()
+  @Post()
+  create(@Body() dto: { nombre: string; cantidad_caracteres?: number }) {
     return this.service.create(dto);
   }
-  @Public() @Put(':id') update(
+
+  @Public()
+  @Put(':id')
+  update(
     @Param('id') id: string,
-    @Body() dto: { nombre: string; cantidad_caracteres?: number },
+    @Body()
+    dto: { nombre?: string; cantidad_caracteres?: number; activo?: boolean },
   ) {
     return this.service.update(id, dto);
   }
-  @Public() @Delete(':id') remove(@Param('id') id: string) {
+
+  @Public()
+  @Delete(':id')
+  remove(@Param('id') id: string) {
     return this.service.remove(id);
   }
 }

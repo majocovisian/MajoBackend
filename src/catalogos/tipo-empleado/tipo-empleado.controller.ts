@@ -14,21 +14,30 @@ import { TipoEmpleadoService } from './tipo-empleado.service';
 export class TipoEmpleadoController {
   constructor(private readonly service: TipoEmpleadoService) {}
 
-  @Public() @Get() findAll() {
+  @Public()
+  @Get()
+  findAll() {
     return this.service.findAll();
   }
-  @Public() @Post() create(
-    @Body() dto: { nombre: string; descripcion?: string },
-  ) {
+
+  @Public()
+  @Post()
+  create(@Body() dto: { nombre: string; descripcion?: string }) {
     return this.service.create(dto);
   }
-  @Public() @Put(':id') update(
+
+  @Public()
+  @Put(':id')
+  update(
     @Param('id') id: string,
-    @Body() dto: { nombre: string; descripcion?: string },
+    @Body() dto: { nombre?: string; descripcion?: string; activo?: boolean },
   ) {
     return this.service.update(id, dto);
   }
-  @Public() @Delete(':id') remove(@Param('id') id: string) {
+
+  @Public()
+  @Delete(':id')
+  remove(@Param('id') id: string) {
     return this.service.remove(id);
   }
 }

@@ -1,4 +1,3 @@
-// src/catalogos/roles/roles.controller.ts
 import {
   Controller,
   Get,
@@ -11,34 +10,34 @@ import {
 import { Public } from '../../common/decorators/public.decorator';
 import { RolesService } from './roles.service';
 
-@Controller('roles')
+@Controller('catalogos/roles')
 export class RolesController {
-  constructor(private readonly rolesService: RolesService) {}
+  constructor(private readonly service: RolesService) {}
 
   @Public()
   @Get()
   findAll() {
-    return this.rolesService.findAll();
+    return this.service.findAll();
   }
 
   @Public()
   @Post()
   create(@Body() dto: { nombre: string; descripcion?: string }) {
-    return this.rolesService.create(dto);
+    return this.service.create(dto);
   }
 
   @Public()
   @Put(':id')
   update(
     @Param('id') id: string,
-    @Body() dto: { nombre: string; descripcion?: string },
+    @Body() dto: { nombre?: string; descripcion?: string; activo?: boolean },
   ) {
-    return this.rolesService.update(id, dto);
+    return this.service.update(id, dto);
   }
 
   @Public()
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.rolesService.remove(id);
+    return this.service.remove(id);
   }
 }

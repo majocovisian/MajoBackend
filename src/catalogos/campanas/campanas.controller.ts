@@ -1,4 +1,3 @@
-// src/catalogos/campanas/campanas.controller.ts
 import {
   Controller,
   Get,
@@ -11,7 +10,7 @@ import {
 import { Public } from '../../common/decorators/public.decorator';
 import { CampanasService } from './campanas.service';
 
-@Controller('campanas')
+@Controller('catalogos/campanas')
 export class CampanasController {
   constructor(private readonly campanasService: CampanasService) {}
 
@@ -31,7 +30,7 @@ export class CampanasController {
   @Put(':id')
   update(
     @Param('id') id: string,
-    @Body() dto: { nombre: string; descripcion?: string },
+    @Body() dto: { nombre?: string; descripcion?: string; activo?: boolean },
   ) {
     return this.campanasService.update(id, dto);
   }

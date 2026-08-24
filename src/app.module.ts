@@ -17,12 +17,14 @@ import { DocIdentidadModule } from './catalogos/doc-identidad/doc-identidad.modu
 import { BancoModule } from './catalogos/banco/banco.module';
 import { TareaCategoriaModule } from './catalogos/tarea-categoria/tarea-categoria.module';
 import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module';
+import { TareasModule } from './tareas/tareas.module';
 import { HonorariosModule } from './honorarios/honorarios.module';
 import { ComisionVentaModule } from './comision-venta/comision-venta.module';
 import { EstadisticasModule } from './estadisticas/estadisticas.module';
 import { JustificacionesModule } from './justificaciones/justificaciones.module';
 import { HorariosModule } from './horarios/horarios.module';
 import { FeriadosModule } from './feriados/feriados.module';
+import { FacturasModule } from './facturas/facturas.module';
 
 @Module({
   imports: [
@@ -51,12 +53,14 @@ import { FeriadosModule } from './feriados/feriados.module';
     BancoModule,
     TareaCategoriaModule,
     TipoNoticiaModule,
+    TareasModule,
     HonorariosModule,
     ComisionVentaModule,
     EstadisticasModule,
     JustificacionesModule,
     HorariosModule,
     FeriadosModule,
+    FacturasModule,
   ],
 })
 export class AppModule {}

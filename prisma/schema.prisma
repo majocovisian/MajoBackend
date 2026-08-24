@@ -28,12 +28,13 @@ model anuncio {
 }
 
 model banco {
-  id             BigInt          @id @default(autoincrement())
-  nombre         String          @unique @db.VarChar(100)
-  codigo         String?         @db.VarChar(20)
-  creado_en      DateTime?       @default(now()) @db.Timestamp(6)
-  actualizado_en DateTime?       @default(now()) @db.Timestamp(6)
-  usuario_banco  usuario_banco[]
+  id              BigInt            @id @default(autoincrement())
+  nombre          String            @unique @db.VarChar(100)
+  codigo          String?           @db.VarChar(20)
+  activo          Boolean           @default(true)
+  creado_en       DateTime?         @default(now()) @db.Timestamp(6)
+  actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
+  usuario_banco   usuario_banco[]
 }
 
 model bano {
@@ -82,6 +83,7 @@ model campana {
   id              BigInt            @id @default(autoincrement())
   nombre          String            @unique @db.VarChar(200)
   descripcion     String?
+  activo          Boolean           @default(true) 
   creado_en       DateTime?         @default(now()) @db.Timestamp(6)
   actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
   comision_venta  comision_venta[]
@@ -187,6 +189,7 @@ model doc_identidad {
   id                  BigInt              @id @default(autoincrement())
   nombre              String              @unique @db.VarChar(50)
   cantidad_caracteres Int?
+  activo              Boolean             @default(true)
   creado_en           DateTime?           @default(now()) @db.Timestamp(6)
   actualizado_en      DateTime?           @default(now()) @db.Timestamp(6)
   hijo_documento      hijo_documento[]
@@ -472,6 +475,7 @@ model nacionalidad {
   id              BigInt            @id @default(autoincrement())
   nombre          String            @unique @db.VarChar(100)
   codigo_iso      String?           @db.Char(3)
+  activo          Boolean           @default(true)
   creado_en       DateTime?         @default(now()) @db.Timestamp(6)
   actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
   usuario_detalle usuario_detalle[]
@@ -480,13 +484,13 @@ model nacionalidad {
 model recibos_honorarios {
   id              BigInt    @id @default(autoincrement())
   id_empleado     BigInt
-  mes             Int
   anio            Int
+  creado_en       DateTime? @default(now()) @db.Timestamp(6)
+  estado          String?   @default("subido") @db.VarChar(20)
+  mes             Int
+  nombre_original String?   @db.VarChar(255)
   ruta_archivo    String?   @db.VarChar(500)
   ruta_foto       String?   @db.VarChar(500)
-  nombre_original String?   @db.VarChar(255)
-  estado          String?   @default("subido") @db.VarChar(20)
-  creado_en       DateTime? @default(now()) @db.Timestamp(6)
   usuario         usuario   @relation(fields: [id_empleado], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_recibo_empleado")
 
   @@unique([id_empleado, mes, anio], map: "unique_recibo_empleado_mes")
@@ -523,6 +527,7 @@ model rol {
   id              BigInt            @id @default(autoincrement())
   nombre          String            @unique @db.VarChar(100)
   descripcion     String?
+  activo          Boolean           @default(true)
   creado_en       DateTime?         @default(now()) @db.Timestamp(6)
   actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
   meta            meta[]
@@ -554,16 +559,17 @@ model tarea {
   @@index([id_creador], map: "idx_tarea_creador")
   @@index([id_empleado], map: "idx_tarea_empleado")
   @@index([estado], map: "idx_tarea_estado")
-  @@index([fecha_vencimiento], map: "idx_tarea_vencimiento", where: raw("((estado)::text <> ALL ((ARRAY['completada'::character varying, 'cancelada'::character varying])::text[]))"))
+  @@index([fecha_vencimiento], map: "idx_tarea_vencimiento", where: raw("((estado)::text <> ALL (ARRAY[('completada'::character varying)::text, ('cancelada'::character varying)::text]))"))
 }
 
 model tarea_categoria {
-  id             BigInt    @id @default(autoincrement())
-  nombre         String    @unique @db.VarChar(100)
-  descripcion    String?
-  creado_en      DateTime? @default(now()) @db.Timestamp(6)
-  actualizado_en DateTime? @default(now()) @db.Timestamp(6)
-  tarea          tarea[]
+  id              BigInt            @id @default(autoincrement())
+  nombre          String            @unique @db.VarChar(100)
+  descripcion     String?
+  activo          Boolean           @default(true)
+  creado_en       DateTime?         @default(now()) @db.Timestamp(6)
+  actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
+  tarea           tarea[]
 }
 
 model tarea_comentario {
@@ -603,17 +609,19 @@ model tipo_empleado {
   id              BigInt            @id @default(autoincrement())
   nombre          String            @unique @db.VarChar(100)
   descripcion     String?
+  activo          Boolean           @default(true)
   creado_en       DateTime?         @default(now()) @db.Timestamp(6)
   actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
   usuario_detalle usuario_detalle[]
 }
 
 model tipo_noticia {
-  id             BigInt    @id @default(autoincrement())
-  nombre         String    @unique @db.VarChar(100)
-  creado_en      DateTime? @default(now()) @db.Timestamp(6)
-  actualizado_en DateTime? @default(now()) @db.Timestamp(6)
-  anuncio        anuncio[]
+  id              BigInt            @id @default(autoincrement())
+  nombre          String            @unique @db.VarChar(100)
+  activo          Boolean           @default(true)
+  creado_en       DateTime?         @default(now()) @db.Timestamp(6)
+  actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
+  anuncio         anuncio[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -636,6 +644,7 @@ model usuario {
   empleado_horario                                   empleado_horario[]
   equipo_supervisor                                  equipo[]                 @relation("equipo_supervisor")
   equipo_miembro                                     equipo_miembro[]
+  factura_pago                                       factura_pago[]
   feriado                                            feriado[]
   horario_registro                                   horario_registro[]
   justificacion_justificacion_id_empleadoTousuario   justificacion[]           @relation("justificacion_id_empleadoTousuario")
@@ -753,4 +762,25 @@ model usuario_practicante {
   carrera_rel        carrera?   @relation(fields: [id_carrera], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_carrera")
   instituto      instituto? @relation(fields: [id_instituto], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_instituto")
   usuario        usuario    @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_practicante_usuario")
+}
+
+model factura_pago {
+  id              BigInt    @id @default(autoincrement())
+  id_empleado     BigInt
+  mes_facturacion String    @db.VarChar(20)
+  periodo         String    @db.VarChar(30)
+  estado          String    @default("Pendiente") @db.VarChar(20)
+  archivo_nombre  String?   @db.VarChar(255)
+  archivo_ruta    String?   @db.VarChar(500)
+  tipo_archivo    String?   @db.VarChar(50)
+  peso_bytes      BigInt?   @default(0)
+  fecha_subida    DateTime? @db.Timestamp(6)
+  subido_por      String?   @default("Admin") @db.VarChar(100)
+  creado_en       DateTime? @default(now()) @db.Timestamp(6)
+  actualizado_en  DateTime? @default(now()) @db.Timestamp(6)
+  usuario         usuario   @relation(fields: [id_empleado], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_factura_empleado")
+
+  @@unique([id_empleado, mes_facturacion], map: "unique_factura_empleado_mes")
+  @@index([id_empleado], map: "idx_factura_empleado")
+  @@index([mes_facturacion], map: "idx_factura_mes")
 }

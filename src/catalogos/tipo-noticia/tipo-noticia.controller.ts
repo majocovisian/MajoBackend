@@ -14,19 +14,30 @@ import { TipoNoticiaService } from './tipo-noticia.service';
 export class TipoNoticiaController {
   constructor(private readonly service: TipoNoticiaService) {}
 
-  @Public() @Get() findAll() {
+  @Public()
+  @Get()
+  findAll() {
     return this.service.findAll();
   }
-  @Public() @Post() create(@Body() dto: { nombre: string }) {
+
+  @Public()
+  @Post()
+  create(@Body() dto: { nombre: string }) {
     return this.service.create(dto);
   }
-  @Public() @Put(':id') update(
+
+  @Public()
+  @Put(':id')
+  update(
     @Param('id') id: string,
-    @Body() dto: { nombre: string },
+    @Body() dto: { nombre?: string; activo?: boolean },
   ) {
     return this.service.update(id, dto);
   }
-  @Public() @Delete(':id') remove(@Param('id') id: string) {
+
+  @Public()
+  @Delete(':id')
+  remove(@Param('id') id: string) {
     return this.service.remove(id);
   }
 }

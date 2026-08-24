@@ -1,0 +1,110 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { mkdirSync } from 'fs';
+import { join } from 'path';
+import { TareasService } from './tareas.service';
+import { CrearTareaDto } from './dto/crear-tarea.dto';
+import { EntregarTareaDto, ComentarioTareaDto } from './dto/actualizar-tarea.dto';
+
+@Controller('tareas')
+export class TareasController {
+  constructor(private readonly tareasService: TareasService) { }
+
+  @Get('personas')
+  async getPersonas(
+    @Query('role') role: string,
+    @Query('userId') userId?: string,
+  ) {
+    return this.tareasService.findPersonas(role, userId);
+  }
+
+  @Get()
+  async getTareas(
+    @Query('role') role: string,
+    @Query('userId') userId?: string,
+  ) {
+    return this.tareasService.findAll(role, userId);
+  }
+
+  @Post()
+  async crearTarea(@Body() dto: CrearTareaDto) {
+    return this.tareasService.crear(dto);
+  }
+
+  @Patch(':id/iniciar')
+  async iniciarTarea(@Param('id') id: string) {
+    return this.tareasService.iniciar(id);
+  }
+
+  // 👇 AHORA RECIBE EL ARCHIVO REAL (multipart/form-data)
+  @Patch(':id/entregar')
+  @UseInterceptors(
+    FileInterceptor('archivo', {
+      storage: diskStorage({
+        destination: (req, _file, cb) => {
+          const idTarea = String(req.params.id); // 👈 forzamos a string
+          const dir = join(process.cwd(), 'uploads', 'tareas', idTarea);
+          mkdirSync(dir, { recursive: true });
+          cb(null, dir);
+        },
+        filename: (_req, file, cb) => {
+          const seguro = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+          cb(null, `${Date.now()}_${seguro}`);
+        },
+      }),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  async entregarTarea(
+    @Param('id') id: string,
+    @Body() dto: EntregarTareaDto,
+    @UploadedFile() archivo?: any,
+  ) {
+    const evidencia = archivo
+      ? {
+        nombre: archivo.originalname,
+        ruta: `/uploads/tareas/${id}/${archivo.filename}`,
+        peso: archivo.size,
+      }
+      : undefined;
+    return this.tareasService.entregar(id, dto, evidencia);
+  }
+
+  @Patch(':id/aprobar')
+  async aprobarTarea(
+    @Param('id') id: string,
+    @Body() dto: ComentarioTareaDto,
+  ) {
+    return this.tareasService.aprobar(id, dto.comentario);
+  }
+
+  @Patch(':id/devolver')
+  async devolverTarea(
+    @Param('id') id: string,
+    @Body() dto: ComentarioTareaDto,
+  ) {
+    return this.tareasService.devolver(id, dto.comentario);
+  }
+
+  @Patch(':id/cancelar')
+  async cancelarTarea(@Param('id') id: string) {
+    return this.tareasService.cancelar(id);
+  }
+
+  @Delete(':id')
+  async eliminarTarea(@Param('id') id: string) {
+    return this.tareasService.eliminar(id);
+  }
+}

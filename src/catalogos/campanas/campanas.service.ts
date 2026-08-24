@@ -1,26 +1,29 @@
-// src/catalogos/campanas/campanas.service.ts
 import {
   Injectable,
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CatalogosGateway } from '../../common/catalogos-gateway/catalogos.gateway';
 
 @Injectable()
 export class CampanasService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private gateway: CatalogosGateway,
+  ) {}
 
   async findAll() {
     const campanas = await this.prisma.campana.findMany({
-      select: { id: true, nombre: true, descripcion: true },
+      select: { id: true, nombre: true, descripcion: true, activo: true },
       orderBy: { nombre: 'asc' },
     });
 
-    // ✅ Conversión segura de BigInt a String
     return campanas.map((c) => ({
       id: c.id.toString(),
       nombre: c.nombre,
       descripcion: c.descripcion || undefined,
+      activo: c.activo,
     }));
   }
 
@@ -33,11 +36,16 @@ export class CampanasService {
         },
       });
 
-      return {
+      const item = {
         id: nueva.id.toString(),
         nombre: nueva.nombre,
         descripcion: nueva.descripcion || undefined,
+        activo: nueva.activo,
       };
+
+      this.gateway.notificarCambio('campanas', 'creado', item);
+
+      return item;
     } catch (error: unknown) {
       const err = error as { code?: string };
       // P2002 = Unique constraint failed (nombre duplicado)
@@ -48,21 +56,37 @@ export class CampanasService {
     }
   }
 
-  async update(id: string, dto: { nombre: string; descripcion?: string }) {
+  async update(
+    id: string,
+    dto: { nombre?: string; descripcion?: string; activo?: boolean },
+  ) {
     try {
+      const data: {
+        nombre?: string;
+        descripcion?: string | null;
+        activo?: boolean;
+      } = {};
+
+      if (dto.nombre !== undefined) data.nombre = dto.nombre;
+      if (dto.descripcion !== undefined)
+        data.descripcion = dto.descripcion || null;
+      if (dto.activo !== undefined) data.activo = dto.activo;
+
       const actualizada = await this.prisma.campana.update({
-        where: { id: BigInt(id) }, // ✅ Conversión explícita a BigInt
-        data: {
-          nombre: dto.nombre,
-          descripcion: dto.descripcion || null,
-        },
+        where: { id: BigInt(id) },
+        data,
       });
 
-      return {
+      const item = {
         id: actualizada.id.toString(),
         nombre: actualizada.nombre,
         descripcion: actualizada.descripcion || undefined,
+        activo: actualizada.activo,
       };
+
+      this.gateway.notificarCambio('campanas', 'actualizado', item);
+
+      return item;
     } catch (error: unknown) {
       const err = error as { code?: string };
       // P2025 = Record not found
@@ -84,6 +108,7 @@ export class CampanasService {
       await this.prisma.campana.delete({
         where: { id: BigInt(id) },
       });
+      this.gateway.notificarCambio('campanas', 'eliminado', { id });
       return { message: 'Campaña eliminada correctamente' };
     } catch (error: unknown) {
       const err = error as { code?: string };
