@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { HonorariosGateway } from './honorarios.gateway';
 import { unlinkSync, existsSync } from 'fs';
 import { join } from 'path';
 import AdmZip from 'adm-zip';
@@ -26,7 +27,10 @@ const MESES_NOMBRES = [
 
 @Injectable()
 export class HonorariosService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private gateway: HonorariosGateway,
+  ) {}
 
   async getEmpleadoInfo(empleadoId: number) {
     return this.prisma.usuario_detalle.findUnique({
@@ -52,9 +56,10 @@ export class HonorariosService {
       },
     });
 
+    let resultado: any;
+
     if (existente) {
       this.borrarArchivos(existente.ruta_archivo, existente.ruta_foto);
-
       const actualizado = await this.prisma.recibos_honorarios.update({
         where: { id: existente.id },
         data: {
@@ -64,31 +69,43 @@ export class HonorariosService {
           estado: 'reemplazado',
         },
       });
-
-      return {
+      resultado = {
         id: actualizado.id.toString(),
         estado: 'reemplazado',
         mensaje: 'Recibo reemplazado correctamente',
       };
+    } else {
+      const nuevo = await this.prisma.recibos_honorarios.create({
+        data: {
+          id_empleado: BigInt(data.empleadoId),
+          mes: data.mes,
+          anio: data.anio,
+          ruta_archivo: data.rutaArchivo,
+          ruta_foto: data.rutaFoto,
+          nombre_original: data.nombreOriginal,
+          estado: 'subido',
+        },
+      });
+      resultado = {
+        id: nuevo.id.toString(),
+        estado: 'subido',
+        mensaje: 'Recibo subido correctamente',
+      };
     }
 
-    const nuevo = await this.prisma.recibos_honorarios.create({
-      data: {
-        id_empleado: BigInt(data.empleadoId),
-        mes: data.mes,
-        anio: data.anio,
-        ruta_archivo: data.rutaArchivo,
-        ruta_foto: data.rutaFoto,
-        nombre_original: data.nombreOriginal,
-        estado: 'subido',
-      },
+    const empleado = await this.getEmpleadoInfo(data.empleadoId);
+    this.gateway.notificarReciboSubido({
+      ...resultado,
+      empleadoId: data.empleadoId,
+      empleadoNombre: empleado
+        ? `${empleado.apellidos} ${empleado.nombres}`
+        : 'Desconocido',
+      mes: data.mes,
+      anio: data.anio,
+      periodo: `${MESES_NOMBRES[data.mes - 1]} ${data.anio}`,
     });
 
-    return {
-      id: nuevo.id.toString(),
-      estado: 'subido',
-      mensaje: 'Recibo subido correctamente',
-    };
+    return resultado;
   }
 
   async getMiEstado(empleadoId: number) {
@@ -164,7 +181,6 @@ export class HonorariosService {
     return empleados.map((emp) => {
       const recibo = recibosMap.get(Number(emp.id_empleado));
       const nombreCompleto = `${emp.apellidos} ${emp.nombres}`;
-
       return {
         id: recibo?.id.toString() || `pending_${emp.id_empleado}`,
         empleadoId: Number(emp.id_empleado),
@@ -181,7 +197,9 @@ export class HonorariosService {
         fileUrl: recibo ? `/api/honorarios/descargar/${recibo.id}` : null,
         fileSize: null,
         fecha: recibo?.creado_en?.toISOString().slice(0, 10) || '',
+        hora: recibo?.creado_en?.toISOString().slice(11, 16) || '',
         reciboId: recibo?.id.toString() || null,
+        fotoPerfil: emp.url_foto_perfil,
       };
     });
   }
@@ -214,6 +232,7 @@ export class HonorariosService {
 
     for (const recibo of recibos) {
       if (!recibo.ruta_archivo) continue;
+
       const filePath = join(process.cwd(), recibo.ruta_archivo);
       if (existsSync(filePath)) {
         const fileName = recibo.nombre_original || `recibo_${recibo.id}.pdf`;
@@ -241,6 +260,14 @@ export class HonorariosService {
 
     await this.prisma.recibos_honorarios.delete({
       where: { id: BigInt(id) },
+    });
+
+    this.gateway.notificarReciboEliminado({
+      id: id.toString(),
+      empleadoId: Number(recibo.id_empleado),
+      mes: recibo.mes,
+      anio: recibo.anio,
+      periodo: `${MESES_NOMBRES[recibo.mes - 1]} ${recibo.anio}`,
     });
 
     return { mensaje: 'Recibo eliminado correctamente' };

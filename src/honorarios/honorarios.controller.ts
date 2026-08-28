@@ -20,6 +20,7 @@ import { extname, join } from 'path';
 import { existsSync, mkdirSync, createReadStream } from 'fs';
 import type { Response } from 'express';
 import { HonorariosService } from './honorarios.service';
+import { UploadHonorarioDto } from 'src/honorarios/dto/upload-honorario.dto';
 
 const MESES_NOMBRES = [
   'ENERO',
@@ -37,7 +38,6 @@ const MESES_NOMBRES = [
 ];
 
 const UPLOAD_DIR = join(process.cwd(), 'uploads', 'honorarios');
-
 if (!existsSync(UPLOAD_DIR)) {
   mkdirSync(UPLOAD_DIR, { recursive: true });
 }
@@ -62,6 +62,7 @@ export class HonorariosController {
         },
       }),
       fileFilter: (_req, file, cb) => {
+        // ✅ CORREGIDO: escapamos el punto con \.
         const allowed = /\.(pdf|jpg|jpeg|png|webp)$/i;
         if (!allowed.test(extname(file.originalname))) {
           return cb(new BadRequestException('Solo PDF e imágenes'), false);
@@ -74,10 +75,11 @@ export class HonorariosController {
   async subirRecibo(
     @Req() req: any,
     @UploadedFiles() archivos: Express.Multer.File[],
-    @Body() body: any,
+    @Body() body: UploadHonorarioDto, // ✅ Ahora usamos el DTO
   ) {
     const userId = req.user?.id;
     const userRol = req.user?.rol;
+
     if (!userId) throw new ForbiddenException('No autenticado');
 
     if (!archivos || archivos.length === 0) {
@@ -91,7 +93,7 @@ export class HonorariosController {
       throw new BadRequestException('Debes subir un archivo PDF');
     }
 
-    // Parsear mes y anio como números (FormData envía strings)
+    // El DTO ya valida mes y anio, pero por seguridad validamos de nuevo
     const mesNum = Number(body.mes);
     const anioNum = Number(body.anio);
 
@@ -101,7 +103,6 @@ export class HonorariosController {
 
     // Determinar para quién se sube
     let targetEmpleadoId: number;
-
     if (body.empleadoId && this.isAdmin(userRol)) {
       targetEmpleadoId = Number(body.empleadoId);
     } else {
@@ -131,11 +132,13 @@ export class HonorariosController {
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zA-Z0-9]+/g, '_')
       .toUpperCase();
+
     const nombre = (empleado.nombres || 'SIN_NOMBRE')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zA-Z0-9]+/g, '_')
       .toUpperCase();
+
     const mesNombre = MESES_NOMBRES[mesNum - 1];
     const nombreArchivo = `${apellido}_${nombre}_${mesNombre}_${anioNum}.pdf`;
 
@@ -188,7 +191,6 @@ export class HonorariosController {
     if (!recibo) throw new NotFoundException('Recibo no encontrado');
 
     const userId = Number(req.user?.id);
-
     if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
       throw new ForbiddenException('No tienes permiso');
     }
@@ -209,7 +211,6 @@ export class HonorariosController {
     if (!recibo) throw new NotFoundException('Recibo no encontrado');
 
     const userId = Number(req.user?.id);
-
     if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
       throw new ForbiddenException('No tienes permiso');
     }
@@ -225,7 +226,6 @@ export class HonorariosController {
       'Content-Disposition',
       `inline; filename="${recibo.nombre_original || 'recibo.pdf'}"`,
     );
-
     createReadStream(filePath).pipe(res);
   }
 
@@ -234,14 +234,22 @@ export class HonorariosController {
   async descargarZip(
     @Body() body: { ids?: number[]; mes?: number; anio?: number },
     @Res() res: Response,
+    @Req() req: any, // ✅ Agregamos req para validar permisos
   ) {
+    // 🔒 SEGURIDAD: Solo admin puede descargar ZIP (puede contener recibos de todos)
+    if (!this.isAdmin(req.user?.rol)) {
+      throw new ForbiddenException(
+        'Solo administradores pueden descargar archivos en ZIP',
+      );
+    }
+
     const ahora = new Date();
     const mes = body.mes || ahora.getMonth() + 1;
     const anio = body.anio || ahora.getFullYear();
 
     const zipBuffer = await this.service.generarZip(body.ids || [], mes, anio);
-
     const mesNombre = MESES_NOMBRES[mes - 1];
+
     res.set({
       'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="HONORARIOS_${mesNombre}_${anio}.zip"`,
@@ -252,7 +260,19 @@ export class HonorariosController {
 
   // ─── Eliminar recibo ───
   @Delete(':id')
-  async eliminar(@Param('id') id: string) {
+  async eliminar(@Param('id') id: string, @Req() req: any) {
+    const recibo = await this.service.getReciboById(Number(id));
+    if (!recibo) throw new NotFoundException('Recibo no encontrado');
+
+    const userId = Number(req.user?.id);
+
+    // 🔒 SEGURIDAD: Solo admin o el dueño del recibo puede eliminarlo
+    if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
+      throw new ForbiddenException(
+        'No tienes permiso para eliminar este recibo',
+      );
+    }
+
     return this.service.eliminarRecibo(Number(id));
   }
 }
