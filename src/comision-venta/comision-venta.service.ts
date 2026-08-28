@@ -23,7 +23,7 @@ export class ComisionVentaService {
     const [ventas, stats] = await Promise.all([
       this.prisma.comision_venta.findMany({
         where: { id_asesor: BigInt(idEmpleado) },
-        include: { campana: { select: { nombre: true } } },
+        include: { campana: { select: { id: true, nombre: true } } },
         orderBy: { fecha_venta: 'desc' },
       }),
       this.calcularStats({ id_asesor: BigInt(idEmpleado) }),
@@ -42,7 +42,7 @@ export class ComisionVentaService {
         estado: dto.estado || 'firmado',
         fecha_venta: new Date(),
       },
-      include: { campana: { select: { nombre: true } } },
+      include: { campana: { select: { id: true, nombre: true } } },
     });
 
     // Notifica a todos los clientes conectados que se creó una venta
@@ -142,7 +142,7 @@ export class ComisionVentaService {
     const [ventas, detalleAsesor, stats] = await Promise.all([
       this.prisma.comision_venta.findMany({
         where: { id_asesor: BigInt(idAsesor) },
-        include: { campana: { select: { nombre: true } } },
+        include: { campana: { select: { id: true, nombre: true } } },
         orderBy: { fecha_venta: 'desc' },
       }),
       this.prisma.usuario_detalle.findUnique({
@@ -226,7 +226,7 @@ export class ComisionVentaService {
     const [ventas, detalleAsesor, stats] = await Promise.all([
       this.prisma.comision_venta.findMany({
         where: { id_asesor: BigInt(idAsesor) },
-        include: { campana: { select: { nombre: true } } },
+        include: { campana: { select: { id: true, nombre: true } } },
         orderBy: { fecha_venta: 'desc' },
       }),
       this.prisma.usuario_detalle.findUnique({
@@ -300,7 +300,7 @@ export class ComisionVentaService {
     const actualizada = await this.prisma.comision_venta.update({
       where: { id: BigInt(idVenta) },
       data,
-      include: { campana: { select: { nombre: true } } },
+      include: { campana: { select: { id: true, nombre: true } } },
     });
 
     // Notifica a todos los clientes conectados que se editó una venta
@@ -326,7 +326,7 @@ export class ComisionVentaService {
     // Eliminar la venta de la base de datos
     const eliminada = await this.prisma.comision_venta.delete({
       where: { id: BigInt(idVenta) },
-      include: { campana: { select: { nombre: true } } },
+      include: { campana: { select: { id: true, nombre: true } } },
     });
 
     // Notifica a todos los clientes conectados que se eliminó una venta

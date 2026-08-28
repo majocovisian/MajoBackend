@@ -25,20 +25,18 @@ import { JustificacionesModule } from './justificaciones/justificaciones.module'
 import { HorariosModule } from './horarios/horarios.module';
 import { FeriadosModule } from './feriados/feriados.module';
 import { FacturasModule } from './facturas/facturas.module';
+import { ReportesModule } from './reportes/reportes.module';
 
 @Module({
   imports: [
     ScheduleModule.forRoot(),
-    // Configuración global de variables de entorno
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
     }),
 
-    // Acceso a base de datos global
     PrismaModule,
 
-    // Módulo de autenticación (incluye guard global interno)
     AuthModule,
     UsuariosModule,
     CampanasModule,
@@ -61,6 +59,7 @@ import { FacturasModule } from './facturas/facturas.module';
     HorariosModule,
     FeriadosModule,
     FacturasModule,
+    ReportesModule,
   ],
 })
 export class AppModule {}

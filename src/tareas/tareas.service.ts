@@ -40,9 +40,7 @@ export class TareasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tareasGateway: TareasGateway,
-  ) { }
-
-  /* ================= Helpers ================= */
+  ) {}
 
   private serializar<T>(data: T): T {
     return JSON.parse(
@@ -52,8 +50,9 @@ export class TareasService {
     );
   }
 
-  private async idsEmpleadosAsignables(supervisorId: bigint): Promise<bigint[]> {
-    // 1) Equipos propios del supervisor
+  private async idsEmpleadosAsignables(
+    supervisorId: bigint,
+  ): Promise<bigint[]> {
     const equiposPropios = await this.prisma.equipo.findMany({
       where: { supervisor_id: supervisorId },
       select: { id: true },
@@ -66,6 +65,7 @@ export class TareasService {
       select: { id_grupo: true },
     });
     const gruposIds = [...new Set(enlacesPropios.map((e) => e.id_grupo))];
+
     if (!gruposIds.length) {
       const propios = await this.prisma.equipo_miembro.findMany({
         where: { id_equipo: { in: propiosIds } },
@@ -81,12 +81,10 @@ export class TareasService {
     const todosLosEquipos = [
       ...new Set([...propiosIds, ...enlaces.map((e) => e.id_equipo)]),
     ];
-
     const miembros = await this.prisma.equipo_miembro.findMany({
       where: { id_equipo: { in: todosLosEquipos } },
       select: { id_empleado: true },
     });
-
     return [...new Set(miembros.map((m) => m.id_empleado))];
   }
 
@@ -124,6 +122,9 @@ export class TareasService {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
     });
   }
 
@@ -158,8 +159,6 @@ export class TareasService {
     },
   };
 
-  /* ================= Mappers (contrato del frontend) ================= */
-
   private mapearPersona(u: any) {
     if (!u) {
       return {
@@ -168,6 +167,7 @@ export class TareasService {
         rol: 'empleado',
         departamento: 'General',
         email: '',
+        urlFotoPerfil: null,
       };
     }
     const d = u.usuario_detalle;
@@ -177,20 +177,19 @@ export class TareasService {
       rol: this.normalizarRol(d?.rol?.nombre),
       departamento: d?.campana?.nombre ?? 'General',
       email: u.correo_empresarial ?? '',
+      urlFotoPerfil: d?.url_foto_perfil ?? null,
     };
   }
 
   private mapearTarea(t: any) {
     const comentarios = t.tarea_comentario ?? [];
     const historial = t.tarea_historial ?? [];
-
     const comentarioEntrega = comentarios.find(
       (c: any) => String(c.id_empleado) === String(t.id_empleado),
     )?.comentario;
     const comentarioRevision = comentarios.find(
       (c: any) => String(c.id_empleado) === String(t.id_creador),
     )?.comentario;
-
     const enviada = historial.find((h: any) => h.accion === 'enviada');
     const aprobada = historial.find((h: any) => h.accion === 'aprobada');
 
@@ -212,7 +211,9 @@ export class TareasService {
         ? this.formatearFecha(t.fecha_vencimiento)
         : 'Sin vencimiento',
       entregadoEn: enviada ? this.formatearFecha(enviada.creado_en) : undefined,
-      aprobadoEn: aprobada ? this.formatearFecha(aprobada.creado_en) : undefined,
+      aprobadoEn: aprobada
+        ? this.formatearFecha(aprobada.creado_en)
+        : undefined,
       etiquetas: [
         PRIORIDAD_LABEL[t.prioridad] ?? 'Media',
         t.tarea_categoria?.nombre,
@@ -241,11 +242,8 @@ export class TareasService {
     };
   }
 
-  /* ================= Personas ================= */
-
   async findPersonas(role: string, userId?: string) {
     const rol = this.normalizarRol(role);
-
     const include = {
       usuario: { select: { correo_empresarial: true, estado: true } },
       rol: { select: { nombre: true } },
@@ -257,6 +255,7 @@ export class TareasService {
       rol: this.normalizarRol(p.rol?.nombre),
       departamento: p.campana?.nombre ?? 'General',
       email: p.usuario?.correo_empresarial ?? '',
+      urlFotoPerfil: p.url_foto_perfil ?? null,
     });
 
     if (rol === 'admin') {
@@ -273,9 +272,9 @@ export class TareasService {
       const ids = await this.idsEmpleadosAsignables(supervisorId);
       const miembros = ids.length
         ? await this.prisma.usuario_detalle.findMany({
-          where: { id_empleado: { in: ids } },
-          include,
-        })
+            where: { id_empleado: { in: ids } },
+            include,
+          })
         : [];
       const propio = await this.prisma.usuario_detalle.findUnique({
         where: { id_empleado: supervisorId },
@@ -284,8 +283,7 @@ export class TareasService {
       const lista = propio
         ? [mapear(propio), ...miembros.map(mapear)]
         : miembros.map(mapear);
-      return this.serializar(lista)
-
+      return this.serializar(lista);
     }
 
     if (userId) {
@@ -295,18 +293,13 @@ export class TareasService {
       });
       return propio ? this.serializar([mapear(propio)]) : [];
     }
-
     return [];
   }
 
-  /* ================= Listado según rol ================= */
-
   async findAll(role: string, userId?: string) {
     const rol = this.normalizarRol(role);
-
     const inicioHoy = new Date();
     inicioHoy.setHours(0, 0, 0, 0);
-
     const where: any = {
       NOT: {
         estado: 'completada',
@@ -318,10 +311,7 @@ export class TareasService {
 
     if (rol === 'supervisor' && userId) {
       const supervisorId = this.parseBigIntId(userId);
-      where.OR = [
-        { id_creador: supervisorId },
-        { id_empleado: supervisorId },
-      ];
+      where.OR = [{ id_creador: supervisorId }, { id_empleado: supervisorId }];
     } else if ((rol === 'empleado' || rol === 'practicante') && userId) {
       where.id_empleado = this.parseBigIntId(userId);
     }
@@ -331,11 +321,8 @@ export class TareasService {
       orderBy: { creado_en: 'desc' },
       include: this.includeTarea,
     });
-
     return this.serializar(tareas.map((t) => this.mapearTarea(t)));
   }
-
-  /* ================= Crear ================= */
 
   async crear(dto: CrearTareaDto) {
     if (!dto.asignadosIds?.length) {
@@ -406,13 +393,10 @@ export class TareasService {
         }),
       ),
     );
-
     const mapeadas = this.serializar(creadas.map((t) => this.mapearTarea(t)));
     mapeadas.forEach((t) => this.tareasGateway.notificarCambio('INSERT', t));
     return mapeadas;
   }
-
-  /* ================= Transiciones (versión segura, sin 500) ================= */
 
   private async transicionarSegura(
     id: string,
@@ -425,21 +409,17 @@ export class TareasService {
     },
   ) {
     const tareaId = this.parseBigIntId(id);
-
     const existente = await this.prisma.tarea.findUnique({
       where: { id: tareaId },
     });
     if (!existente) throw new NotFoundException(`Tarea ${id} no encontrada`);
 
-    // 1) Lo crítico: actualizar la tarea (solo columnas existentes)
     await this.prisma.tarea.update({ where: { id: tareaId }, data });
 
-    // 2) Registros secundarios: NUNCA deben romper el flujo
     try {
       const actor = opts?.actorEsEmpleado
         ? existente.id_empleado
         : existente.id_creador;
-
       if (opts?.comentario) {
         await this.prisma.tarea_comentario.create({
           data: {
@@ -449,7 +429,6 @@ export class TareasService {
           },
         });
       }
-
       if (opts?.evidencia) {
         await this.prisma.tarea_evidencia.create({
           data: {
@@ -461,7 +440,6 @@ export class TareasService {
           },
         });
       }
-
       await this.prisma.tarea_historial.create({
         data: {
           id_tarea: tareaId,
@@ -474,13 +452,11 @@ export class TareasService {
       console.error('⚠️ No se registró historial/comentario/evidencia:', e);
     }
 
-    // 3) Respuesta con la misma forma que findAll
     const completa = await this.prisma.tarea.findUnique({
       where: { id: tareaId },
       include: this.includeTarea,
     });
     if (!completa) throw new NotFoundException(`Tarea ${id} no encontrada`);
-
     const tarea = this.serializar(this.mapearTarea(completa));
     this.tareasGateway.notificarCambio('UPDATE', tarea);
     return tarea;
@@ -523,9 +499,7 @@ export class TareasService {
         'Escribe una observación para devolver la tarea.',
       );
     }
-
     await this.limpiarEvidencias(this.parseBigIntId(id));
-
     return this.transicionarSegura(
       id,
       'devuelta',
@@ -542,7 +516,6 @@ export class TareasService {
 
   async eliminar(id: string) {
     const tareaId = this.parseBigIntId(id);
-
     try {
       const existente = await this.prisma.tarea.findUnique({
         where: { id: tareaId },
@@ -550,14 +523,18 @@ export class TareasService {
       if (!existente) {
         throw new NotFoundException(`Tarea ${id} no encontrada`);
       }
-
       await this.prisma.$transaction([
-        this.prisma.tarea_comentario.deleteMany({ where: { id_tarea: tareaId } }),
-        this.prisma.tarea_evidencia.deleteMany({ where: { id_tarea: tareaId } }),
-        this.prisma.tarea_historial.deleteMany({ where: { id_tarea: tareaId } }),
+        this.prisma.tarea_comentario.deleteMany({
+          where: { id_tarea: tareaId },
+        }),
+        this.prisma.tarea_evidencia.deleteMany({
+          where: { id_tarea: tareaId },
+        }),
+        this.prisma.tarea_historial.deleteMany({
+          where: { id_tarea: tareaId },
+        }),
         this.prisma.tarea.delete({ where: { id: tareaId } }),
       ]);
-
       this.tareasGateway.notificarCambio('DELETE', { id });
       return { success: true, id };
     } catch (error: any) {
@@ -572,7 +549,6 @@ export class TareasService {
     const evidencias = await this.prisma.tarea_evidencia.findMany({
       where: { id_tarea: tareaId },
     });
-
     for (const ev of evidencias) {
       try {
         if (ev.ruta) {
@@ -584,7 +560,6 @@ export class TareasService {
         console.error('⚠️ No se pudo borrar el archivo físico:', e);
       }
     }
-
     if (evidencias.length > 0) {
       await this.prisma.tarea_evidencia.deleteMany({
         where: { id_tarea: tareaId },

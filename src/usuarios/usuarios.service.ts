@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ROLES_SUPERVISORES, ESTADOS_USUARIO } from '../config';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 
+const DEFAULT_AVATAR_URL = '/uploads/images/perfildefault.png';
+
 @Injectable()
 export class UsuariosService {
   constructor(private prisma: PrismaService) {}
@@ -25,13 +27,13 @@ export class UsuariosService {
     });
 
     return users.map((u) => ({
-      id: u.id.toString(), // ✅ BIGINT A STRING
+      id: u.id.toString(),
       nombre:
         `${u.usuario_detalle?.nombres || ''} ${u.usuario_detalle?.apellidos || ''}`.trim() ||
         u.usuario,
       email: u.correo_empresarial || '',
       telefono: u.usuario_contacto?.telefono || '',
-      avatar: u.usuario_detalle?.url_foto_perfil || '',
+      avatar: u.usuario_detalle?.url_foto_perfil || DEFAULT_AVATAR_URL,
     }));
   }
 
@@ -130,7 +132,7 @@ export class UsuariosService {
       fecha_nacimiento:
         d?.fecha_nacimiento?.toISOString()?.split('T')[0] ?? null,
       direccion: d?.direccion ?? null,
-      url_foto_perfil: d?.url_foto_perfil ?? null,
+      url_foto_perfil: d?.url_foto_perfil || DEFAULT_AVATAR_URL,
       nacionalidad: d?.nacionalidad?.nombre ?? null,
       distrito: d?.distrito?.nombre ?? null,
       fecha_ingreso: d?.fecha_ingreso?.toISOString()?.split('T')[0] ?? '',
@@ -338,5 +340,47 @@ export class UsuariosService {
     });
 
     return result;
+  }
+
+  async getAllEmpleadosParaReportes() {
+    const employees = await this.prisma.usuario.findMany({
+      where: {
+        usuario_detalle: {
+          rol: {
+            nombre: {
+              not: 'ADMIN',
+              notIn: ROLES_SUPERVISORES,
+            },
+          },
+        },
+      },
+      include: {
+        usuario_detalle: {
+          select: {
+            nombres: true,
+            apellidos: true,
+          },
+        },
+      },
+      orderBy: {
+        usuario_detalle: {
+          nombres: 'asc',
+        },
+      },
+    });
+
+    return employees.map((e) => ({
+      id: Number(e.id),
+      codigo: e.usuario,
+      nombre:
+        `${e.usuario_detalle?.nombres || ''} ${e.usuario_detalle?.apellidos || ''}`
+          .trim()
+          .toUpperCase(),
+      puesto: '',
+      campania: '',
+      estado: e.estado || 'activo',
+      productividad: 0,
+      fechaRegistro: e.creado_en?.toISOString() || '',
+    }));
   }
 }

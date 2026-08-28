@@ -536,31 +536,31 @@ model rol {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model tarea {
-  id                                 BigInt             @id @default(autoincrement())
-  titulo                             String             @db.VarChar(200)
-  descripcion                        String?
-  id_creador                         BigInt
-  id_empleado                        BigInt
-  id_categoria                       BigInt?
-  prioridad                          String?            @default("media") @db.VarChar(20)
-  fecha_vencimiento                  DateTime?          @db.Date
-  entregable_esperado                String?
-  progreso                           Int?               @default(0)
-  estado                             String?            @default("pendiente") @db.VarChar(20)
-  creado_en                          DateTime?          @default(now()) @db.Timestamp(6)
-  actualizado_en                     DateTime?          @default(now()) @db.Timestamp(6)
-  tarea_categoria                    tarea_categoria?   @relation(fields: [id_categoria], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_tarea_categoria")
-  usuario_tarea_id_creadorTousuario  usuario            @relation("tarea_id_creadorTousuario", fields: [id_creador], references: [id], onUpdate: NoAction, map: "fk_tarea_creador")
-  usuario_tarea_id_empleadoTousuario usuario            @relation("tarea_id_empleadoTousuario", fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_tarea_empleado")
-  tarea_comentario                   tarea_comentario[]
-  tarea_evidencia                    tarea_evidencia[]
-  tarea_historial                    tarea_historial[]
+    id                                 BigInt             @id @default(autoincrement())
+    titulo                             String             @db.VarChar(200)
+    descripcion                        String?
+    id_creador                         BigInt
+    id_empleado                        BigInt
+    id_categoria                       BigInt?
+    prioridad                          String?            @default("media") @db.VarChar(20)
+    fecha_vencimiento                  DateTime?          @db.Date
+    entregable_esperado                String?
+    progreso                           Int?               @default(0)
+    estado                             String?            @default("pendiente") @db.VarChar(20)
+    creado_en                          DateTime?          @default(now()) @db.Timestamp(6)
+    actualizado_en                     DateTime?          @default(now()) @db.Timestamp(6)
+    tarea_categoria                    tarea_categoria?   @relation(fields: [id_categoria], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_tarea_categoria")
+    usuario_tarea_id_creadorTousuario  usuario            @relation("tarea_id_creadorTousuario", fields: [id_creador], references: [id], onUpdate: NoAction, map: "fk_tarea_creador")
+    usuario_tarea_id_empleadoTousuario usuario            @relation("tarea_id_empleadoTousuario", fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_tarea_empleado")
+    tarea_comentario                   tarea_comentario[]
+    tarea_evidencia                    tarea_evidencia[]
+    tarea_historial                    tarea_historial[]
 
-  @@index([id_creador], map: "idx_tarea_creador")
-  @@index([id_empleado], map: "idx_tarea_empleado")
-  @@index([estado], map: "idx_tarea_estado")
-  @@index([fecha_vencimiento], map: "idx_tarea_vencimiento", where: raw("((estado)::text <> ALL (ARRAY[('completada'::character varying)::text, ('cancelada'::character varying)::text]))"))
-}
+    @@index([id_creador], map: "idx_tarea_creador")
+    @@index([id_empleado], map: "idx_tarea_empleado")
+    @@index([estado], map: "idx_tarea_estado")
+    @@index([fecha_vencimiento], map: "idx_tarea_vencimiento", where: raw("((estado)::text <> ALL (ARRAY[('completada'::character varying)::text, ('cancelada'::character varying)::text]))"))
+  }
 
 model tarea_categoria {
   id              BigInt            @id @default(autoincrement())

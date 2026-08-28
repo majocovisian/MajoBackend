@@ -1,15 +1,11 @@
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-
-// src/auth/auth.controller.ts
 import { Controller, Post, Get, UseGuards, Req, Res } from '@nestjs/common';
-import type { Response } from 'express'; // ← CRÍTICO: 'import type' para Response
+import type { Response } from 'express';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
-import type { Request } from 'express'; // ← También usar 'import type' para Request
+import type { Request } from 'express';
 
 @Controller('auth')
 export class AuthController {
@@ -36,12 +32,17 @@ export class AuthController {
   }
 
   @Get('me')
-  getProfile(@CurrentUser() user: JwtPayload) {
+  async getProfile(@CurrentUser() user: JwtPayload) {
+    const fullProfile = await this.authService.getFullProfile(user.id);
+
     return {
       id: user.id,
       usuario: user.usuario,
       rol: user.rol,
       id_empleado: user.id_empleado,
+      nombres: fullProfile.nombres,
+      apellidos: fullProfile.apellidos,
+      url_foto_perfil: fullProfile.photoUrl,
     };
   }
 

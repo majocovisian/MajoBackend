@@ -1,4 +1,3 @@
-// src/usuarios/usuarios.controller.ts
 import {
   Controller,
   Get,
@@ -19,7 +18,6 @@ import { Public } from '../common/decorators/public.decorator';
 import { UsuariosService } from './usuarios.service';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 
-// Configuración de almacenamiento de Multer
 const storage = diskStorage({
   destination: join(process.cwd(), 'uploads', 'empleados'),
   filename: (_req, file, cb) => {
@@ -43,10 +41,30 @@ function fileFilter(_req: any, file: any, cb: any) {
 export class UsuariosController {
   constructor(private readonly usuariosService: UsuariosService) {}
 
-  /**
-   * ✅ PÚBLICA: Vale completo de usuario
-   * GET /api/usuarios/:id
-   */
+  @Public()
+  @Get('supervisores')
+  getSupervisores() {
+    return this.usuariosService.getSupervisores();
+  }
+
+  @Public()
+  @Get('empleados/disponibles')
+  getEmpleadosDisponibles() {
+    return this.usuariosService.getEmpleadosDisponibles();
+  }
+
+  @Public()
+  @Get('roles')
+  getRoles() {
+    return this.usuariosService.getRoles();
+  }
+
+  @Public()
+  @Get('todos-empleados')
+  getAllEmpleadosParaReportes() {
+    return this.usuariosService.getAllEmpleadosParaReportes();
+  }
+
   @Public()
   @Get(':id')
   async getValeUsuario(@Param('id', ParseIntPipe) id: number) {
@@ -57,10 +75,6 @@ export class UsuariosController {
     return vale;
   }
 
-  /**
-   * ✅ PÚBLICA: Editar datos personales del usuario
-   * PATCH /api/usuarios/:id
-   */
   @Public()
   @Patch(':id')
   async updateUsuario(
@@ -74,17 +88,13 @@ export class UsuariosController {
     return updated;
   }
 
-  /**
-   * ✅ PÚBLICA: Subir foto de perfil
-   * POST /api/usuarios/:id/foto
-   */
   @Public()
   @Post(':id/foto')
   @UseInterceptors(
     FileInterceptor('foto', {
       storage,
       fileFilter,
-      limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max
+      limits: { fileSize: 5 * 1024 * 1024 },
     }),
   )
   async uploadFoto(
@@ -109,35 +119,5 @@ export class UsuariosController {
       url_foto_perfil: urlFoto,
       usuario: updated,
     };
-  }
-
-  /**
-   * ✅ PÚBLICA: Lista supervisores activos
-   * GET /api/usuarios/supervisores
-   */
-  @Public()
-  @Get('supervisores')
-  getSupervisores() {
-    return this.usuariosService.getSupervisores();
-  }
-
-  /**
-   * ✅ PÚBLICA: Lista empleados disponibles
-   * GET /api/usuarios/empleados/disponibles
-   */
-  @Public()
-  @Get('empleados/disponibles')
-  getEmpleadosDisponibles() {
-    return this.usuariosService.getEmpleadosDisponibles();
-  }
-
-  /**
-   * ✅ PÚBLICA: Lista todos los roles
-   * GET /api/usuarios/roles
-   */
-  @Public()
-  @Get('roles')
-  getRoles() {
-    return this.usuariosService.getRoles();
   }
 }

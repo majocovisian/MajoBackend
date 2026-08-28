@@ -1,7 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-
-// src/auth/auth.service.ts
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -52,6 +48,31 @@ export class AuthService {
 
     return {
       access_token: this.jwtService.sign(payload, { expiresIn: '15m' }),
+    };
+  }
+
+  async getFullProfile(id: number) {
+    const user = await this.prisma.usuario.findUnique({
+      where: { id },
+      include: {
+        usuario_detalle: {
+          select: {
+            nombres: true,
+            apellidos: true,
+            url_foto_perfil: true,
+          },
+        },
+      },
+    });
+
+    const photoUrl = user?.usuario_detalle?.url_foto_perfil
+      ? user.usuario_detalle.url_foto_perfil
+      : '/uploads/images/perfildefault.png';
+
+    return {
+      nombres: user?.usuario_detalle?.nombres ?? '',
+      apellidos: user?.usuario_detalle?.apellidos ?? '',
+      photoUrl: photoUrl,
     };
   }
 }

@@ -16,11 +16,14 @@ import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { TareasService } from './tareas.service';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
-import { EntregarTareaDto, ComentarioTareaDto } from './dto/actualizar-tarea.dto';
+import {
+  EntregarTareaDto,
+  ComentarioTareaDto,
+} from './dto/actualizar-tarea.dto';
 
 @Controller('tareas')
 export class TareasController {
-  constructor(private readonly tareasService: TareasService) { }
+  constructor(private readonly tareasService: TareasService) {}
 
   @Get('personas')
   async getPersonas(
@@ -54,7 +57,7 @@ export class TareasController {
     FileInterceptor('archivo', {
       storage: diskStorage({
         destination: (req, _file, cb) => {
-          const idTarea = String(req.params.id); // 👈 forzamos a string
+          const idTarea = String(req.params.id);
           const dir = join(process.cwd(), 'uploads', 'tareas', idTarea);
           mkdirSync(dir, { recursive: true });
           cb(null, dir);
@@ -74,19 +77,16 @@ export class TareasController {
   ) {
     const evidencia = archivo
       ? {
-        nombre: archivo.originalname,
-        ruta: `/uploads/tareas/${id}/${archivo.filename}`,
-        peso: archivo.size,
-      }
+          nombre: archivo.originalname,
+          ruta: `/uploads/tareas/${id}/${archivo.filename}`,
+          peso: archivo.size,
+        }
       : undefined;
     return this.tareasService.entregar(id, dto, evidencia);
   }
 
   @Patch(':id/aprobar')
-  async aprobarTarea(
-    @Param('id') id: string,
-    @Body() dto: ComentarioTareaDto,
-  ) {
+  async aprobarTarea(@Param('id') id: string, @Body() dto: ComentarioTareaDto) {
     return this.tareasService.aprobar(id, dto.comentario);
   }
 
