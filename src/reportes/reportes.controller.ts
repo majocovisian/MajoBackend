@@ -26,7 +26,6 @@ export class ReportesController {
   ) {
     const { buffer, nombreArchivo } =
       await this.reportesService.generarReporteDiario(dto);
-
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -35,7 +34,6 @@ export class ReportesController {
       'Content-Disposition',
       `attachment; filename="${nombreArchivo}"`,
     );
-
     res.send(buffer);
   }
 
@@ -47,7 +45,6 @@ export class ReportesController {
   ) {
     const { buffer, nombreArchivo } =
       await this.reportesService.generarReporteMensual(dto);
-
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -56,7 +53,6 @@ export class ReportesController {
       'Content-Disposition',
       `attachment; filename="${nombreArchivo}"`,
     );
-
     res.send(buffer);
   }
 
@@ -68,7 +64,6 @@ export class ReportesController {
   ) {
     const { buffer, nombreArchivo } =
       await this.reportesService.generarReporteVentas(dto);
-
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -77,7 +72,6 @@ export class ReportesController {
       'Content-Disposition',
       `attachment; filename="${nombreArchivo}"`,
     );
-
     res.send(buffer);
   }
 }

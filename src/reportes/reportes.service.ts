@@ -10,6 +10,7 @@ import * as ExcelJS from 'exceljs';
 @Injectable()
 export class ReportesService {
   constructor(private readonly prisma: PrismaService) {}
+
   private formatTime(date: Date): string {
     const h = String(date.getUTCHours()).padStart(2, '0');
     const m = String(date.getUTCMinutes()).padStart(2, '0');
@@ -22,7 +23,7 @@ export class ReportesService {
     const y = date.getUTCFullYear();
     return `${d}/${m}/${y}`;
   }
-  
+
   private formatDateVenta(date: Date): string {
     return date.toLocaleDateString('es-PE', {
       timeZone: 'America/Lima',
@@ -43,18 +44,18 @@ export class ReportesService {
   }
 
   async generarReporteDiario(dto: ReporteDiarioDto) {
-    // dto.fecha viene como 'YYYY-MM-DD'. Como entrada/salida se guardan como
-    // hora local de Peru "disfrazada" de UTC (ver nota en formatTime), el
-    // rango del dia debe armarse tambien en UTC para que coincida con lo
-    // guardado -- evitamos setHours() porque depende del timezone del
-    // proceso de Node y es fragil (ej: si el servidor corre en otro TZ que
-    // no sea UTC, el filtro se corre y se pierden o duplican registros).
     const fechaStr = dto.fecha || new Date().toISOString().split('T')[0];
     const [anioF, mesF, diaF] = fechaStr.split('-').map(Number);
     const inicioDia = new Date(Date.UTC(anioF, mesF - 1, diaF, 0, 0, 0, 0));
     const finDia = new Date(Date.UTC(anioF, mesF - 1, diaF, 23, 59, 59, 999));
 
-    const whereUsuario: any = {};
+    const whereUsuario: any = {
+      usuario_detalle: {
+        rol: {
+          nombre: { not: 'Admin' },
+        },
+      },
+    };
     if (dto.estado !== 'todos') {
       whereUsuario.estado = dto.estado;
     }
@@ -99,9 +100,7 @@ export class ReportesService {
       const reg = mapaRegistros.get(emp.id.toString());
       const nombreCompleto =
         `${emp.usuario_detalle?.nombres || ''} ${emp.usuario_detalle?.apellidos || ''}`.trim();
-
       const horaEntradaHorario = emp.usuario_detalle?.horario?.hora_entrada;
-
       let llegoTarde = false;
       let breakCumplido = false;
       let almuerzoCumplido = false;
@@ -157,7 +156,13 @@ export class ReportesService {
     const inicioMes = new Date(Date.UTC(dto.anio, dto.mes - 1, 1, 0, 0, 0));
     const finMes = new Date(Date.UTC(dto.anio, dto.mes, 0, 23, 59, 59, 999));
 
-    const whereUsuario: any = {};
+    const whereUsuario: any = {
+      usuario_detalle: {
+        rol: {
+          nombre: { not: 'Admin' },
+        },
+      },
+    };
     if (dto.estado !== 'todos') {
       whereUsuario.estado = dto.estado;
     }
@@ -309,12 +314,28 @@ export class ReportesService {
       sufijoFecha = `${mes}_${anio}`;
     }
 
+    const asesoresNoAdmin = await this.prisma.usuario.findMany({
+      where: {
+        usuario_detalle: {
+          rol: {
+            nombre: { not: 'Admin' },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    const idsNoAdmin = asesoresNoAdmin.map((a) => a.id.toString());
+
     const where: any = {
       fecha_venta: { gte: inicio, lte: fin },
+      id_asesor: { in: idsNoAdmin as any },
     };
 
     if (dto.empleadosIds && dto.empleadosIds.length > 0) {
-      where.id_asesor = { in: dto.empleadosIds as any };
+      const idsInterseccion = dto.empleadosIds.filter((id) =>
+        idsNoAdmin.includes(id),
+      );
+      where.id_asesor = { in: idsInterseccion as any };
     }
 
     const ventas = await this.prisma.comision_venta.findMany({
@@ -328,12 +349,14 @@ export class ReportesService {
 
     const datosExcel = ventas.map((v) => ({
       empleado:
-        `${v.usuario.usuario_detalle?.nombres || ''} ${v.usuario.usuario_detalle?.apellidos || ''}`.trim(),
+        `${v.usuario.usuario_detalle?.nombres || ''} ${v.usuario.usuario_detalle?.apellidos || ''}`
+          .trim()
+          .toUpperCase(),
       fechaVenta: this.formatDateVenta(v.fecha_venta!),
-      cliente: v.nombre_cliente,
+      cliente: (v.nombre_cliente || '').toUpperCase(),
       dni: v.dni_cliente || 'N/A',
-      campana: v.campana?.nombre || 'N/A',
-      estado: v.estado || 'N/A',
+      campana: (v.campana?.nombre || 'N/A').toUpperCase(),
+      estado: (v.estado || 'N/A').replace(/_/g, ' ').toUpperCase(),
     }));
 
     let nombreArchivo = '';
@@ -399,9 +422,8 @@ export class ReportesService {
       'FF10B981',
       'FF10B981',
       'FF10B981',
-      'FFEF4444',
+      'FF10B981',
     ];
-
     const COLOR_ROJO_TARDANZA = 'FFFF6B6B';
 
     datos.forEach((row) => {
@@ -439,7 +461,6 @@ export class ReportesService {
           pattern: 'solid',
           fgColor: { argb: colorFondo },
         };
-
         cell.font = {
           color: { argb: 'FFFFFFFF' },
           bold: esNegrita,
@@ -523,7 +544,6 @@ export class ReportesService {
           pattern: 'solid',
           fgColor: { argb: coloresColumnas[colNumber - 1] },
         };
-
         cell.font = { color: { argb: 'FFFFFFFF' }, size: 10 };
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
 
