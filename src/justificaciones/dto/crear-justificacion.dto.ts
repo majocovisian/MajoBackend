@@ -1,26 +1,38 @@
-import { IsString, IsOptional, IsDateString, MaxLength } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsDateString,
+  MaxLength,
+  IsNotEmpty,
+} from 'class-validator';
+import { Transform } from 'class-transformer';
 
-// DTO para crear una justificacion (campos de texto; el archivo va por FileInterceptor aparte)
 export class CrearJustificacionDto {
   @IsString()
-  id_empleado: string; // String desde FormData; se convierte a BigInt en el servicio
+  @IsNotEmpty()
+  id_empleado: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(50)
-  tipo_justificacion: string; // Categoria: Enfermedad, Tramite, Permiso, Otro
+  @Transform(({ value }) => value?.trim())
+  tipo_justificacion: string;
 
   @IsDateString()
-  fecha_inicio: string; // ISO YYYY-MM-DD
+  fecha_inicio: string;
 
   @IsDateString()
-  fecha_fin: string; // ISO YYYY-MM-DD
+  fecha_fin: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(1000)
-  motivo: string; // Detalle / texto libre
+  @Transform(({ value }) => value?.trim())
+  motivo: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  @Transform(({ value }) => value?.trim())
   observacion?: string;
 }

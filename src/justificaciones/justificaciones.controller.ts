@@ -18,7 +18,6 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CrearJustificacionDto } from './dto/crear-justificacion.dto';
 import { ResponderJustificacionDto } from './dto/responder-justificacion.dto';
 
-// Configuracion de Multer: guarda en uploads/justificaciones con nombre unico basado en timestamp
 const storage = diskStorage({
   destination: './uploads/justificaciones',
   filename: (_req, file, cb) => {
@@ -31,7 +30,6 @@ const storage = diskStorage({
 export class JustificacionesController {
   constructor(private readonly service: JustificacionesService) {}
 
-  // Crea justificacion (multipart/form-data: campos + 1 archivo opcional "archivo")
   @Post()
   @UseInterceptors(FileInterceptor('archivo', { storage }))
   async crear(
@@ -42,7 +40,6 @@ export class JustificacionesController {
     return this.service.crear(dto, archivo, user.id, user.rol);
   }
 
-  // Lista: Admin todas, Supervisor solo las suyas. Filtros opcionales por query
   @Get()
   async listar(
     @Query('estado') estado: string | undefined,
@@ -52,7 +49,6 @@ export class JustificacionesController {
     return this.service.listar(user.id, user.rol, { estado, id_empleado });
   }
 
-  // Detalle de una justificacion
   @Get(':id')
   async obtenerUna(
     @Param('id', ParseIntPipe) id: number,
@@ -61,7 +57,6 @@ export class JustificacionesController {
     return this.service.obtenerUna(String(id), user.id, user.rol);
   }
 
-  // Aprueba (solo Admin)
   @Patch(':id/aprobar')
   async aprobar(
     @Param('id', ParseIntPipe) id: number,
@@ -71,7 +66,6 @@ export class JustificacionesController {
     return this.service.aprobar(String(id), dto, user.id, user.rol);
   }
 
-  // Rechaza (solo Admin)
   @Patch(':id/rechazar')
   async rechazar(
     @Param('id', ParseIntPipe) id: number,

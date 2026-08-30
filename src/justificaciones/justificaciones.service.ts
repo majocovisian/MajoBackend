@@ -16,7 +16,6 @@ export class JustificacionesService {
     private readonly gateway: JustificacionesGateway,
   ) {}
 
-  // Serializa BigInt a string y Date a ISO recursivamente para evitar error 500 de JSON.stringify
   private serializeBigInt(obj: any): any {
     if (obj === null || obj === undefined) return obj;
     if (typeof obj === 'bigint') return obj.toString();
@@ -32,12 +31,10 @@ export class JustificacionesService {
     return obj;
   }
 
-  // Normaliza rol a lowercase para comparaciones seguras sin importar como venga del JWT
   private normalizeRol(rol: string): string {
     return rol?.toLowerCase().trim() || '';
   }
 
-  // Valida que el usuario (admin o supervisor) tenga acceso al empleado segun su equipo
   private async validarAccesoEmpleado(
     idEmpleado: bigint,
     idUsuario: bigint,
@@ -57,7 +54,6 @@ export class JustificacionesService {
     return true;
   }
 
-  // Crea una justificacion en estado pendiente, genera un registro por dia del rango y notifica en tiempo real
   async crear(
     dto: CrearJustificacionDto,
     archivo: Express.Multer.File | undefined,
@@ -73,11 +69,11 @@ export class JustificacionesService {
         'No tiene permisos para crear justificaciones',
       );
 
-    // Supervisor solo puede justificar a empleados de su equipo
     await this.validarAccesoEmpleado(idEmpleado, usuarioId, rol);
 
     const inicio = new Date(dto.fecha_inicio + 'T00:00:00Z');
     const fin = new Date(dto.fecha_fin + 'T00:00:00Z');
+
     if (isNaN(inicio.getTime()) || isNaN(fin.getTime()))
       throw new BadRequestException('Fechas inválidas');
     if (fin < inicio)
@@ -85,7 +81,6 @@ export class JustificacionesService {
         'La fecha final no puede ser anterior a la inicial',
       );
 
-    // Generar todas las fechas del rango (ambos extremos incluidos) normalizadas a medianoche UTC
     const diasRango: Date[] = [];
     for (let d = new Date(inicio); d <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
       diasRango.push(
@@ -111,7 +106,6 @@ export class JustificacionesService {
           },
         });
 
-        // Una fila en justificacion_dia por cada dia del rango
         if (diasRango.length > 0) {
           await tx.justificacion_dia.createMany({
             data: diasRango.map((fecha) => ({
@@ -126,7 +120,6 @@ export class JustificacionesService {
       });
 
       const serializado = this.serializeBigInt(resultado);
-      // Notificar en tiempo real a todos los clientes conectados
       this.gateway.notificarCreada(serializado);
       return serializado;
     } catch (error) {
@@ -135,7 +128,6 @@ export class JustificacionesService {
     }
   }
 
-  // Lista justificaciones: Admin ve todas, Supervisor solo las que creo; filtros opcionales
   async listar(
     usuarioIdRaw: string | bigint,
     rolRaw: string,
@@ -143,8 +135,8 @@ export class JustificacionesService {
   ) {
     const usuarioId = BigInt(usuarioIdRaw);
     const rol = this.normalizeRol(rolRaw);
-
     const where: any = {};
+
     if (rol === 'supervisor') where.id_supervisor = usuarioId;
     if (filtros?.estado) where.estado = filtros.estado;
     if (filtros?.id_empleado) where.id_empleado = BigInt(filtros.id_empleado);
@@ -173,7 +165,6 @@ export class JustificacionesService {
     return this.serializeBigInt(data);
   }
 
-  // Detalle de una justificacion con validacion de acceso por rol
   async obtenerUna(
     idRaw: string,
     usuarioIdRaw: string | bigint,
@@ -197,16 +188,14 @@ export class JustificacionesService {
         },
       },
     });
-    if (!data) throw new NotFoundException('Justificación no encontrada');
 
-    // Supervisor solo ve las que el mismo creo
+    if (!data) throw new NotFoundException('Justificación no encontrada');
     if (rol === 'supervisor' && data.id_supervisor !== usuarioId)
       throw new ForbiddenException('No tiene permiso sobre esta justificación');
 
     return this.serializeBigInt(data);
   }
 
-  // Aprueba una justificacion (solo Admin) y notifica en tiempo real
   async aprobar(
     idRaw: string,
     dto: ResponderJustificacionDto,
@@ -216,7 +205,6 @@ export class JustificacionesService {
     return this.responder(idRaw, 'aprobado', dto, usuarioIdRaw, rolRaw);
   }
 
-  // Rechaza una justificacion (solo Admin) y notifica en tiempo real
   async rechazar(
     idRaw: string,
     dto: ResponderJustificacionDto,
@@ -226,7 +214,6 @@ export class JustificacionesService {
     return this.responder(idRaw, 'rechazado', dto, usuarioIdRaw, rolRaw);
   }
 
-  // Logica comun de respuesta: solo Admin, valida estado pendiente, registra quien respondio y emite evento
   private async responder(
     idRaw: string,
     nuevoEstado: 'aprobado' | 'rechazado',
@@ -243,60 +230,26 @@ export class JustificacionesService {
         'Solo el administrador puede aprobar o rechazar',
       );
 
-    try {
-      // 1. Buscamos la justificación
-      const actual = await this.prisma.justificacion.findUnique({
-        where: { id },
-      });
+    const actual = await this.prisma.justificacion.findUnique({
+      where: { id },
+    });
 
-      if (!actual) throw new NotFoundException('Justificación no encontrada');
+    if (!actual) throw new NotFoundException('Justificación no encontrada');
+    if (actual.estado !== 'pendiente')
+      throw new BadRequestException('Esta justificación ya fue respondida');
 
-      if (actual.estado !== 'pendiente')
-        throw new BadRequestException('Esta justificación ya fue respondida');
-
-      // 2. Preparamos los datos a actualizar
-      const datosUpdate: any = {
+    const resultado = await this.prisma.justificacion.update({
+      where: { id },
+      data: {
         estado: nuevoEstado,
         comentario_admin: dto.comentario_admin || null,
         fecha_respuesta: new Date(),
-      };
+        id_respondio: usuarioId,
+      },
+    });
 
-      // Verificamos si el campo id_respondio existe en el schema antes de enviarlo para evitar crash
-      // (Asumimos que sí existe según tu código original, pero lo pasamos como BigInt explícito)
-      datosUpdate.id_respondio = usuarioId;
-
-      // 3. Ejecutamos la actualización
-      const resultado = await this.prisma.justificacion.update({
-        where: { id },
-        data: datosUpdate,
-      });
-
-      const serializado = this.serializeBigInt(resultado);
-
-      // 4. Notificar en tiempo real
-      this.gateway.notificarActualizada(serializado);
-
-      return serializado;
-    } catch (error) {
-      // Si es un error controlado por nosotros, lo relanzamos
-      if (
-        error instanceof ForbiddenException ||
-        error instanceof NotFoundException ||
-        error instanceof BadRequestException
-      ) {
-        throw error;
-      }
-
-      // Si es un error de Prisma o interno, lo logueamos detalladamente
-      console.error(
-        `[JustificacionesService] Error al ${nuevoEstado} justificación ID ${id}:`,
-        error,
-      );
-
-      // Lanzamos un error 500 con el mensaje real (solo para desarrollo, en producción ocultar detalles)
-      throw new BadRequestException(
-        `Error interno al procesar la solicitud: ${(error as Error).message}`,
-      );
-    }
+    const serializado = this.serializeBigInt(resultado);
+    this.gateway.notificarActualizada(serializado);
+    return serializado;
   }
 }
