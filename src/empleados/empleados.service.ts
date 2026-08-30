@@ -1,0 +1,387 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Injectable()
+export class EmpleadosService {
+  constructor(private prisma: PrismaService) {}
+
+  private includeEmpleado() {
+    return {
+      usuario_detalle: {
+        include: {
+          rol: true,
+          tipo_empleado: true,
+          horario: true,
+          nacionalidad: true,
+          distrito: true,
+        },
+      },
+      usuario_contacto: true,
+      usuario_identidad: { include: { doc_identidad: true } },
+      usuario_banco: { include: { banco: true } },
+    };
+  }
+
+  mapEmpleado(u: any) {
+    const det = u.usuario_detalle;
+    return {
+      id: Number(u.id),
+      name: det ? `${det.nombres} ${det.apellidos}`.trim() : u.usuario,
+      apellidos: det?.apellidos ?? '',
+      type:
+        det?.rol?.nombre === 'Admin'
+          ? 'Administrador'
+          : (det?.rol?.nombre ?? 'Empleado'),
+      role: det?.tipo_empleado?.nombre ?? '—',
+      status:
+        u.estado === 'activo'
+          ? 'Activo'
+          : u.estado === 'inactivo'
+            ? 'Inactivo'
+            : u.estado,
+      horario: det?.horario?.nombre ?? '—',
+      photo: det?.url_foto_perfil ?? '',
+      fechaIngreso: det?.fecha_ingreso
+        ? new Date(det.fecha_ingreso).toISOString().slice(0, 10)
+        : '',
+      origenRegistro: u.origen === 'codigo' ? 'auto_registro' : 'admin',
+      usuarioRed: u.usuario,
+      email: u.correo_empresarial || u.usuario_contacto?.correo_personal || '',
+      telefono: u.usuario_contacto?.telefono || '',
+      direccion: det?.direccion ?? '',
+      nacionalidad: det?.nacionalidad?.nombre ?? '',
+      distrito: det?.distrito?.nombre ?? '',
+      dni: u.usuario_identidad?.numero_documento ?? '',
+      tipoDocumento: u.usuario_identidad?.doc_identidad?.nombre ?? '',
+      banco: u.usuario_banco?.banco?.nombre ?? '',
+      cci: u.usuario_banco?.cci ?? '',
+    };
+  }
+
+  async findAll() {
+    const rows = await this.prisma.usuario.findMany({
+      where: { estado: { in: ['activo', 'inactivo'] } },
+      include: this.includeEmpleado(),
+      orderBy: { id: 'asc' },
+    });
+    return rows.map((r) => this.mapEmpleado(r));
+  }
+
+  async catalogos() {
+    const [
+      cargos,
+      institutos,
+      carreras,
+      ciclos,
+      horarios,
+      nacionalidades,
+      distritos,
+      bancos,
+      docs,
+    ] = await Promise.all([
+      this.prisma.tipo_empleado.findMany({ orderBy: { nombre: 'asc' } }),
+      this.prisma.instituto.findMany({ orderBy: { nombre: 'asc' } }),
+      this.prisma.carrera.findMany({ orderBy: { nombre: 'asc' } }),
+      this.prisma.ciclo.findMany({ orderBy: { id: 'asc' } }),
+      this.prisma.horario.findMany({ orderBy: { id: 'asc' } }),
+      this.prisma.nacionalidad.findMany({ orderBy: { id: 'asc' } }),
+      this.prisma.distrito.findMany({ orderBy: { nombre: 'asc' } }),
+      this.prisma.banco.findMany({ orderBy: { id: 'asc' } }),
+      this.prisma.doc_identidad.findMany({ orderBy: { id: 'asc' } }),
+    ]);
+
+    const toId = (x: any) => ({ id: String(x.id), nombre: x.nombre });
+
+    return {
+      cargos: cargos.map((c: any) => ({
+        id: String(c.id),
+        nombre: c.nombre,
+        modalidad: c.modalidad,
+      })),
+      institutos: institutos.map((i: any) => ({ ...toId(i), tipo: i.tipo })),
+      carreras: carreras.map((c: any) => ({
+        ...toId(c),
+        id_instituto: String(c.id_instituto),
+      })),
+      ciclos: ciclos.map(toId),
+      horarios: horarios.map(toId),
+      nacionalidad: nacionalidades.map(toId),
+      distrito: distritos.map(toId),
+      bancos: bancos.map(toId),
+      docs: docs.map(toId),
+    };
+  }
+
+  private async resolverIds(dto: any) {
+    const [
+      cargo,
+      horario,
+      nacionalidad,
+      distrito,
+      banco,
+      instituto,
+      carrera,
+      ciclo,
+      doc,
+    ] = await Promise.all([
+      dto.cargo
+        ? this.prisma.tipo_empleado.findFirst({ where: { nombre: dto.cargo } })
+        : null,
+      dto.horario
+        ? this.prisma.horario.findFirst({ where: { nombre: dto.horario } })
+        : null,
+      dto.nacionalidad
+        ? this.prisma.nacionalidad.findFirst({
+            where: { nombre: dto.nacionalidad },
+          })
+        : null,
+      dto.distrito
+        ? this.prisma.distrito.findFirst({ where: { nombre: dto.distrito } })
+        : null,
+      dto.banco
+        ? this.prisma.banco.findFirst({ where: { nombre: dto.banco } })
+        : null,
+      dto.institucion
+        ? this.prisma.instituto.findFirst({
+            where: { nombre: dto.institucion },
+          })
+        : null,
+      dto.carrera
+        ? this.prisma.carrera.findFirst({ where: { nombre: dto.carrera } })
+        : null,
+      dto.ciclo
+        ? this.prisma.ciclo.findFirst({ where: { nombre: dto.ciclo } })
+        : null,
+      this.prisma.doc_identidad.findFirst({
+        where: { nombre: dto.tipoDocumento || 'DNI' },
+      }),
+    ]);
+
+    return {
+      cargo,
+      horario,
+      nacionalidad,
+      distrito,
+      banco,
+      instituto,
+      carrera,
+      ciclo,
+      doc,
+    };
+  }
+
+  async crearUsuarioCompleto(
+    tx: any,
+    dto: any,
+    estado: string,
+    origen: string,
+  ) {
+    const r = await this.resolverIds(dto);
+    const rolId = ['Supervisor'].includes(dto.rol || dto.type)
+      ? 2
+      : ['Practicante'].includes(dto.rol || dto.type)
+        ? 4
+        : ['Admin', 'Administrador'].includes(dto.rol || dto.type)
+          ? 1
+          : 3;
+
+    const u = await tx.usuario.create({
+      data: {
+        usuario: dto.usuarioRed,
+        correo_empresarial: dto.email || null,
+        password: dto.password,
+        estado,
+        origen,
+        codigo_usado: dto.codigo || null,
+      },
+    });
+
+    await tx.usuario_detalle.create({
+      data: {
+        id_empleado: u.id,
+        nombres: dto.nombres,
+        apellidos: dto.apellidos,
+        fecha_nacimiento: dto.fechaNacimiento
+          ? new Date(dto.fechaNacimiento)
+          : null,
+        id_rol: rolId,
+        id_tipo_empleado: r.cargo?.id ?? null,
+        id_horario: r.horario?.id ?? null,
+        id_nacionalidad: r.nacionalidad?.id ?? null,
+        id_distrito: r.distrito?.id ?? null,
+        direccion: dto.direccion || null,
+        url_foto_perfil: dto.photo || null,
+      },
+    });
+
+    if (dto.numeroDocumento) {
+      await tx.usuario_identidad.create({
+        data: {
+          id_empleado: u.id,
+          id_doc_identidad: r.doc?.id ?? 1,
+          numero_documento: dto.numeroDocumento,
+        },
+      });
+    }
+
+    await tx.usuario_contacto.create({
+      data: {
+        id_empleado: u.id,
+        correo_personal: dto.email || null,
+        telefono: dto.telefono || null,
+        whatsapp: dto.telefono || null,
+      },
+    });
+
+    if (r.banco && (dto.cci || dto.numeroCuenta)) {
+      await tx.usuario_banco.create({
+        data: {
+          id_empleado: u.id,
+          id_banco: r.banco.id,
+          cci: dto.cci || null,
+          numero_cuenta: dto.numeroCuenta || null,
+        },
+      });
+    }
+
+    if (rolId === 4) {
+      const ini = dto.practicaInicio
+        ? new Date(dto.practicaInicio)
+        : new Date();
+      const fin = dto.practicaFin
+        ? new Date(dto.practicaFin)
+        : new Date(new Date(ini).setMonth(ini.getMonth() + 6));
+
+      await tx.usuario_practicante.create({
+        data: {
+          id_empleado: u.id,
+          institucion: dto.institucion || '—',
+          carrera: dto.carrera || '—',
+          fecha_inicio: ini,
+          fecha_fin: fin,
+          id_instituto: r.instituto?.id ?? null,
+          id_carrera: r.carrera?.id ?? null,
+          id_ciclo: r.ciclo?.id ?? null,
+        },
+      });
+    }
+
+    for (const h of dto.hijos || []) {
+      const anio = new Date().getFullYear() - (Number(h.edad) || 0);
+      const hijoCreado = await tx.usuario_hijo.create({
+        data: {
+          id_empleado: u.id,
+          nombres: h.nombre || '',
+          apellidos: h.apellidos || '',
+          fecha_nacimiento: new Date(`${anio}-01-01`),
+        },
+      });
+
+      if (h.dni && h.tipoDocumento) {
+        const docHijo = await tx.doc_identidad.findFirst({
+          where: { nombre: h.tipoDocumento },
+        });
+
+        await tx.hijo_documento.create({
+          data: {
+            id_hijo: hijoCreado.id,
+            id_doc_identidad: docHijo?.id ?? 1,
+            numero_documento: h.dni,
+          },
+        });
+      }
+    }
+
+    return u;
+  }
+
+  async crearDirecto(dto: any) {
+    if (!dto.usuarioRed || !dto.nombres || !dto.apellidos)
+      throw new BadRequestException(
+        'usuarioRed, nombres y apellidos son obligatorios',
+      );
+
+    if (
+      await this.prisma.usuario.findUnique({
+        where: { usuario: dto.usuarioRed },
+      })
+    )
+      throw new BadRequestException('El usuario de red ya existe');
+
+    const u = await this.prisma.$transaction((tx) =>
+      this.crearUsuarioCompleto(tx, dto, 'activo', 'admin'),
+    );
+
+    return this.mapEmpleado(
+      await this.prisma.usuario.findUnique({
+        where: { id: u.id },
+        include: this.includeEmpleado(),
+      }),
+    );
+  }
+
+  async actualizar(id: string, dto: any) {
+    const bid = BigInt(id);
+    const existe = await this.prisma.usuario.findUnique({ where: { id: bid } });
+    if (!existe) throw new NotFoundException('Empleado no encontrado');
+
+    const r = await this.resolverIds(dto);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.usuario.update({
+        where: { id: bid },
+        data: {
+          usuario: dto.usuarioRed ?? existe.usuario,
+          correo_empresarial: dto.email || null,
+          ...(dto.password ? { password: dto.password } : {}),
+        },
+      });
+
+      await tx.usuario_detalle.update({
+        where: { id_empleado: bid },
+        data: {
+          nombres: dto.nombres,
+          apellidos: dto.apellidos,
+          id_tipo_empleado: r.cargo?.id ?? null,
+          id_horario: r.horario?.id ?? null,
+          id_nacionalidad: r.nacionalidad?.id ?? null,
+          id_distrito: r.distrito?.id ?? null,
+          direccion: dto.direccion || null,
+          url_foto_perfil: dto.photo || null,
+        },
+      });
+
+      await tx.usuario_contacto.upsert({
+        where: { id_empleado: bid },
+        update: {
+          correo_personal: dto.email || null,
+          telefono: dto.telefono || null,
+        },
+        create: {
+          id_empleado: bid,
+          correo_personal: dto.email || null,
+          telefono: dto.telefono || null,
+        },
+      });
+    });
+
+    return this.mapEmpleado(
+      await this.prisma.usuario.findUnique({
+        where: { id: bid },
+        include: this.includeEmpleado(),
+      }),
+    );
+  }
+
+  async desactivar(id: string) {
+    await this.prisma.usuario.update({
+      where: { id: BigInt(id) },
+      data: { estado: 'inactivo' },
+    });
+    return { ok: true };
+  }
+}

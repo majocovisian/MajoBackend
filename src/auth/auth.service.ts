@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common'; // <-- SE AGREGÓ: UnauthorizedException
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
@@ -10,10 +10,8 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
-  async validateUser(
-    usuario: string,
-    pass: string,
-  ): Promise<JwtPayload | null> {
+  // <-- SE CAMBIÓ: Se quitó el "| null" porque ahora lanzamos excepciones específicas
+  async validateUser(usuario: string, pass: string): Promise<JwtPayload> {
     const user = await this.prisma.usuario.findUnique({
       where: { usuario },
       include: {
@@ -26,8 +24,34 @@ export class AuthService {
       },
     });
 
-    if (!user || user.estado !== 'activo' || user.password !== pass) {
-      return null;
+    // 1. Usuario no existe
+    if (!user) {
+      throw new UnauthorizedException('Usuario o contraseña incorrectos');
+    }
+
+    // 2. NUEVO: Bloqueo por estado de la cuenta (Lógica de tu amigo)
+    if (user.estado === 'pendiente') {
+      throw new UnauthorizedException(
+        'Tu cuenta está pendiente de aprobación por administración',
+      );
+    }
+
+    if (user.estado === 'rechazado') {
+      throw new UnauthorizedException(
+        // Esto usa el motivo de rechazo si existe, o un mensaje genérico
+        (user as any).motivo_rechazo // <-- Nota: ver advertencia abajo
+          ? `Solicitud rechazada: ${(user as any).motivo_rechazo}`
+          : 'Tu solicitud fue rechazada',
+      );
+    }
+
+    if (user.estado !== 'activo') {
+      throw new UnauthorizedException('Tu cuenta no está activa');
+    }
+
+    // 3. Contraseña incorrecta
+    if (user.password !== pass) {
+      throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
 
     return {
@@ -38,6 +62,7 @@ export class AuthService {
     };
   }
 
+  // TU CÓDIGO ORIGINAL CONSERVADO INTACTO
   login(user: JwtPayload) {
     const payload: JwtPayload = {
       id: user.id,
@@ -51,6 +76,7 @@ export class AuthService {
     };
   }
 
+  // TU CÓDIGO ORIGINAL CONSERVADO INTACTO
   async getFullProfile(id: number) {
     const user = await this.prisma.usuario.findUnique({
       where: { id },

@@ -7,7 +7,9 @@ import {
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({ cors: { origin: '*' } })
-export class FacturasGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class FacturasGateway
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer() server: Server;
 
   handleConnection(client: Socket) {

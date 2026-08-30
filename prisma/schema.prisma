@@ -95,6 +95,7 @@ model campana {
 model carrera {
   id                  BigInt                @id @default(autoincrement())
   nombre              String                @unique @db.VarChar(200)
+  activo              Boolean               @default(true)
   id_instituto        BigInt?
   creado_en           DateTime?             @default(now()) @db.Timestamp(6)
   actualizado_en      DateTime?             @default(now()) @db.Timestamp(6)
@@ -180,6 +181,7 @@ model configuracion {
 model distrito {
   id              BigInt            @id @default(autoincrement())
   nombre          String            @unique @db.VarChar(100)
+  activo          Boolean           @default(true)
   creado_en       DateTime?         @default(now()) @db.Timestamp(6)
   actualizado_en  DateTime?         @default(now()) @db.Timestamp(6)
   usuario_detalle usuario_detalle[]
@@ -382,6 +384,7 @@ model horario_registro {
 model instituto {
   id                  BigInt                @id @default(autoincrement())
   nombre              String                @unique @db.VarChar(200)
+  activo          Boolean           @default(true)
   creado_en           DateTime?             @default(now()) @db.Timestamp(6)
   actualizado_en      DateTime?             @default(now()) @db.Timestamp(6)
   carrera             carrera[]
@@ -631,6 +634,11 @@ model usuario {
   correo_empresarial                                 String?                   @unique @db.VarChar(255)
   password                                           String                    @db.VarChar(255)
   estado                                             String?                   @default("activo") @db.VarChar(20)
+  origen                                             String?                   @default("admin") @db.VarChar(20)
+  codigo_usado                                       String?                   @db.VarChar(20)
+  motivo_rechazo                                     String?
+  fecha_respuesta                                    DateTime?                 @db.Timestamp(6)
+  id_respondio                                       BigInt?
   ultimo_login                                       DateTime?                 @db.Timestamp(6)
   creado_en                                          DateTime?                 @default(now()) @db.Timestamp(6)
   actualizado_en                                     DateTime?                 @default(now()) @db.Timestamp(6)
@@ -759,7 +767,9 @@ model usuario_practicante {
   actualizado_en DateTime?  @default(now()) @db.Timestamp(6)
   id_instituto   BigInt?
   id_carrera     BigInt?
-  carrera_rel        carrera?   @relation(fields: [id_carrera], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_carrera")
+  id_ciclo       BigInt?
+  ciclo          ciclo?     @relation(fields: [id_ciclo], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_practicante_ciclo")
+  carrera_rel    carrera?   @relation(fields: [id_carrera], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_carrera")
   instituto      instituto? @relation(fields: [id_instituto], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_practicante_instituto")
   usuario        usuario    @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_practicante_usuario")
 }
@@ -783,4 +793,13 @@ model factura_pago {
   @@unique([id_empleado, mes_facturacion], map: "unique_factura_empleado_mes")
   @@index([id_empleado], map: "idx_factura_empleado")
   @@index([mes_facturacion], map: "idx_factura_mes")
+}
+
+model ciclo {
+  id                  BigInt                @id @default(autoincrement())
+  nombre              String                @unique @db.VarChar(50)
+  activo              Boolean               @default(true)
+  creado_en           DateTime?             @default(now()) @db.Timestamp(6)
+  actualizado_en      DateTime?             @default(now()) @db.Timestamp(6)
+  usuario_practicante usuario_practicante[]
 }

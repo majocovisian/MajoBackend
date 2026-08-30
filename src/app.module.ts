@@ -26,6 +26,12 @@ import { HorariosModule } from './horarios/horarios.module';
 import { FeriadosModule } from './feriados/feriados.module';
 import { FacturasModule } from './facturas/facturas.module';
 import { ReportesModule } from './reportes/reportes.module';
+import { EmpleadosModule } from './empleados/empleados.module';
+import { RegistrosModule } from './registros/registros.module';
+import { CarreraModule } from './catalogos/carrera/carrera.module';
+import { InstitutoModule } from './catalogos/instituto/instituto.module';
+import { CicloModule } from './catalogos/ciclo/ciclo.module';
+import { DistritoModule } from './catalogos/distrito/distrito.module';
 
 @Module({
   imports: [
@@ -60,6 +66,12 @@ import { ReportesModule } from './reportes/reportes.module';
     FeriadosModule,
     FacturasModule,
     ReportesModule,
+    EmpleadosModule,
+    RegistrosModule,
+    CarreraModule,
+    InstitutoModule,
+    CicloModule,
+    DistritoModule,
   ],
 })
 export class AppModule {}

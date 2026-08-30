@@ -58,10 +58,7 @@ export class FacturasController {
       limits: { fileSize: 10 * 1024 * 1024 },
     }),
   )
-  async subir(
-    @Body() dto: CreateFacturaDto,
-    @UploadedFile() archivo?: any,
-  ) {
+  async subir(@Body() dto: CreateFacturaDto, @UploadedFile() archivo?: any) {
     if (!archivo) throw new BadRequestException('Debes seleccionar un archivo');
     const resultado = await this.service.subir(dto, archivo);
     this.gateway.notificar({
@@ -76,7 +73,11 @@ export class FacturasController {
   @Delete(':empleadoId/:mes')
   async eliminar(@Param('empleadoId') id: string, @Param('mes') mes: string) {
     const res = await this.service.eliminar(id, mes);
-    this.gateway.notificar({ action: 'ELIMINADA', idEmpleado: id, periodo: mes });
+    this.gateway.notificar({
+      action: 'ELIMINADA',
+      idEmpleado: id,
+      periodo: mes,
+    });
     return res;
   }
 }

@@ -1,8 +1,13 @@
-import { WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
-import { Server } from 'socket.io';
+import {
+  WebSocketGateway,
+  WebSocketServer,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
+} from '@nestjs/websockets';
+import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
-  namespace: '/catalogos',
+  namespace: '/catalogos', // ✅ Mantenemos esto para que coincida con el frontend
   cors: {
     origin: (
       process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:3001'
@@ -12,9 +17,21 @@ import { Server } from 'socket.io';
     credentials: true,
   },
 })
-export class CatalogosGateway {
+export class CatalogosGateway
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer()
   server: Server;
+
+  // ✅ Agregado: Igual que en TareasGateway
+  handleConnection(client: Socket) {
+    console.log(`[WS Catalogos] Cliente conectado: ${client.id}`);
+  }
+
+  // ✅ Agregado: Igual que en TareasGateway
+  handleDisconnect(client: Socket) {
+    console.log(`[WS Catalogos] Cliente desconectado: ${client.id}`);
+  }
 
   notificarCambio(
     catalogo: string,
@@ -25,7 +42,6 @@ export class CatalogosGateway {
       catalogo,
       tipo,
       payload,
-      fecha: new Date().toISOString(),
     });
   }
 }

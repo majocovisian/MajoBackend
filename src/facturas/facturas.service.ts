@@ -4,148 +4,179 @@ import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { CreateFacturaDto } from './dto/create-factura.dto';
 
-const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+const MESES = [
+  'ENERO',
+  'FEBRERO',
+  'MARZO',
+  'ABRIL',
+  'MAYO',
+  'JUNIO',
+  'JULIO',
+  'AGOSTO',
+  'SEPTIEMBRE',
+  'OCTUBRE',
+  'NOVIEMBRE',
+  'DICIEMBRE',
+];
 const mesKey = (d = new Date()) => `${MESES[d.getMonth()]}_${d.getFullYear()}`;
 const periodoDe = (key: string) => key.replace('_', ' ');
 const formatFileSize = (b: number) =>
-    b < 1024 * 1024
-        ? `${Math.max(1, Math.round(b / 1024))} KB`
-        : `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  b < 1024 * 1024
+    ? `${Math.max(1, Math.round(b / 1024))} KB`
+    : `${(b / (1024 * 1024)).toFixed(1)} MB`;
 
-const mapRol = (nombre?: string | null): 'Empleado' | 'Practicante' | 'Supervisor' => {
-    const r = (nombre ?? '').toLowerCase();
-    if (r.includes('practic')) return 'Practicante';
-    if (r.includes('super')) return 'Supervisor';
-    return 'Empleado';
+const mapRol = (
+  nombre?: string | null,
+): 'Empleado' | 'Practicante' | 'Supervisor' => {
+  const r = (nombre ?? '').toLowerCase();
+  if (r.includes('practic')) return 'Practicante';
+  if (r.includes('super')) return 'Supervisor';
+  return 'Empleado';
 };
 
 @Injectable()
 export class FacturasService {
-    constructor(private prisma: PrismaService) { }
+  constructor(private prisma: PrismaService) {}
 
-    /** Shape exacto del frontend (sin monto) */
-    private row(d: any, f: any, mes: string) {
-        return {
-            id: Number(d.id_empleado),
-            trabajadorId: Number(d.id_empleado),
-            empleado: `${d.nombres} ${d.apellidos}`,
-            rol: mapRol(d.rol?.nombre),
-            area: d.campana?.nombre ?? 'General',
-            ruc: d.usuario?.usuario_identidad?.numero_documento ?? '—',
-            estado: f ? (f.estado ?? 'Subida') : 'Pendiente',
-            fecha: f?.fecha_subida
-                ? new Date(f.fecha_subida).toISOString().slice(0, 16).replace('T', ' ')
-                : '',
-            periodo: periodoDe(mes),
-            mes,
-            subidoPor: f?.subido_por ?? 'Admin',
-            fileName: f?.archivo_nombre ?? undefined,
-            fileUrl: f?.archivo_ruta ?? null,
-            fileType: f?.tipo_archivo ?? undefined,
-            fileSize: f?.peso_bytes != null ? formatFileSize(Number(f.peso_bytes)) : undefined,
-            reemplazadaPorAdmin: f?.estado === 'Reemplazada',
-        };
+  /** Shape exacto del frontend (sin monto) */
+  private row(d: any, f: any, mes: string) {
+    return {
+      id: Number(d.id_empleado),
+      trabajadorId: Number(d.id_empleado),
+      empleado: `${d.nombres} ${d.apellidos}`,
+      rol: mapRol(d.rol?.nombre),
+      area: d.campana?.nombre ?? 'General',
+      ruc: d.usuario?.usuario_identidad?.numero_documento ?? '—',
+      estado: f ? (f.estado ?? 'Subida') : 'Pendiente',
+      fecha: f?.fecha_subida
+        ? new Date(f.fecha_subida).toISOString().slice(0, 16).replace('T', ' ')
+        : '',
+      periodo: periodoDe(mes),
+      mes,
+      subidoPor: f?.subido_por ?? 'Admin',
+      fileName: f?.archivo_nombre ?? undefined,
+      fileUrl: f?.archivo_ruta ?? null,
+      fileType: f?.tipo_archivo ?? undefined,
+      fileSize:
+        f?.peso_bytes != null
+          ? formatFileSize(Number(f.peso_bytes))
+          : undefined,
+      reemplazadaPorAdmin: f?.estado === 'Reemplazada',
+    };
+  }
+
+  /** Planilla: filas con factura + pendiente del mes actual por empleado activo */
+  async planilla() {
+    const detalles = await this.prisma.usuario_detalle.findMany({
+      where: { usuario: { estado: 'activo' } },
+      include: {
+        rol: true,
+        campana: true,
+        usuario: { include: { usuario_identidad: true, factura_pago: true } },
+      },
+    });
+
+    const rows: any[] = [];
+    for (const d of detalles) {
+      if ((d.rol?.nombre ?? '').toLowerCase().includes('admin')) continue;
+      const facturas = d.usuario?.factura_pago ?? [];
+      for (const f of facturas) rows.push(this.row(d, f, f.mes_facturacion));
+      if (!facturas.some((f) => f.mes_facturacion === mesKey())) {
+        rows.push(this.row(d, null, mesKey()));
+      }
+    }
+    return rows;
+  }
+
+  /** Última factura de un empleado */
+  async mia(empleadoId: string) {
+    const f = await this.prisma.factura_pago.findFirst({
+      where: { id_empleado: BigInt(empleadoId) },
+      orderBy: { fecha_subida: 'desc' },
+    });
+    if (!f) return null;
+    const d = await this.prisma.usuario_detalle.findUnique({
+      where: { id_empleado: BigInt(empleadoId) },
+      include: {
+        rol: true,
+        campana: true,
+        usuario: { include: { usuario_identidad: true } },
+      },
+    });
+    if (!d) return null;
+    return this.row(d, f, f.mes_facturacion);
+  }
+
+  /** Subir o reemplazar (borra el archivo físico anterior) */
+  async subir(dto: CreateFacturaDto, archivo: any) {
+    const idEmp = BigInt(dto.id_empleado);
+    const mes = dto.mes_facturacion || mesKey();
+
+    const previo = await this.prisma.factura_pago.findUnique({
+      where: {
+        id_empleado_mes_facturacion: {
+          id_empleado: idEmp,
+          mes_facturacion: mes,
+        },
+      },
+    });
+    if (previo?.archivo_ruta) {
+      const old = join(process.cwd(), previo.archivo_ruta);
+      if (existsSync(old)) unlinkSync(old);
     }
 
-    /** Planilla: filas con factura + pendiente del mes actual por empleado activo */
-    async planilla() {
-        const detalles = await this.prisma.usuario_detalle.findMany({
-            where: { usuario: { estado: 'activo' } },
-            include: {
-                rol: true,
-                campana: true,
-                usuario: { include: { usuario_identidad: true, factura_pago: true } },
-            },
-        });
+    const data = {
+      id_empleado: idEmp,
+      mes_facturacion: mes,
+      periodo: dto.periodo || periodoDe(mes),
+      estado: previo ? 'Reemplazada' : 'Subida',
+      archivo_nombre: archivo.originalname as string,
+      archivo_ruta: `/uploads/facturas/${archivo.filename}`,
+      tipo_archivo: archivo.mimetype as string,
+      peso_bytes: BigInt(archivo.size),
+      fecha_subida: new Date(),
+      subido_por: 'Admin',
+    };
 
-        const rows: any[] = [];
-        for (const d of detalles) {
-            if ((d.rol?.nombre ?? '').toLowerCase().includes('admin')) continue;
-            const facturas = d.usuario?.factura_pago ?? [];
-            for (const f of facturas) rows.push(this.row(d, f, f.mes_facturacion));
-            if (!facturas.some((f) => f.mes_facturacion === mesKey())) {
-                rows.push(this.row(d, null, mesKey()));
-            }
-        }
-        return rows;
+    const f = previo
+      ? await this.prisma.factura_pago.update({
+          where: { id: previo.id },
+          data,
+        })
+      : await this.prisma.factura_pago.create({ data });
+
+    return {
+      id: Number(f.id),
+      id_empleado: Number(idEmp),
+      mes_facturacion: mes,
+      periodo: data.periodo,
+      estado: data.estado,
+      archivo_nombre: data.archivo_nombre,
+      archivo_ruta: data.archivo_ruta,
+      tipo_archivo: data.tipo_archivo,
+      peso_bytes: Number(archivo.size),
+      fecha_subida: data.fecha_subida,
+      subido_por: data.subido_por,
+      reemplazada: !!previo,
+    };
+  }
+
+  /** Eliminar factura + archivo físico */
+  async eliminar(empleadoId: string, mes: string) {
+    const f = await this.prisma.factura_pago.findUnique({
+      where: {
+        id_empleado_mes_facturacion: {
+          id_empleado: BigInt(empleadoId),
+          mes_facturacion: mes,
+        },
+      },
+    });
+    if (!f) throw new NotFoundException('Factura no encontrada');
+    if (f.archivo_ruta) {
+      const p = join(process.cwd(), f.archivo_ruta);
+      if (existsSync(p)) unlinkSync(p);
     }
-
-    /** Última factura de un empleado */
-    async mia(empleadoId: string) {
-        const f = await this.prisma.factura_pago.findFirst({
-            where: { id_empleado: BigInt(empleadoId) },
-            orderBy: { fecha_subida: 'desc' },
-        });
-        if (!f) return null;
-        const d = await this.prisma.usuario_detalle.findUnique({
-            where: { id_empleado: BigInt(empleadoId) },
-            include: {
-                rol: true,
-                campana: true,
-                usuario: { include: { usuario_identidad: true } },
-            },
-        });
-        if (!d) return null;
-        return this.row(d, f, f.mes_facturacion);
-    }
-
-    /** Subir o reemplazar (borra el archivo físico anterior) */
-    async subir(dto: CreateFacturaDto, archivo: any) {
-        const idEmp = BigInt(dto.id_empleado);
-        const mes = dto.mes_facturacion || mesKey();
-
-        const previo = await this.prisma.factura_pago.findUnique({
-            where: { id_empleado_mes_facturacion: { id_empleado: idEmp, mes_facturacion: mes } },
-        });
-        if (previo?.archivo_ruta) {
-            const old = join(process.cwd(), previo.archivo_ruta);
-            if (existsSync(old)) unlinkSync(old);
-        }
-
-        const data = {
-            id_empleado: idEmp,
-            mes_facturacion: mes,
-            periodo: dto.periodo || periodoDe(mes),
-            estado: previo ? 'Reemplazada' : 'Subida',
-            archivo_nombre: archivo.originalname as string,
-            archivo_ruta: `/uploads/facturas/${archivo.filename}`,
-            tipo_archivo: archivo.mimetype as string,
-            peso_bytes: BigInt(archivo.size),
-            fecha_subida: new Date(),
-            subido_por: 'Admin',
-        };
-
-        const f = previo
-            ? await this.prisma.factura_pago.update({ where: { id: previo.id }, data })
-            : await this.prisma.factura_pago.create({ data });
-
-        return {
-            id: Number(f.id),
-            id_empleado: Number(idEmp),
-            mes_facturacion: mes,
-            periodo: data.periodo,
-            estado: data.estado,
-            archivo_nombre: data.archivo_nombre,
-            archivo_ruta: data.archivo_ruta,
-            tipo_archivo: data.tipo_archivo,
-            peso_bytes: Number(archivo.size),
-            fecha_subida: data.fecha_subida,
-            subido_por: data.subido_por,
-            reemplazada: !!previo,
-        };
-    }
-
-    /** Eliminar factura + archivo físico */
-    async eliminar(empleadoId: string, mes: string) {
-        const f = await this.prisma.factura_pago.findUnique({
-            where: { id_empleado_mes_facturacion: { id_empleado: BigInt(empleadoId), mes_facturacion: mes } },
-        });
-        if (!f) throw new NotFoundException('Factura no encontrada');
-        if (f.archivo_ruta) {
-            const p = join(process.cwd(), f.archivo_ruta);
-            if (existsSync(p)) unlinkSync(p);
-        }
-        await this.prisma.factura_pago.delete({ where: { id: f.id } });
-        return { success: true };
-    }
+    await this.prisma.factura_pago.delete({ where: { id: f.id } });
+    return { success: true };
+  }
 }

@@ -28,9 +28,11 @@ const storage = diskStorage({
 });
 
 function fileFilter(_req: any, file: any, cb: any) {
-  if (!file.originalname.match(/\.(jpg|jpeg|png|webp)$/i)) {
+  if (!file.originalname.match(/\.(jpg|jpeg|png|webp|jfif)$/i)) {
     return cb(
-      new BadRequestException('Solo se permiten imágenes JPG, PNG o WEBP'),
+      new BadRequestException(
+        'Solo se permiten imágenes JPG, JPEG, PNG, WEBP o JFIF',
+      ),
       false,
     );
   }
@@ -57,6 +59,30 @@ export class UsuariosController {
   @Get('roles')
   getRoles() {
     return this.usuariosService.getRoles();
+  }
+
+  @Public()
+  @Get('nacionalidades')
+  getNacionalidades() {
+    return this.usuariosService.getNacionalidades();
+  }
+
+  @Public()
+  @Get('distritos')
+  getDistritos() {
+    return this.usuariosService.getDistritos();
+  }
+
+  @Public()
+  @Get('bancos')
+  getBancos() {
+    return this.usuariosService.getBancos();
+  }
+
+  @Public()
+  @Get('ciclos')
+  getCiclos() {
+    return this.usuariosService.getCiclos();
   }
 
   @Public()
@@ -104,16 +130,13 @@ export class UsuariosController {
     if (!file) {
       throw new BadRequestException('No se recibió ningún archivo');
     }
-
     const urlFoto = `/uploads/empleados/${file.filename}`;
     const updated = await this.usuariosService.updateUsuario(id, {
       url_foto_perfil: urlFoto,
     });
-
     if (!updated) {
       throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
     }
-
     return {
       message: 'Foto actualizada correctamente',
       url_foto_perfil: urlFoto,

@@ -1,7 +1,12 @@
-import { IsOptional, IsString, IsDateString, MaxLength } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsDateString,
+  MaxLength,
+  IsNumber,
+} from 'class-validator';
 
 export class UpdateUsuarioDto {
-  // Personales
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -26,12 +31,13 @@ export class UpdateUsuarioDto {
   url_foto_perfil?: string;
 
   @IsOptional()
+  @IsNumber()
   id_nacionalidad?: number;
 
   @IsOptional()
+  @IsNumber()
   id_distrito?: number;
 
-  // Contacto
   @IsOptional()
   @IsString()
   @MaxLength(255)
@@ -57,8 +63,8 @@ export class UpdateUsuarioDto {
   @MaxLength(150)
   contacto_emergencia?: string;
 
-  // Identidad
   @IsOptional()
+  @IsNumber()
   id_doc_identidad?: number;
 
   @IsOptional()
@@ -74,8 +80,8 @@ export class UpdateUsuarioDto {
   @IsDateString()
   fecha_vencimiento?: string;
 
-  // Banco
   @IsOptional()
+  @IsNumber()
   id_banco?: number;
 
   @IsOptional()
@@ -93,13 +99,19 @@ export class UpdateUsuarioDto {
   @MaxLength(3)
   tipo_moneda?: string;
 
-  // Laboral
   @IsOptional()
+  @IsNumber()
   id_tipo_empleado?: number;
 
   @IsOptional()
+  @IsNumber()
   id_campana?: number;
 
   @IsOptional()
+  @IsNumber()
   id_horario?: number;
+
+  @IsOptional()
+  @IsNumber()
+  id_ciclo?: number;
 }

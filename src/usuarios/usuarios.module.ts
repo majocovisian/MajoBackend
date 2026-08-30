@@ -1,11 +1,11 @@
-// src/usuarios/usuarios.module.ts
 import { Module } from '@nestjs/common';
 import { UsuariosController } from './usuarios.controller';
 import { UsuariosService } from './usuarios.service';
+import { PerfilGateway } from './usuarios.gateway';
 
 @Module({
   controllers: [UsuariosController],
-  providers: [UsuariosService],
-  exports: [UsuariosService],
+  providers: [UsuariosService, PerfilGateway],
+  exports: [UsuariosService, PerfilGateway],
 })
 export class UsuariosModule {}

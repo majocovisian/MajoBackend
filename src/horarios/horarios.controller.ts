@@ -1,19 +1,21 @@
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Public } from '../common/decorators/public.decorator'; // ← 1. IMPORTAR ESTO
 import { HorariosService } from './horarios.service';
 import { CreateHorarioDto } from './dto/create-horario.dto';
 import { UpdateHorarioDto } from './dto/update-horario.dto';
 import { AsignarHorarioDto } from './dto/asignar-horario.dto';
 
-// JwtAuthGuard es GLOBAL, no hace falta @UseGuards
 @Controller('horarios')
 export class HorariosController {
   constructor(private readonly service: HorariosService) {}
 
+  @Public()
   @Get()
   listar(@Query('estado') estado?: string) {
     return this.service.findAll(estado);
   }
 
+  // El resto de métodos se quedan igual (protegidos por el guard global)
   @Get('empleado/:idEmpleado/vigente')
   vigente(@Param('idEmpleado') id: string, @Query('fecha') fecha?: string) {
     return this.service.getHorarioVigente(

@@ -1,4 +1,3 @@
-// src/usuarios/usuarios.service.ts
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ROLES_SUPERVISORES, ESTADOS_USUARIO } from '../config';
@@ -15,7 +14,7 @@ export class UsuariosService {
       where: {
         estado: ESTADOS_USUARIO.ACTIVO,
         usuario_detalle: {
-          rol: { nombre: { in: ROLES_SUPERVISORES } }, // ✅ MINÚSCULAS
+          rol: { nombre: { in: ROLES_SUPERVISORES } },
         },
       },
       include: {
@@ -25,7 +24,6 @@ export class UsuariosService {
         usuario_contacto: { select: { telefono: true } },
       },
     });
-
     return users.map((u) => ({
       id: u.id.toString(),
       nombre:
@@ -42,7 +40,7 @@ export class UsuariosService {
       where: {
         estado: ESTADOS_USUARIO.ACTIVO,
         usuario_detalle: {
-          rol: { nombre: { notIn: ROLES_SUPERVISORES } }, // ✅ MINÚSCULAS
+          rol: { nombre: { notIn: ROLES_SUPERVISORES } },
         },
       },
       include: {
@@ -51,9 +49,8 @@ export class UsuariosService {
       },
       take: 100,
     });
-
     return employees.map((e) => ({
-      id: Number(e.id), // ✅ BIGINT A NUMBER
+      id: Number(e.id),
       codigo: e.usuario,
       nombre:
         `${e.usuario_detalle?.nombres || ''} ${e.usuario_detalle?.apellidos || ''}`.trim(),
@@ -70,12 +67,47 @@ export class UsuariosService {
       select: { id: true, nombre: true, descripcion: true },
       orderBy: { nombre: 'asc' },
     });
-
     return roles.map((r) => ({
-      id: r.id.toString(), // ✅ BIGINT A STRING
+      id: r.id.toString(),
       nombre: r.nombre,
       descripcion: r.descripcion,
     }));
+  }
+
+  async getNacionalidades() {
+    const items = await this.prisma.nacionalidad.findMany({
+      where: { activo: true },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: 'asc' },
+    });
+    return items.map((i) => ({ id: i.id.toString(), nombre: i.nombre }));
+  }
+
+  async getDistritos() {
+    const items = await this.prisma.distrito.findMany({
+      where: { activo: true },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: 'asc' },
+    });
+    return items.map((i) => ({ id: i.id.toString(), nombre: i.nombre }));
+  }
+
+  async getBancos() {
+    const items = await this.prisma.banco.findMany({
+      where: { activo: true },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: 'asc' },
+    });
+    return items.map((i) => ({ id: i.id.toString(), nombre: i.nombre }));
+  }
+
+  async getCiclos() {
+    const items = await this.prisma.ciclo.findMany({
+      where: { activo: true },
+      select: { id: true, nombre: true },
+      orderBy: { nombre: 'asc' },
+    });
+    return items.map((i) => ({ id: i.id.toString(), nombre: i.nombre }));
   }
 
   async getValeUsuario(id: number) {
@@ -96,16 +128,16 @@ export class UsuariosService {
         },
         usuario_contacto: true,
         usuario_identidad: {
-          include: {
-            doc_identidad: { select: { nombre: true } },
-          },
+          include: { doc_identidad: { select: { nombre: true } } },
         },
         usuario_banco: {
+          include: { banco: { select: { nombre: true } } },
+        },
+        usuario_practicante: {
           include: {
-            banco: { select: { nombre: true } },
+            ciclo: { select: { nombre: true } },
           },
         },
-        usuario_practicante: true,
         usuario_hijo: {
           orderBy: { fecha_nacimiento: 'asc' },
         },
@@ -125,8 +157,6 @@ export class UsuariosService {
       estado: usuario.estado,
       ultimo_login: usuario.ultimo_login?.toISOString() ?? null,
       creado_en: usuario.creado_en?.toISOString() ?? '',
-
-      // Personales
       nombres: d?.nombres ?? '',
       apellidos: d?.apellidos ?? '',
       fecha_nacimiento:
@@ -136,8 +166,6 @@ export class UsuariosService {
       nacionalidad: d?.nacionalidad?.nombre ?? null,
       distrito: d?.distrito?.nombre ?? null,
       fecha_ingreso: d?.fecha_ingreso?.toISOString()?.split('T')[0] ?? '',
-
-      // Contacto
       correo_personal: usuario.usuario_contacto?.correo_personal ?? null,
       telefono: usuario.usuario_contacto?.telefono ?? null,
       whatsapp: usuario.usuario_contacto?.whatsapp ?? null,
@@ -145,8 +173,6 @@ export class UsuariosService {
         usuario.usuario_contacto?.telefono_emergencia ?? null,
       contacto_emergencia:
         usuario.usuario_contacto?.contacto_emergencia ?? null,
-
-      // Identidad
       tipo_documento: usuario.usuario_identidad?.doc_identidad?.nombre ?? null,
       numero_documento: usuario.usuario_identidad?.numero_documento ?? null,
       fecha_emision:
@@ -157,26 +183,21 @@ export class UsuariosService {
         usuario.usuario_identidad?.fecha_vencimiento
           ?.toISOString()
           ?.split('T')[0] ?? null,
-
-      // Banco
       banco: usuario.usuario_banco?.banco?.nombre ?? null,
       numero_cuenta: usuario.usuario_banco?.numero_cuenta ?? null,
       cci: usuario.usuario_banco?.cci ?? null,
       tipo_moneda: usuario.usuario_banco?.tipo_moneda ?? null,
-
-      // Laboral
       rol: d?.rol?.nombre ?? '',
       campana: d?.campana?.nombre ?? null,
       tipo_empleado: d?.tipo_empleado?.nombre ?? null,
       horario: d?.horario
         ? `${d.horario.nombre} (${d.horario.hora_entrada?.toISOString()?.substring(11, 16)} - ${d.horario.hora_salida?.toISOString()?.substring(11, 16)})`
         : null,
-
-      // Practicante
       practicante: usuario.usuario_practicante
         ? {
             institucion: usuario.usuario_practicante.institucion,
             carrera: usuario.usuario_practicante.carrera,
+            ciclo: usuario.usuario_practicante.ciclo?.nombre ?? null,
             fecha_inicio:
               usuario.usuario_practicante.fecha_inicio
                 ?.toISOString()
@@ -187,8 +208,6 @@ export class UsuariosService {
                 ?.split('T')[0] ?? '',
           }
         : null,
-
-      // Hijos
       hijos: usuario.usuario_hijo.map((h) => ({
         id: h.id.toString(),
         nombres: h.nombres,
@@ -208,13 +227,12 @@ export class UsuariosService {
       return null;
     }
 
-    // Separar campos por tabla
     const detalleData: any = {};
     const contactoData: any = {};
     const identidadData: any = {};
     const bancoData: any = {};
+    const practicanteData: any = {};
 
-    // usuario_detalle
     if (dto.nombres !== undefined) detalleData.nombres = dto.nombres;
     if (dto.apellidos !== undefined) detalleData.apellidos = dto.apellidos;
     if (dto.fecha_nacimiento !== undefined)
@@ -242,7 +260,6 @@ export class UsuariosService {
     if (dto.id_horario !== undefined)
       detalleData.id_horario = dto.id_horario ? BigInt(dto.id_horario) : null;
 
-    // usuario_contacto
     if (dto.correo_personal !== undefined)
       contactoData.correo_personal = dto.correo_personal;
     if (dto.telefono !== undefined) contactoData.telefono = dto.telefono;
@@ -252,7 +269,6 @@ export class UsuariosService {
     if (dto.contacto_emergencia !== undefined)
       contactoData.contacto_emergencia = dto.contacto_emergencia;
 
-    // usuario_identidad
     if (dto.id_doc_identidad !== undefined)
       identidadData.id_doc_identidad = dto.id_doc_identidad
         ? BigInt(dto.id_doc_identidad)
@@ -268,7 +284,6 @@ export class UsuariosService {
         ? new Date(dto.fecha_vencimiento)
         : null;
 
-    // usuario_banco
     if (dto.id_banco !== undefined)
       bancoData.id_banco = dto.id_banco ? BigInt(dto.id_banco) : null;
     if (dto.numero_cuenta !== undefined)
@@ -276,9 +291,10 @@ export class UsuariosService {
     if (dto.cci !== undefined) bancoData.cci = dto.cci;
     if (dto.tipo_moneda !== undefined) bancoData.tipo_moneda = dto.tipo_moneda;
 
-    // Ejecutar todo en transacción
+    if (dto.id_ciclo !== undefined)
+      practicanteData.id_ciclo = dto.id_ciclo ? BigInt(dto.id_ciclo) : null;
+
     const result = await this.prisma.$transaction(async (tx) => {
-      // 1. Actualizar usuario_detalle (upsert porque puede no existir)
       if (Object.keys(detalleData).length > 0) {
         detalleData.actualizado_en = new Date();
         await tx.usuario_detalle.upsert({
@@ -294,7 +310,6 @@ export class UsuariosService {
         });
       }
 
-      // 2. Actualizar usuario_contacto (upsert)
       if (Object.keys(contactoData).length > 0) {
         contactoData.actualizado_en = new Date();
         await tx.usuario_contacto.upsert({
@@ -304,7 +319,6 @@ export class UsuariosService {
         });
       }
 
-      // 3. Actualizar usuario_identidad (upsert)
       if (Object.keys(identidadData).length > 0) {
         identidadData.actualizado_en = new Date();
         await tx.usuario_identidad.upsert({
@@ -319,7 +333,6 @@ export class UsuariosService {
         });
       }
 
-      // 4. Actualizar usuario_banco (upsert)
       if (Object.keys(bancoData).length > 0) {
         bancoData.actualizado_en = new Date();
         await tx.usuario_banco.upsert({
@@ -335,7 +348,14 @@ export class UsuariosService {
         });
       }
 
-      // 5. Retornar el vale actualizado
+      if (Object.keys(practicanteData).length > 0) {
+        practicanteData.actualizado_en = new Date();
+        await tx.usuario_practicante.update({
+          where: { id_empleado: BigInt(id) },
+          data: practicanteData,
+        });
+      }
+
       return this.getValeUsuario(id);
     });
 
@@ -356,19 +376,13 @@ export class UsuariosService {
       },
       include: {
         usuario_detalle: {
-          select: {
-            nombres: true,
-            apellidos: true,
-          },
+          select: { nombres: true, apellidos: true },
         },
       },
       orderBy: {
-        usuario_detalle: {
-          nombres: 'asc',
-        },
+        usuario_detalle: { nombres: 'asc' },
       },
     });
-
     return employees.map((e) => ({
       id: Number(e.id),
       codigo: e.usuario,
