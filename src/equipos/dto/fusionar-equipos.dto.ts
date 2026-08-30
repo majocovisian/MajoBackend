@@ -1,12 +1,14 @@
-// src/equipos/dto/fusionar-equipos.dto.ts
-import { IsString, IsNotEmpty, IsArray } from 'class-validator';
+import { IsString, IsNotEmpty, IsArray, IsNumber, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class FusionarEquiposDto {
   @IsString()
   @IsNotEmpty()
-  nombre: string = '';
+  nombre: string;
 
   @IsArray()
-  @IsString({ each: true })
-  equipoIds: string[] = [];
+  @IsNumber({}, { each: true })
+  @Min(1, { each: true })
+  @Type(() => Number)
+  equipoIds: number[];
 }

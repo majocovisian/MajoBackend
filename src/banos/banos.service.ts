@@ -1,4 +1,3 @@
-// src/banos/banos.service.ts
 import {
   Inject,
   Injectable,
@@ -12,28 +11,23 @@ import { EstadisticasGateway } from '../estadisticas/estadisticas.gateway';
 import { CrearBanoDto } from './dto/crear-bano.dto';
 import { EditarBanoDto } from './dto/editar-bano.dto';
 
-// ✅ CONVENCIÓN DEL SISTEMA: hora de pared guardada como UTC.
-//    TODAS las fechas se truncan en vista UTC (getUTC*), SIN .tz('America/Lima').
-//    (Antes, marcas entre 00:00–04:59 caían al día anterior y el mes las
-//     asignaba mal porque estadísticas lee bano_diario en UTC.)
 @Injectable()
 export class BanosService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => BanoGateway))
     private readonly gateway: BanoGateway,
-    // ✅ NUEVO: puente al panel de estadísticas (T. BAÑO en vivo)
     private readonly estadisticasGateway: EstadisticasGateway,
   ) {}
 
-  // ===== CONFIGURACIÓN (cache 60s, nada quemado) =====
   private configCache: { data: Record<string, number>; exp: number } | null =
     null;
 
   async getConfig(): Promise<Record<string, number>> {
     const now = Date.now();
-    if (this.configCache && this.configCache.exp > now)
+    if (this.configCache && this.configCache.exp > now) {
       return this.configCache.data;
+    }
     const rows = await this.prisma.configuracion.findMany();
     const data: Record<string, number> = {};
     for (const r of rows) {
@@ -48,30 +42,22 @@ export class BanosService {
     this.configCache = null;
   }
 
-  // ✅ Límite diario de baño desde configuracion (default 20)
   private async getLimiteDiario(): Promise<number> {
     const config = await this.getConfig();
     return config['bano_maximo_minutos'] ?? 20;
   }
 
-  // ===== TIEMPO REAL: un solo emisor (el service) =====
   private emitir(tipo: string, payload: any) {
     try {
-      this.gateway?.server?.emit('bano:actualizado', {
-        tipo,
-        ...payload,
-        timestamp: new Date().toISOString(),
-      });
+      this.gateway?.notificarCambio(tipo, payload);
     } catch (e) {
       console.error('[Banos] fallo emit socket:', e);
     }
   }
 
-  // ✅ PUENTE: cuando se cierra un turno (escribe bano_diario), el panel de
-  //    estadísticas refresca T. BAÑO sin F5.
   private notificarEstadisticas(idEmpleado: bigint) {
     try {
-      this.estadisticasGateway?.notificarRegistro('actualizado', {
+      this.estadisticasGateway?.notificarRegistroActualizado({
         id_empleado: idEmpleado.toString(),
         tipo: 'bano',
       });
@@ -80,8 +66,6 @@ export class BanosService {
     }
   }
 
-  // ─── Helpers ─────────────────────────────────────────────
-  // ✅ FIX: truncado de fecha en vista UTC (coincide con estadísticas)
   private soloFecha(date: Date): Date {
     return new Date(
       Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
@@ -110,7 +94,6 @@ export class BanosService {
     return `${h}:${m}`;
   }
 
-  // ─── 1. CREAR BAÑO ───────────────────────────────────────
   async crearBano(dto: CrearBanoDto, archivo: Express.Multer.File | undefined) {
     const existe = await this.prisma.bano.findUnique({
       where: { nombre: dto.nombre },
@@ -130,7 +113,6 @@ export class BanosService {
     return this.serializar(bano);
   }
 
-  // ─── 2. EDITAR BAÑO ──────────────────────────────────────
   async editarBano(
     id: bigint,
     dto: EditarBanoDto,
@@ -152,34 +134,52 @@ export class BanosService {
         ...(dto.nombre && { nombre: dto.nombre }),
         ...(dto.piso && { piso: dto.piso }),
         ...(dto.estado && { estado: dto.estado }),
-        ...(archivo && {
-          url_imagen: `/uploads/banos/${archivo.filename}`,
-        }),
+        ...(archivo && { url_imagen: `/uploads/banos/${archivo.filename}` }),
       },
     });
-    // ✅ Mantenimiento/disponible se ve en vivo en todos los paneles
     this.emitir('estado_cambiado', { bano: this.serializar(actualizado) });
     return this.serializar(actualizado);
   }
 
-  // ─── 3. ELIMINAR BAÑO ────────────────────────────────────
   async eliminarBano(id: bigint) {
     const bano = await this.prisma.bano.findUnique({ where: { id } });
     if (!bano) throw new NotFoundException('Baño no encontrado');
+
     const turnoActivo = await this.prisma.bano_turno.findFirst({
       where: { id_bano: id, hora_fin: null },
     });
     if (turnoActivo) {
       throw new BadRequestException(
-        'No se puede eliminar un baño que está ocupado',
+        'No se puede desactivar un baño que está ocupado',
       );
     }
-    await this.prisma.bano.delete({ where: { id } });
+
+    const actualizado = await this.prisma.bano.update({
+      where: { id },
+      data: { estado: 'inactivo' },
+    });
+
     this.emitir('bano_eliminado', { id: id.toString() });
     return { eliminado: true, id: id.toString() };
   }
 
-  // ─── 4. LISTAR BAÑOS (con usuario ocupante) ──────────────
+  async reactivarBano(id: bigint) {
+    const bano = await this.prisma.bano.findUnique({ where: { id } });
+    if (!bano) throw new NotFoundException('Baño no encontrado');
+
+    if (bano.estado !== 'inactivo') {
+      throw new BadRequestException('Solo se pueden reactivar baños inactivos');
+    }
+
+    const actualizado = await this.prisma.bano.update({
+      where: { id },
+      data: { estado: 'disponible' },
+    });
+
+    this.emitir('estado_cambiado', { bano: this.serializar(actualizado) });
+    return this.serializar(actualizado);
+  }
+
   async listarBanos() {
     const banos = await this.prisma.bano.findMany({
       include: {
@@ -216,17 +216,12 @@ export class BanosService {
     return this.serializar(resultado);
   }
 
-  // ─── 5. OCUPAR BAÑO ──────────────────────────────────────
   async ocuparBano(idBano: bigint, idEmpleado: bigint) {
-    const bano = await this.prisma.bano.findUnique({
-      where: { id: idBano },
-    });
+    const bano = await this.prisma.bano.findUnique({ where: { id: idBano } });
     if (!bano) throw new NotFoundException('Baño no encontrado');
     if (bano.estado === 'mantenimiento') {
       throw new BadRequestException('Este baño está en mantenimiento');
     }
-    // ✅ Regla de negocio: sin entrada marcada no hay baño
-    //    (hoy en UTC → coincide con la fecha que escribe asistencia)
     const hoy = this.soloFecha(new Date());
     const registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: hoy },
@@ -248,7 +243,7 @@ export class BanosService {
         'Ya tienes un baño ocupado. Libéralo primero',
       );
     }
-    const ahora = new Date(); // ✅ wall-clock del servidor = convención UTC
+    const ahora = new Date();
     const turno = await this.prisma.bano_turno.create({
       data: {
         id_empleado: idEmpleado,
@@ -286,7 +281,6 @@ export class BanosService {
     return this.serializar({ turno, bano: banoActualizado });
   }
 
-  // ─── 6. LIBERAR BAÑO ─────────────────────────────────────
   async liberarBano(idEmpleado: bigint) {
     const turno = await this.prisma.bano_turno.findFirst({
       where: { id_empleado: idEmpleado, hora_fin: null },
@@ -316,7 +310,6 @@ export class BanosService {
     });
   }
 
-  // ✅ Núcleo de cierre (lo usan liberar manual y auto-liberación)
   private async cerrarTurno(turno: any, ahora: Date, limite: number) {
     const duracionMin = Math.floor(
       (ahora.getTime() - new Date(turno.hora_inicio).getTime()) / 60000,
@@ -329,7 +322,7 @@ export class BanosService {
       where: { id: turno.id_bano! },
       data: { estado: 'disponible' },
     });
-    const hoy = this.soloFecha(ahora); // ✅ UTC
+    const hoy = this.soloFecha(ahora);
     await this.prisma.bano_diario.upsert({
       where: {
         id_empleado_fecha: { id_empleado: turno.id_empleado, fecha: hoy },
@@ -342,7 +335,6 @@ export class BanosService {
       },
       update: { tiempo_total: { increment: duracionMin } },
     });
-    // Recalcular exceso acumulado del día (sobre el total, no por turno)
     const diarioActual = await this.prisma.bano_diario.findFirst({
       where: { id_empleado: turno.id_empleado, fecha: hoy },
     });
@@ -356,12 +348,10 @@ export class BanosService {
         data: { exceso: excesoAcumulado },
       });
     }
-    // ✅ El panel de estadísticas refresca T. BAÑO en vivo
     this.notificarEstadisticas(turno.id_empleado);
     return { turnoCerrado, diarioActual };
   }
 
-  // ─── 7. EXCESO DIARIO ────────────────────────────────────
   async obtenerExcesoDiario(idEmpleado: bigint) {
     const limite = await this.getLimiteDiario();
     const hoy = this.soloFecha(new Date());
@@ -383,7 +373,6 @@ export class BanosService {
       exceso_hhmm: this.minutosAHHMM(exceso),
       limite_min: limite,
       restante_min: Math.max(0, limite - tiempoTotal),
-      // Segundos del turno abierto, calculados en el servidor (fuente de verdad)
       turno_activo_segundos: turnoActivo
         ? Math.max(
             0,
@@ -396,7 +385,6 @@ export class BanosService {
     };
   }
 
-  // ─── 8. EXCESO MENSUAL (rango en UTC, coherente con estadísticas) ──
   async obtenerExcesoMensual(
     idEmpleado: bigint,
     mesStr: string,
@@ -417,10 +405,8 @@ export class BanosService {
     return result._sum.exceso ?? 0;
   }
 
-  // ─── 9. LIBERACIÓN AUTOMÁTICA (Job/Cron) ─────────────────
   async procesarLiberacionAutomatica() {
     const config = await this.getConfig();
-    // ✅ Offset desde configuracion (antes quemado en 120)
     const limiteAutoMin = config['bano_liberacion_auto_minutos'] ?? 120;
     const limite = await this.getLimiteDiario();
     const ahora = new Date();
@@ -435,7 +421,6 @@ export class BanosService {
       );
       if (duracionMin >= limiteAutoMin) {
         await this.cerrarTurno(turno, ahora, limite);
-        // ✅ FIX: emitir el baño FRESCO (disponible), no el snapshot ocupado
         const banoActual = await this.prisma.bano.findUnique({
           where: { id: turno.id_bano! },
         });

@@ -1,4 +1,3 @@
-// src/modules/estadisticas/estadisticas.controller.ts
 import {
   Controller,
   Get,
@@ -16,7 +15,6 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { FiltrosEstadisticasDto } from './dto/filtros-estadisticas.dto';
 import { ActualizarRegistroDto } from './dto/actualizar-registro.dto';
 
-// Controlador de estadisticas de asistencia, protegido globalmente por JwtAuthGuard
 @Controller('estadisticas')
 export class EstadisticasController {
   constructor(private readonly estadisticasService: EstadisticasService) {}
@@ -120,11 +118,8 @@ export class EstadisticasController {
     @Query('periodo') periodo: 'diario' | 'semanal' | 'mensual' = 'semanal',
     @CurrentUser() user: { id: string; rol: string },
   ) {
-    // ✅ Normalizar rol (llega "Admin" capitalizado desde el JWT)
     const rol = (user.rol ?? '').toLowerCase().trim();
-    if (rol !== 'admin') {
-      throw new ForbiddenException('Solo administradores');
-    }
+    if (rol !== 'admin') throw new ForbiddenException('Solo administradores');
     return this.estadisticasService.getPanelAdmin(BigInt(user.id), periodo);
   }
 

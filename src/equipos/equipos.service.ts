@@ -1,4 +1,3 @@
-// src/equipos/equipos.service.ts
 import {
   Injectable,
   NotFoundException,
@@ -6,24 +5,21 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { EquiposGateway } from './equipos.gateway';
 import { CreateEquipoDto } from './dto/create-equipo.dto';
 import { UpdateEquipoDto } from './dto/update-equipo.dto';
 import { FusionarEquiposDto } from './dto/fusionar-equipos.dto';
 
 @Injectable()
 export class EquiposService {
-  constructor(private prisma: PrismaService) {}
-
-  // ─── EQUIPOS ──────────────────────────────────────────────
+  constructor(
+    private prisma: PrismaService,
+    private gateway: EquiposGateway,
+  ) {}
 
   async findAll() {
     const equipos = await this.prisma.equipo.findMany({
-      include: {
-        campana: true,
-        supervisor: {
-          include: { usuario_detalle: true },
-        },
-      },
+      include: { supervisor: { include: { usuario_detalle: true } } },
       orderBy: { creado_en: 'desc' },
     });
 
@@ -31,13 +27,11 @@ export class EquiposService {
       equipos.map(async (eq) => {
         const miembros = await this.getMiembrosByEquipo(eq.id);
         const asistencia = await this.calcAsistencia(miembros.map((m) => m.id));
-
         return {
           id: eq.id.toString(),
           nombre: eq.nombre,
           codigo: this.generateCodigo(eq.nombre),
-          campania: eq.campana?.nombre || 'Sin Campaña',
-          estado: this.mapEstado(eq.estado),
+          estado: eq.estado || 'Activo',
           supervisor: this.buildSupervisor(eq.supervisor),
           objetivo: eq.objetivo || '',
           descripcion: '',
@@ -55,12 +49,7 @@ export class EquiposService {
   async findOne(id: string) {
     const eq = await this.prisma.equipo.findUnique({
       where: { id: BigInt(id) },
-      include: {
-        campana: true,
-        supervisor: {
-          include: { usuario_detalle: true },
-        },
-      },
+      include: { supervisor: { include: { usuario_detalle: true } } },
     });
 
     if (!eq) throw new NotFoundException('Equipo no encontrado');
@@ -72,8 +61,7 @@ export class EquiposService {
       id: eq.id.toString(),
       nombre: eq.nombre,
       codigo: this.generateCodigo(eq.nombre),
-      campania: eq.campana?.nombre || 'Sin Campaña',
-      estado: this.mapEstado(eq.estado),
+      estado: eq.estado || 'Activo',
       supervisor: this.buildSupervisor(eq.supervisor),
       objetivo: eq.objetivo || '',
       descripcion: '',
@@ -87,28 +75,15 @@ export class EquiposService {
   }
 
   async create(data: CreateEquipoDto) {
-    const campana = await this.prisma.campana.findUnique({
-      where: { nombre: data.campania },
-    });
-
-    if (!campana) {
-      throw new NotFoundException(`Campaña '${data.campania}' no encontrada`);
-    }
-
     const nuevo = await this.prisma.$transaction(async (tx) => {
       const equipo = await tx.equipo.create({
         data: {
           nombre: data.nombre.toUpperCase(),
-          id_campana: campana.id,
           objetivo: data.objetivo || null,
-          estado:
-            data.estado?.toLowerCase() === 'activo' ? 'activo' : 'inactivo',
+          estado: data.estado,
           supervisor_id: data.supervisorId ? BigInt(data.supervisorId) : null,
         },
-        include: {
-          campana: true,
-          supervisor: { include: { usuario_detalle: true } },
-        },
+        include: { supervisor: { include: { usuario_detalle: true } } },
       });
 
       if (data.miembroIds?.length) {
@@ -120,18 +95,15 @@ export class EquiposService {
           skipDuplicates: true,
         });
       }
-
       return equipo;
     });
 
     const miembros = await this.getMiembrosByEquipo(nuevo.id);
-
-    return {
+    const resultado = {
       id: nuevo.id.toString(),
       nombre: nuevo.nombre,
       codigo: this.generateCodigo(nuevo.nombre),
-      campania: nuevo.campana?.nombre || '',
-      estado: this.mapEstado(nuevo.estado),
+      estado: nuevo.estado || 'Activo',
       supervisor: this.buildSupervisor(nuevo.supervisor),
       objetivo: nuevo.objetivo || '',
       descripcion: '',
@@ -142,6 +114,9 @@ export class EquiposService {
       asistencia: 0,
       miembros,
     };
+
+    this.gateway.notificarEquipoCreado(resultado);
+    return resultado;
   }
 
   async update(id: string, data: UpdateEquipoDto) {
@@ -154,25 +129,7 @@ export class EquiposService {
     if (data.nombre) updateData.nombre = data.nombre.toUpperCase();
     if (data.objetivo !== undefined)
       updateData.objetivo = data.objetivo || null;
-
-    if (data.estado) {
-      updateData.estado =
-        data.estado === 'Activo'
-          ? 'activo'
-          : data.estado === 'En Pausa'
-            ? 'inactivo'
-            : 'fusionado';
-    }
-
-    if (data.campania) {
-      const campana = await this.prisma.campana.findUnique({
-        where: { nombre: data.campania },
-      });
-      if (!campana)
-        throw new NotFoundException(`Campaña '${data.campania}' no encontrada`);
-      updateData.id_campana = campana.id;
-    }
-
+    if (data.estado) updateData.estado = data.estado;
     if (data.supervisorId !== undefined) {
       updateData.supervisor_id = data.supervisorId
         ? BigInt(data.supervisorId)
@@ -180,16 +137,12 @@ export class EquiposService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.equipo.update({
-        where: { id: BigInt(id) },
-        data: updateData,
-      });
+      await tx.equipo.update({ where: { id: BigInt(id) }, data: updateData });
 
       if (data.miembroIds !== undefined) {
         await tx.equipo_miembro.deleteMany({
           where: { id_equipo: BigInt(id) },
         });
-
         if (data.miembroIds.length > 0) {
           await tx.equipo_miembro.createMany({
             data: data.miembroIds.map((empId) => ({
@@ -204,20 +157,15 @@ export class EquiposService {
 
     const actualizado = await this.prisma.equipo.findUnique({
       where: { id: BigInt(id) },
-      include: {
-        campana: true,
-        supervisor: { include: { usuario_detalle: true } },
-      },
+      include: { supervisor: { include: { usuario_detalle: true } } },
     });
 
     const miembros = await this.getMiembrosByEquipo(BigInt(id));
-
-    return {
+    const resultado = {
       id: actualizado!.id.toString(),
       nombre: actualizado!.nombre,
       codigo: this.generateCodigo(actualizado!.nombre),
-      campania: actualizado!.campana?.nombre || '',
-      estado: this.mapEstado(actualizado!.estado),
+      estado: actualizado!.estado || 'Activo',
       supervisor: this.buildSupervisor(actualizado!.supervisor),
       objetivo: actualizado!.objetivo || '',
       descripcion: '',
@@ -228,6 +176,9 @@ export class EquiposService {
       asistencia: 0,
       miembros,
     };
+
+    this.gateway.notificarEquipoActualizado(resultado);
+    return resultado;
   }
 
   async remove(id: string) {
@@ -249,10 +200,9 @@ export class EquiposService {
       await tx.equipo.delete({ where: { id: BigInt(id) } });
     });
 
+    this.gateway.notificarEquipoEliminado(id);
     return { message: 'Equipo eliminado correctamente' };
   }
-
-  // ─── DATOS AUXILIARES ────────────────────────────────────
 
   async getSupervisores() {
     const detalles = await this.prisma.usuario_detalle.findMany({
@@ -279,7 +229,6 @@ export class EquiposService {
         avatar: '',
       };
     }
-
     const d = supervisor.usuario_detalle;
     return {
       id: supervisor.id.toString(),
@@ -288,14 +237,6 @@ export class EquiposService {
       telefono: '',
       avatar: d.url_foto_perfil || '',
     };
-  }
-
-  async getCampanias() {
-    const campanas = await this.prisma.campana.findMany({
-      select: { nombre: true },
-      orderBy: { nombre: 'asc' },
-    });
-    return campanas.map((c) => c.nombre);
   }
 
   async getEmpleadosDisponibles() {
@@ -309,7 +250,6 @@ export class EquiposService {
       take: 100,
     });
 
-    // Obtener asignaciones actuales
     const asignaciones = await this.prisma.equipo_miembro.findMany({
       include: { equipo: true },
     });
@@ -329,18 +269,13 @@ export class EquiposService {
       productividad: 0,
       fechaRegistro: e.fecha_ingreso?.toISOString().split('T')[0] || '',
       equipoActual: equipoByEmpleado.get(Number(e.id_empleado)) || null,
+      avatar: e.url_foto_perfil || '',
     }));
   }
 
-  // ─── GRUPOS FUSIONADOS ──────────────────────────────────
-
   async getGruposFusionados() {
     const grupos = await this.prisma.grupo_fusionado.findMany({
-      include: {
-        grupo_fusionado_equipo: {
-          include: { equipo: { include: { campana: true } } },
-        },
-      },
+      include: { grupo_fusionado_equipo: { include: { equipo: true } } },
       orderBy: { fecha_fusion: 'desc' },
     });
 
@@ -348,15 +283,31 @@ export class EquiposService {
       grupos.map(async (g) => {
         const equiposOriginales = await Promise.all(
           g.grupo_fusionado_equipo.map(async (ge) => {
-            const supervisorNombre = ge.supervisor_id
-              ? await this.getNombreEmpleado(ge.supervisor_id)
-              : '';
+            let supervisorNombre = '';
+            let supervisorAvatar = '';
+
+            if (ge.supervisor_id) {
+              const supervisorDetalle =
+                await this.prisma.usuario_detalle.findUnique({
+                  where: { id_empleado: ge.supervisor_id },
+                  include: { usuario: true },
+                });
+
+              if (supervisorDetalle) {
+                supervisorNombre = this.primerNombreApellido(
+                  supervisorDetalle.nombres,
+                  supervisorDetalle.apellidos,
+                );
+                supervisorAvatar = supervisorDetalle.url_foto_perfil || '';
+              }
+            }
 
             return {
               equipoId: ge.id_equipo.toString(),
               equipoNombre: ge.equipo.nombre,
               supervisorId: ge.supervisor_id?.toString() || '',
               supervisorNombre,
+              supervisorAvatar,
               empleadosIds: (ge.empleado_ids as number[]) || [],
             };
           }),
@@ -377,17 +328,13 @@ export class EquiposService {
   }
 
   async fusionarEquipos(data: FusionarEquiposDto) {
-    if (!data.nombre?.trim()) {
+    if (!data.nombre?.trim())
       throw new BadRequestException('El nombre del grupo es obligatorio');
-    }
-
-    if (!data.equipoIds || data.equipoIds.length < 2) {
+    if (!data.equipoIds || data.equipoIds.length < 2)
       throw new BadRequestException(
         'Se necesitan al menos 2 equipos para fusionar',
       );
-    }
 
-    // Verificar que todos los equipos existan y no estén ya fusionados
     const equipos = await Promise.all(
       data.equipoIds.map(async (eqId) => {
         const eq = await this.prisma.equipo.findUnique({
@@ -398,46 +345,31 @@ export class EquiposService {
         const existente = await this.prisma.grupo_fusionado_equipo.findFirst({
           where: { id_equipo: BigInt(eqId) },
         });
-        if (existente) {
+        if (existente)
           throw new ConflictException(
             `El equipo "${eq.nombre}" ya pertenece a otro grupo fusionado`,
           );
-        }
-
         return eq;
       }),
     );
 
-    // Obtener miembros de cada equipo
     const equiposConMiembros = await Promise.all(
       equipos.map(async (eq) => {
         const miembros = await this.prisma.equipo_miembro.findMany({
           where: { id_equipo: eq.id },
           select: { id_empleado: true },
         });
-
-        // Supervisor de la campaña
-        const supervisor = eq.id_campana
-          ? await this.prisma.usuario_detalle.findFirst({
-              where: { id_campana: eq.id_campana, id_rol: BigInt(2) },
-            })
-          : null;
-
         return {
           equipoId: eq.id,
-          supervisorId: supervisor?.id_empleado || null,
+          supervisorId: eq.supervisor_id,
           empleadoIds: miembros.map((m) => Number(m.id_empleado)),
         };
       }),
     );
 
-    // Crear grupo + vínculos en transacción
     const resultado = await this.prisma.$transaction(async (tx) => {
       const nuevoGrupo = await tx.grupo_fusionado.create({
-        data: {
-          nombre: data.nombre.toUpperCase(),
-          fecha_fusion: new Date(),
-        },
+        data: { nombre: data.nombre.toUpperCase(), fecha_fusion: new Date() },
       });
 
       for (const eq of equiposConMiembros) {
@@ -449,24 +381,17 @@ export class EquiposService {
             empleado_ids: eq.empleadoIds,
           },
         });
-
         await tx.equipo.update({
           where: { id: eq.equipoId },
-          data: { estado: 'fusionado' },
+          data: { estado: 'Inactivo' },
         });
       }
-
       return nuevoGrupo;
     });
 
-    // Retornar grupo completo
     const grupoCompleto = await this.prisma.grupo_fusionado.findUnique({
       where: { id: resultado.id },
-      include: {
-        grupo_fusionado_equipo: {
-          include: { equipo: { include: { campana: true } } },
-        },
-      },
+      include: { grupo_fusionado_equipo: { include: { equipo: true } } },
     });
 
     const equiposOriginales = await Promise.all(
@@ -481,7 +406,7 @@ export class EquiposService {
       })),
     );
 
-    return {
+    const grupoFinal = {
       id: resultado.id.toString(),
       nombre: resultado.nombre,
       supervisoresIds: equiposOriginales
@@ -491,6 +416,9 @@ export class EquiposService {
       empleadosIds: equiposOriginales.flatMap((eq) => eq.empleadosIds),
       fechaFusion: resultado.fecha_fusion?.toISOString().split('T')[0] || '',
     };
+
+    this.gateway.notificarEquiposFusionados(grupoFinal);
+    return grupoFinal;
   }
 
   async editarGrupoFusionado(
@@ -505,7 +433,6 @@ export class EquiposService {
       where: { id: BigInt(id) },
       include: { grupo_fusionado_equipo: true },
     });
-
     if (!grupo) throw new NotFoundException('Grupo fusionado no encontrado');
 
     await this.prisma.$transaction(async (tx) => {
@@ -526,10 +453,9 @@ export class EquiposService {
               },
             },
           });
-
           await tx.equipo.update({
             where: { id: BigInt(eqId) },
-            data: { estado: 'activo' },
+            data: { estado: 'Activo' },
           });
         }
       }
@@ -541,37 +467,33 @@ export class EquiposService {
           });
           if (existente) continue;
 
-          const detalle = await tx.usuario_detalle.findUnique({
-            where: { id_empleado: BigInt(eq.supervisorId) },
+          const miembros = await tx.equipo_miembro.findMany({
+            where: { id_equipo: BigInt(eq.equipoId) },
+            select: { id_empleado: true },
           });
-
-          const empleadoIds = detalle?.id_campana
-            ? await this.getEmpleadoIdsByCampanaTx(
-                tx,
-                detalle.id_campana,
-                BigInt(eq.supervisorId),
-              )
-            : [];
 
           await tx.grupo_fusionado_equipo.create({
             data: {
               id_grupo: BigInt(id),
               id_equipo: BigInt(eq.equipoId),
               supervisor_id: BigInt(eq.supervisorId),
-              empleado_ids: empleadoIds,
+              empleado_ids: miembros.map((m: any) => Number(m.id_empleado)),
             },
           });
-
           await tx.equipo.update({
             where: { id: BigInt(eq.equipoId) },
-            data: { estado: 'fusionado' },
+            data: { estado: 'Inactivo' },
           });
         }
       }
     });
 
     const grupos = await this.getGruposFusionados();
-    return grupos.find((g) => g.id === id) || null;
+    const grupoActualizado = grupos.find((g) => g.id === id) || null;
+    if (grupoActualizado)
+      this.gateway.notificarGrupoActualizado(grupoActualizado);
+
+    return grupoActualizado;
   }
 
   async eliminarEquipoDelGrupo(grupoId: string, equipoId: string) {
@@ -583,10 +505,8 @@ export class EquiposService {
         },
       },
     });
-
-    if (!vinculo) {
+    if (!vinculo)
       throw new NotFoundException('El equipo no pertenece a este grupo');
-    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.grupo_fusionado_equipo.delete({
@@ -597,20 +517,22 @@ export class EquiposService {
           },
         },
       });
-
       await tx.equipo.update({
         where: { id: BigInt(equipoId) },
-        data: { estado: 'activo' },
+        data: { estado: 'Activo' },
       });
 
       const restantes = await tx.grupo_fusionado_equipo.count({
         where: { id_grupo: BigInt(grupoId) },
       });
-
-      if (restantes === 0) {
+      if (restantes === 0)
         await tx.grupo_fusionado.delete({ where: { id: BigInt(grupoId) } });
-      }
     });
+
+    const grupos = await this.getGruposFusionados();
+    const grupoActualizado = grupos.find((g) => g.id === grupoId) || null;
+    if (grupoActualizado)
+      this.gateway.notificarGrupoActualizado(grupoActualizado);
 
     return { message: 'Equipo removido del grupo correctamente' };
   }
@@ -626,17 +548,15 @@ export class EquiposService {
       for (const ge of grupo.grupo_fusionado_equipo) {
         await tx.equipo.update({
           where: { id: ge.id_equipo },
-          data: { estado: 'activo' },
+          data: { estado: 'Activo' },
         });
       }
-
       await tx.grupo_fusionado.delete({ where: { id: BigInt(id) } });
     });
 
+    this.gateway.notificarGrupoEliminado(id);
     return { message: 'Grupo fusionado eliminado, equipos restaurados' };
   }
-
-  // ─── HELPERS PRIVADOS ────────────────────────────────────
 
   private primerNombreApellido(nombres: string, apellidos: string): string {
     const primerNombre = nombres.trim().split(/\s+/)[0] || '';
@@ -652,19 +572,6 @@ export class EquiposService {
       .substring(0, 20);
   }
 
-  private mapEstado(estadoDb: string | null): string {
-    switch (estadoDb) {
-      case 'activo':
-        return 'Activo';
-      case 'inactivo':
-        return 'En Pausa';
-      case 'fusionado':
-        return 'Reestructuración';
-      default:
-        return 'Activo';
-    }
-  }
-
   private async getNombreEmpleado(id: bigint): Promise<string> {
     const detalle = await this.prisma.usuario_detalle.findUnique({
       where: { id_empleado: id },
@@ -678,13 +585,7 @@ export class EquiposService {
     const miembros = await this.prisma.equipo_miembro.findMany({
       where: { id_equipo: equipoId },
       include: {
-        usuario: {
-          include: {
-            usuario_detalle: {
-              include: { campana: true, rol: true },
-            },
-          },
-        },
+        usuario: { include: { usuario_detalle: { include: { rol: true } } } },
       },
     });
 
@@ -697,42 +598,13 @@ export class EquiposService {
           ? this.primerNombreApellido(detalle.nombres, detalle.apellidos)
           : m.usuario.usuario,
         puesto: detalle?.rol?.nombre || 'Empleado',
-        campania: detalle?.campana?.nombre || '',
         estado: 'Activo' as const,
         productividad: 0,
         fechaRegistro:
           detalle?.fecha_ingreso?.toISOString().split('T')[0] || '',
+        avatar: detalle?.url_foto_perfil || '',
       };
     });
-  }
-
-  private async getEmpleadoIdsByCampana(
-    campanaId: bigint,
-    excludeSupervisorId: bigint,
-  ): Promise<number[]> {
-    const detalles = await this.prisma.usuario_detalle.findMany({
-      where: {
-        id_campana: campanaId,
-        id_empleado: { not: excludeSupervisorId },
-      },
-      select: { id_empleado: true },
-    });
-    return detalles.map((d) => Number(d.id_empleado));
-  }
-
-  private async getEmpleadoIdsByCampanaTx(
-    tx: any,
-    campanaId: bigint,
-    excludeSupervisorId: bigint,
-  ): Promise<number[]> {
-    const detalles = await tx.usuario_detalle.findMany({
-      where: {
-        id_campana: campanaId,
-        id_empleado: { not: excludeSupervisorId },
-      },
-      select: { id_empleado: true },
-    });
-    return detalles.map((d: any) => Number(d.id_empleado));
   }
 
   private async calcAsistencia(empleadoIds: number[]): Promise<number> {
@@ -741,20 +613,83 @@ export class EquiposService {
     const hoy = new Date();
     const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
 
+    const empleadosHorarios = await this.prisma.empleado_horario.findMany({
+      where: {
+        id_empleado: { in: empleadoIds.map(BigInt) },
+        OR: [{ fecha_fin: null }, { fecha_fin: { gte: hoy } }],
+      },
+      include: { horario: { include: { horario_dias: true } } },
+    });
+
+    const diasLaborablesPorEmpleado = new Map<string, Set<number>>();
+    empleadosHorarios.forEach((eh) => {
+      const empId = eh.id_empleado.toString();
+      const dias = new Set<number>();
+      eh.horario?.horario_dias.forEach((hd) => {
+        if (hd.es_laborable) dias.add(hd.dia_semana);
+      });
+      diasLaborablesPorEmpleado.set(empId, dias);
+    });
+
+    const feriados = await this.prisma.feriado.findMany({
+      where: { fecha: { gte: inicioMes, lte: hoy } },
+      select: { fecha: true, es_laborable: true },
+    });
+
+    const feriadosMap = new Map<string, boolean>();
+    feriados.forEach((f) =>
+      feriadosMap.set(
+        f.fecha.toISOString().split('T')[0],
+        f.es_laborable ?? false,
+      ),
+    );
+
+    let totalDiasLaborablesEsperados = 0;
+    let totalAsistenciasPuntuales = 0;
+
     const registros = await this.prisma.horario_registro.findMany({
       where: {
         id_empleado: { in: empleadoIds.map(BigInt) },
-        entrada: { gte: inicioMes },
+        fecha: { gte: inicioMes, lte: hoy },
       },
       select: { id_empleado: true, fecha: true, estado: true },
     });
 
-    if (registros.length === 0) return 0;
+    const asistenciaMap = new Map<string, Set<string>>();
+    registros.forEach((r) => {
+      if (r.estado === 'puntual' || r.estado === 'temprano') {
+        const empId = r.id_empleado.toString();
+        const fechaStr = r.fecha.toISOString().split('T')[0];
+        if (!asistenciaMap.has(empId)) asistenciaMap.set(empId, new Set());
+        asistenciaMap.get(empId)!.add(fechaStr);
+      }
+    });
 
-    const puntuales = registros.filter(
-      (r) => r.estado === 'puntual' || r.estado === 'temprano',
-    ).length;
+    for (const empId of empleadoIds) {
+      const diasSemanaLaborales =
+        diasLaborablesPorEmpleado.get(empId.toString()) ||
+        new Set([1, 2, 3, 4, 5]);
+      const actual = new Date(inicioMes);
 
-    return Math.round((puntuales / registros.length) * 100);
+      while (actual <= hoy) {
+        const diaSemana = actual.getDay();
+        const fechaStr = actual.toISOString().split('T')[0];
+        let esLaborable = diasSemanaLaborales.has(diaSemana);
+
+        if (feriadosMap.has(fechaStr)) esLaborable = feriadosMap.get(fechaStr)!;
+
+        if (esLaborable) {
+          totalDiasLaborablesEsperados++;
+          if (asistenciaMap.get(empId.toString())?.has(fechaStr))
+            totalAsistenciasPuntuales++;
+        }
+        actual.setDate(actual.getDate() + 1);
+      }
+    }
+
+    if (totalDiasLaborablesEsperados === 0) return 0;
+    return Math.round(
+      (totalAsistenciasPuntuales / totalDiasLaborablesEsperados) * 100,
+    );
   }
 }

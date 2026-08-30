@@ -1,4 +1,3 @@
-// src/equipos/equipos.controller.ts
 import {
   Controller,
   Get,
@@ -20,8 +19,6 @@ import { FusionarEquiposDto } from './dto/fusionar-equipos.dto';
 export class EquiposController {
   constructor(private readonly equiposService: EquiposService) {}
 
-  // ─── EQUIPOS ──────────────────────────────────────────────
-
   @Get()
   findAll() {
     return this.equiposService.findAll();
@@ -30,11 +27,6 @@ export class EquiposController {
   @Get('supervisores')
   getSupervisores() {
     return this.equiposService.getSupervisores();
-  }
-
-  @Get('campanias')
-  getCampanias() {
-    return this.equiposService.getCampanias();
   }
 
   @Get('empleados/disponibles')
@@ -66,8 +58,6 @@ export class EquiposController {
   remove(@Param('id') id: string) {
     return this.equiposService.remove(id);
   }
-
-  // ─── FUSIÓN ──────────────────────────────────────────────
 
   @Post('fusionar')
   fusionarEquipos(@Body() dto: FusionarEquiposDto) {

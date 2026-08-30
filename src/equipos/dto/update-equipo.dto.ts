@@ -1,39 +1,48 @@
-// Alternativa sin PartialType (más verbosa pero cero errores de lint)
-import { IsString, IsOptional } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsNumber,
+  IsIn,
+  Min,
+  IsArray,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class UpdateEquipoDto {
-  @IsString()
   @IsOptional()
+  @IsString()
   nombre?: string;
 
-  @IsString()
   @IsOptional()
-  campania?: string;
-
   @IsString()
-  @IsOptional()
+  @IsIn(['Activo', 'Inactivo'])
   estado?: string;
 
-  @IsString()
   @IsOptional()
-  supervisorId?: string;
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  supervisorId?: number;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   objetivo?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   descripcion?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   turno?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   ubicacion?: string;
 
   @IsOptional()
+  @IsArray()
+  @IsNumber({}, { each: true })
+  @Min(1, { each: true })
   miembroIds?: number[];
 }

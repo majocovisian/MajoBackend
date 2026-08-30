@@ -234,7 +234,7 @@ model equipo {
   nombre                 String                   @db.VarChar(100)
   id_campana             BigInt?
   objetivo               String?
-  estado                 String?                  @default("activo") @db.VarChar(20)
+  estado String?          @default("Activo")      @db.VarChar(20)
   equipo_padre_id        BigInt?
   creado_en              DateTime?                @default(now()) @db.Timestamp(6)
   actualizado_en         DateTime?                @db.Timestamp(6)

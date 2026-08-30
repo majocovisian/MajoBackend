@@ -1,47 +1,48 @@
-// src/equipos/dto/create-equipo.dto.ts
 import {
   IsString,
   IsNotEmpty,
   IsOptional,
   IsArray,
   IsNumber,
+  IsIn,
+  Min,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateEquipoDto {
   @IsString()
   @IsNotEmpty()
-  nombre: string = ''; // ✅ Inicializado, no necesita '!'
+  nombre: string;
 
   @IsString()
   @IsNotEmpty()
-  campania: string = ''; // ✅ Eliminado '!', inicializado
+  @IsIn(['Activo', 'Inactivo'])
+  estado: string;
 
-  @IsString()
-  @IsNotEmpty()
-  estado: string = ''; // ✅ Eliminado '!', inicializado
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  supervisorId: number;
 
-  @IsString()
-  @IsNotEmpty()
-  supervisorId: string = ''; // ✅ Eliminado '!', inicializado
-
-  @IsString()
   @IsOptional()
+  @IsString()
   objetivo?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   descripcion?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   turno?: string;
 
-  @IsString()
   @IsOptional()
+  @IsString()
   ubicacion?: string;
 
+  @IsOptional()
   @IsArray()
   @IsNumber({}, { each: true })
-  @IsOptional()
+  @Min(1, { each: true })
   miembroIds?: number[];
 }

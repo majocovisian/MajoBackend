@@ -1,4 +1,3 @@
-// src/banos/banos.controller.ts
 import {
   Controller,
   Get,
@@ -10,6 +9,8 @@ import {
   UploadedFile,
   UseInterceptors,
   Req,
+  ForbiddenException,
+  Patch,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
@@ -37,12 +38,15 @@ const storageBanos = diskStorage({
 export class BanosController {
   constructor(private readonly banosService: BanosService) {}
 
+  private isAdmin(rol: string | undefined): boolean {
+    return rol?.toLowerCase() === 'admin';
+  }
+
   @Get()
   listar() {
     return this.banosService.listarBanos();
   }
 
-  // ✅ Fallback REST para ocupar/liberar (el socket es la vía principal)
   @Post('ocupar')
   ocupar(@Req() req: any, @Body() dto: OcuparBanoDto) {
     return this.banosService.ocuparBano(
@@ -64,29 +68,52 @@ export class BanosController {
   @Post()
   @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos }))
   crear(
+    @Req() req: any,
     @Body() dto: CrearBanoDto,
     @UploadedFile() archivo: Express.Multer.File | undefined,
   ) {
+    if (!this.isAdmin(req.user?.rol)) {
+      throw new ForbiddenException('Solo administradores pueden crear baños');
+    }
     return this.banosService.crearBano(dto, archivo);
   }
 
   @Put(':id')
   @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos }))
   editar(
+    @Req() req: any,
     @Param('id') id: string,
     @Body() dto: EditarBanoDto,
     @UploadedFile() archivo: Express.Multer.File | undefined,
   ) {
+    if (!this.isAdmin(req.user?.rol)) {
+      throw new ForbiddenException('Solo administradores pueden editar baños');
+    }
     return this.banosService.editarBano(BigInt(id), dto, archivo);
   }
 
   @Delete(':id')
-  eliminar(@Param('id') id: string) {
+  eliminar(@Req() req: any, @Param('id') id: string) {
+    if (!this.isAdmin(req.user?.rol)) {
+      throw new ForbiddenException(
+        'Solo administradores pueden eliminar baños',
+      );
+    }
     return this.banosService.eliminarBano(BigInt(id));
   }
 
+  @Patch(':id/reactivar')
+  reactivar(@Param('id') id: string) {
+    return this.banosService.reactivarBano(BigInt(id));
+  }
+
   @Post('liberacion-automatica')
-  liberacionAutomatica() {
+  liberacionAutomatica(@Req() req: any) {
+    if (!this.isAdmin(req.user?.rol)) {
+      throw new ForbiddenException(
+        'Solo administradores pueden ejecutar liberación automática',
+      );
+    }
     return this.banosService.procesarLiberacionAutomatica();
   }
 }

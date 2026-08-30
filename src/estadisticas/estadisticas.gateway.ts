@@ -1,27 +1,20 @@
 import { WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { Server } from 'socket.io';
 
-// ✅ FIX: orígenes CORS configurables por entorno (antes hardcodeado a localhost)
-@WebSocketGateway({
-  namespace: '/estadisticas',
-  cors: {
-    origin: (
-      process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:3001'
-    )
-      .split(',')
-      .map((s) => s.trim()),
-    credentials: true,
-  },
-})
+@WebSocketGateway({ cors: { origin: '*' } })
 export class EstadisticasGateway {
-  @WebSocketServer()
-  server: Server;
+  @WebSocketServer() server: Server;
 
-  notificarRegistro(tipo: 'actualizado' | 'eliminado', payload: any) {
-    this.server?.emit('estadisticas:registro', {
-      tipo,
-      payload,
-      fecha: new Date().toISOString(),
-    });
+  notificarRegistroActualizado(payload: any) {
+    this.server.emit('estadistica:actualizada', payload);
+  }
+
+  notificarRegistroEliminado(payload: any) {
+    this.server.emit('estadistica:eliminada', payload);
+  }
+
+  notificarRegistro(tipo: string, payload: any) {
+    if (tipo === 'actualizado') this.notificarRegistroActualizado(payload);
+    else if (tipo === 'eliminado') this.notificarRegistroEliminado(payload);
   }
 }
