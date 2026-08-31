@@ -22,6 +22,7 @@ import { ComisionVentaModule } from './comision-venta/comision-venta.module';
 import { EstadisticasModule } from './estadisticas/estadisticas.module';
 import { JustificacionesModule } from './justificaciones/justificaciones.module';
 import { FacturasModule } from './facturas/facturas.module';
+import { NoticiasModule } from './noticias/noticias.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { FacturasModule } from './facturas/facturas.module';
     EstadisticasModule,
     JustificacionesModule,
     FacturasModule,
+    NoticiasModule,
   ],
 })
 export class AppModule {}

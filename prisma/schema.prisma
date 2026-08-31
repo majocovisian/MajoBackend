@@ -101,24 +101,6 @@ model carrera {
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model chiste {
-  id                BigInt            @id @default(autoincrement())
-  id_empleado       BigInt
-  contenido         String
-  imagen_nombre     String?           @db.VarChar(255)
-  imagen_ruta       String?           @db.VarChar(500)
-  estado            String?           @default("pendiente") @db.VarChar(20)
-  fecha_publicacion DateTime?         @db.Timestamp(6)
-  creado_en         DateTime?         @default(now()) @db.Timestamp(6)
-  actualizado_en    DateTime?         @default(now()) @db.Timestamp(6)
-  usuario           usuario           @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_chiste_empleado")
-  chiste_reaccion   chiste_reaccion[]
-
-  @@index([id_empleado], map: "idx_chiste_empleado")
-  @@index([estado], map: "idx_chiste_estado")
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model chiste_reaccion {
   id             BigInt    @id @default(autoincrement())
   id_chiste      BigInt
@@ -700,6 +682,7 @@ model usuario_detalle {
   rol              rol            @relation(fields: [id_rol], references: [id], onUpdate: NoAction, map: "fk_detalle_rol")
   tipo_empleado    tipo_empleado? @relation(fields: [id_tipo_empleado], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_detalle_tipo_empleado")
   usuario          usuario        @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_detalle_usuario")
+  chistes          chiste[]
 
   @@index([apellidos], map: "idx_usuario_detalle_apellidos")
   @@index([id_campana], map: "idx_usuario_detalle_campana")
@@ -766,4 +749,33 @@ model factura_pago {
   @@unique([id_empleado, mes_facturacion], map: "unique_factura_empleado_mes")
   @@index([id_empleado], map: "idx_factura_empleado")
   @@index([mes_facturacion], map: "idx_factura_mes")
+}
+
+model noticia {
+  id               BigInt    @id @default(autoincrement())
+  titulo           String
+  descripcion      String    @db.Text
+  imageUrl         String?   @db.Text
+  importancia      String
+  posicion         Int       @default(1)
+  activa           Boolean   @default(true)
+  fechaVencimiento DateTime? @db.Timestamp(6)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model chiste {
+  id              BigInt            @id @default(autoincrement())
+  text            String            @db.Text
+  id_empleado     BigInt
+  rolAutor        String
+  estado          String
+  motivoRevision  String?           @db.Text
+  likes           Int               @default(0)
+  dislikes        Int               @default(0)
+  createdAt       DateTime          @default(now())
+  usuarioDetalle  usuario_detalle   @relation(fields: [id_empleado], references: [id_empleado])
+  chisteReaccions chiste_reaccion[]
+  usuario         usuario?          @relation(fields: [usuarioId], references: [id])
+  usuarioId       BigInt?
 }

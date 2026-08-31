@@ -14,6 +14,7 @@ import type { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
 import { DocumentosService } from 'src/documentos/documentos.service';
 import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
 
+
 @Controller('documentos')
 @UseGuards(JwtAuthGuard)
 export class DocumentosController {
