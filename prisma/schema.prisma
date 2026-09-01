@@ -103,6 +103,7 @@ model carrera {
   usuario_practicante usuario_practicante[]
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model chiste_reaccion {
   id             BigInt    @id @default(autoincrement())
   id_chiste      BigInt

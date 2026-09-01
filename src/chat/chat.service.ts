@@ -29,7 +29,7 @@ export class ChatService {
   constructor(
     private prisma: PrismaService,
     private gateway: ChatGateway,
-  ) {}
+  ) { }
 
   // Limpieza automática de mensajes antiguos (7 días)
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
@@ -213,7 +213,7 @@ export class ChatService {
       const otroId =
         conv.tipo === 'directo'
           ? conv.chat_participante.find((x) => x.id_empleado !== me)
-              ?.id_empleado
+            ?.id_empleado
           : undefined;
 
       const otro = otroId ? byId.get(Number(otroId)) : undefined;
@@ -238,7 +238,7 @@ export class ChatService {
         nombre:
           conv.tipo === 'directo'
             ? `${otro!.usuario_detalle?.nombres ?? ''} ${otro!.usuario_detalle?.apellidos ?? ''}`.trim() ||
-              otro!.usuario
+            otro!.usuario
             : (conv.nombre ?? 'Canal'),
         avatar:
           conv.tipo === 'directo'
@@ -283,7 +283,7 @@ export class ChatService {
         id: String(a.id),
         name: a.nombre,
         type: a.tipo,
-        url: a.url,
+        url: toAbsolute(a.url), // ✅ Ahora sí convierte a absoluta
         size: a.size ?? '',
       })),
       reacciones: (m.chat_reaccion ?? []).reduce((acc: any, r: any) => {
