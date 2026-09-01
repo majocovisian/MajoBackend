@@ -560,4 +560,4 @@ export class ChatService {
           : 'archivo',
     }));
   }
-}
+} 
