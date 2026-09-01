@@ -33,6 +33,7 @@ import { InstitutoModule } from './catalogos/instituto/instituto.module';
 import { CicloModule } from './catalogos/ciclo/ciclo.module';
 import { DistritoModule } from './catalogos/distrito/distrito.module';
 import { ChatModule } from './chat/chat.module';
+import { NoticiasModule } from './noticias/noticias.module';
 
 @Module({
   imports: [
@@ -74,6 +75,7 @@ import { ChatModule } from './chat/chat.module';
     CicloModule,
     DistritoModule,
     ChatModule,
+    NoticiasModule,
   ],
 })
 export class AppModule {}

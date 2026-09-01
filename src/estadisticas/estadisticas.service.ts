@@ -1186,6 +1186,184 @@ export class EstadisticasService {
     };
   }
 
+  async getRankingAsistencia(
+    usuarioId: bigint,
+    rolRaw: string,
+    mesStr?: string,
+  ) {
+    const rol = this.normalizeRol(rolRaw);
+    if (!['admin', 'supervisor', 'empleado'].includes(rol)) {
+      throw new ForbiddenException('No autorizado');
+    }
+
+    let anio: number;
+    let mes: number;
+    if (mesStr) {
+      if (!/^\d{4}-\d{2}$/.test(mesStr)) {
+        throw new BadRequestException('Mes inválido, use YYYY-MM');
+      }
+      [anio, mes] = mesStr.split('-').map(Number);
+    } else {
+      const hoy = this.ahoraPeru();
+      anio = hoy.getUTCFullYear();
+      mes = hoy.getUTCMonth() + 1;
+    }
+
+    const inicioMes = new Date(Date.UTC(anio, mes - 1, 1));
+    const finMes = new Date(Date.UTC(anio, mes, 0, 23, 59, 59));
+    const scopeWhere: any = {
+      usuario: { estado: 'activo' },
+      rol: { nombre: { in: ['Supervisor', 'Empleado', 'Practicante'] } },
+    };
+
+    const empleados = await this.prisma.usuario_detalle.findMany({
+      where: scopeWhere,
+      select: {
+        id_empleado: true,
+        nombres: true,
+        apellidos: true,
+        url_foto_perfil: true,
+        rol: { select: { nombre: true } },
+        tipo_empleado: { select: { nombre: true } },
+        campana: { select: { nombre: true } },
+        horario: { include: { horario_dias: true } },
+      },
+      orderBy: { apellidos: 'asc' },
+    });
+
+    if (empleados.length === 0) return [];
+
+    const idsEmpleados = empleados.map((empleado) => empleado.id_empleado);
+    const registros = await this.prisma.horario_registro.findMany({
+      where: {
+        id_empleado: { in: idsEmpleados },
+        OR: [
+          { fecha: { gte: inicioMes, lte: finMes } },
+          { fecha: null, entrada: { gte: inicioMes, lte: finMes } },
+        ],
+      },
+      select: { id_empleado: true, entrada: true, id_horario: true, fecha: true },
+    });
+
+    const registrosPorEmpleado = new Map<string, Map<string, any[]>>();
+    for (const registro of registros) {
+      const keyEmpleado = registro.id_empleado.toString();
+      const fechaKey = registro.fecha
+        ? this.aFechaKey(registro.fecha)
+        : registro.entrada
+          ? this.aFechaKey(new Date(registro.entrada))
+          : null;
+      if (!fechaKey) continue;
+
+      const porDia = registrosPorEmpleado.get(keyEmpleado) ?? new Map();
+      const lista = porDia.get(fechaKey) ?? [];
+      lista.push(registro);
+      porDia.set(fechaKey, lista);
+      registrosPorEmpleado.set(keyEmpleado, porDia);
+    }
+
+    const diasDelMes = new Date(anio, mes, 0).getDate();
+    const ranking = empleados.map((empleado) => {
+      const empId = empleado.id_empleado.toString();
+      const horario = empleado.horario;
+      const registrosDia = registrosPorEmpleado.get(empId) ?? new Map();
+
+      let totalPuntuales = 0;
+      let totalTardanzas = 0;
+      let totalFaltas = 0;
+      let diasLaborables = 0;
+
+      for (let dia = 1; dia <= diasDelMes; dia++) {
+        const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+        const diaSemana = this.diaSemanaDe(fecha);
+        const reglaDia = horario?.horario_dias?.find(
+          (item: any) => item.dia_semana === diaSemana && item.es_laborable,
+        );
+
+        if (!reglaDia) continue;
+
+        diasLaborables += 1;
+        const fechaKey = this.aFechaKey(fecha);
+        const registrosDelDia = fechaKey ? registrosDia.get(fechaKey) ?? [] : [];
+
+        if (registrosDelDia.length === 0) {
+          totalFaltas += 1;
+          continue;
+        }
+
+        const registro = [...registrosDelDia].sort(
+          (a, b) =>
+            new Date(a.entrada ?? 0).getTime() -
+            new Date(b.entrada ?? 0).getTime(),
+        )[0];
+
+        if (!registro?.entrada || !reglaDia?.hora_entrada) {
+          totalFaltas += 1;
+          continue;
+        }
+
+        const tardanza = this.calcularMinutosTardanza(
+          new Date(registro.entrada).toISOString(),
+          new Date(reglaDia.hora_entrada).toISOString(),
+        );
+
+        if (tardanza > 0) totalTardanzas += 1;
+        else totalPuntuales += 1;
+      }
+
+      const porcentajeAsistencia =
+        diasLaborables > 0
+          ? Number(
+              (((totalPuntuales + totalTardanzas) / diasLaborables) * 100).toFixed(
+                2,
+              ),
+            )
+          : 0;
+
+      const nombre = `${empleado.nombres} ${empleado.apellidos}`.trim() || 'Empleado';
+      const cargo = empleado.rol?.nombre || 'Empleado';
+      const area = empleado.tipo_empleado?.nombre || empleado.campana?.nombre || 'General';
+
+      return {
+        idEmpleado: Number(empleado.id_empleado),
+        nombre,
+        cargo,
+        area,
+        foto: empleado.url_foto_perfil || null,
+        user: {
+          id: Number(empleado.id_empleado),
+          name: nombre,
+          role: cargo,
+          department: area,
+          photo: empleado.url_foto_perfil || null,
+        },
+        totalPuntuales,
+        totalTardanzas,
+        totalFaltas,
+        diasLaborables,
+        porcentajeAsistencia,
+        attendance: {
+          stats: {
+            puntuales: totalPuntuales,
+            tardanzas: totalTardanzas,
+            faltas: totalFaltas,
+            diasLaborables,
+            porcentajeAsistencia,
+          },
+        },
+        detalle: `${totalPuntuales} PUNTUALES • ${totalTardanzas} TARDANZAS • ${totalFaltas} FALTAS`,
+      };
+    });
+
+    return this.serializeBigInt(
+      ranking.sort(
+        (a, b) =>
+          b.porcentajeAsistencia - a.porcentajeAsistencia ||
+          b.totalPuntuales - a.totalPuntuales,
+      ),
+    );
+  }
+
   // --- Método corregido para aceptar 3 parámetros y filtrar de forma segura según el rol ---
   async getPanelAdmin(
     usuarioId: bigint,

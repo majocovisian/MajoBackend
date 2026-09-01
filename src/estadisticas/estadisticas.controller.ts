@@ -119,7 +119,7 @@ export class EstadisticasController {
     @CurrentUser() user: { id: string; rol: string },
   ) {
     const rol = (user.rol ?? '').toLowerCase().trim();
-    
+
     // Permitir acceso a admin, supervisor y empleado
     const rolesPermitidos = ['admin', 'supervisor', 'empleado'];
     if (!rolesPermitidos.includes(rol)) {
@@ -127,9 +127,21 @@ export class EstadisticasController {
     }
 
     return this.estadisticasService.getPanelAdmin(
-      BigInt(user.id), 
-      rol, // Pasamos el rol para que el servicio filtre los datos correspondientes
-      periodo
+      BigInt(user.id),
+      rol,
+      periodo,
+    );
+  }
+
+  @Get('ranking-asistencia')
+  async getRankingAsistencia(
+    @CurrentUser() user: { id: string; rol: string },
+    @Query('mes') mes?: string,
+  ) {
+    return this.estadisticasService.getRankingAsistencia(
+      BigInt(user.id),
+      user.rol,
+      mes,
     );
   }
 
