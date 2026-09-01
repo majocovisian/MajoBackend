@@ -66,6 +66,9 @@ export class FacturasController {
       idEmpleado: dto.id_empleado,
       periodo: dto.periodo,
       fileName: archivo.originalname,
+      message: resultado.reemplazada
+        ? `Se reemplazó tu factura de ${dto.periodo}.`
+        : `Te subieron tu factura de ${dto.periodo}.`,
     });
     return resultado;
   }

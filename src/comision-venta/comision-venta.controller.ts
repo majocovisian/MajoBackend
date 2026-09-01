@@ -78,7 +78,7 @@ export class ComisionVentaController {
   // ─────────────────────────────────────────────
   @Get('todas')
   async ventasTodas(@CurrentUser() user: JwtPayload) {
-    if (user.rol !== 'Admin') {
+    if (user.rol !== 'Admin' && user.rol !== 'Supervisor' && user.rol !== 'Empleado') {
       throw new Error('Acceso denegado');
     }
     return this.service.ventasTodos();

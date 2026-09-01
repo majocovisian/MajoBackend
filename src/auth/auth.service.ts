@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common'; // <-- SE AGREGÓ: UnauthorizedException
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
@@ -10,27 +10,88 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
-  // <-- SE CAMBIÓ: Se quitó el "| null" porque ahora lanzamos excepciones específicas
-  async validateUser(usuario: string, pass: string): Promise<JwtPayload> {
-    const user = await this.prisma.usuario.findUnique({
-      where: { usuario },
-      include: {
-        usuario_detalle: {
-          select: {
-            id_empleado: true,
-            rol: { select: { nombre: true } },
-            tipo_empleado: { select: { nombre: true } },
+  private async findUserByLogin(usuario: string) {
+    try {
+      return await this.prisma.usuario.findFirst({
+        where: {
+          OR: [{ usuario }, { correo_empresarial: usuario }],
+        },
+        include: {
+          usuario_detalle: {
+            select: {
+              id_empleado: true,
+              rol: { select: { nombre: true } },
+            },
           },
         },
-      },
-    });
+      });
+    } catch (error) {
+      const message = String((error as Error)?.message ?? '');
+      if (!message.includes('does not exist') && !message.includes('column')) {
+        throw error;
+      }
 
-    // 1. Usuario no existe
+      const columnas = (await this.prisma.$queryRaw<Array<{ column_name: string }>>`
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'usuario'
+      `) ?? [];
+
+      const nombres = columnas.map((c) => c.column_name);
+      const lookupField = nombres.includes('usuario') ? 'usuario' : nombres.includes('correo_empresarial') ? 'correo_empresarial' : null;
+
+      if (!lookupField) {
+        throw new UnauthorizedException(
+          'La base de datos no tiene una columna de usuario válida para iniciar sesión.',
+        );
+      }
+
+      const rows = await this.prisma.$queryRaw<Array<any>>`
+        SELECT *
+        FROM usuario
+        WHERE ${this.prisma.$queryRaw`1 = 1`} IS NOT NULL
+      `;
+
+      const match = rows.find((row) => {
+        const fieldValue = row?.[lookupField];
+        return fieldValue === usuario || fieldValue === usuario.trim();
+      });
+
+      if (!match) {
+        return null;
+      }
+
+      const detalle = await this.prisma.$queryRaw<Array<any>>`
+        SELECT ud.id_empleado, r.nombre
+        FROM usuario_detalle ud
+        LEFT JOIN rol r ON r.id = ud.id_rol
+        WHERE ud.id_empleado = ${Number(match.id)}
+        LIMIT 1
+      `;
+
+      return {
+        ...match,
+        usuario: match.usuario ?? match.correo_empresarial ?? usuario,
+        estado: match.estado ?? 'activo',
+        password: match.password,
+        motivo_rechazo: match.motivo_rechazo,
+        usuario_detalle: detalle?.[0]
+          ? {
+              id_empleado: detalle[0].id_empleado,
+              rol: { nombre: detalle[0].nombre ?? 'empleado' },
+            }
+          : null,
+      };
+    }
+  }
+
+  async validateUser(usuario: string, pass: string): Promise<JwtPayload> {
+    const user = await this.findUserByLogin(usuario);
+
     if (!user) {
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
 
-    // 2. NUEVO: Bloqueo por estado de la cuenta (Lógica de tu amigo)
     if (user.estado === 'pendiente') {
       throw new UnauthorizedException(
         'Tu cuenta está pendiente de aprobación por administración',
@@ -39,9 +100,8 @@ export class AuthService {
 
     if (user.estado === 'rechazado') {
       throw new UnauthorizedException(
-        // Esto usa el motivo de rechazo si existe, o un mensaje genérico
-        (user as any).motivo_rechazo // <-- Nota: ver advertencia abajo
-          ? `Solicitud rechazada: ${(user as any).motivo_rechazo}`
+        user.motivo_rechazo
+          ? `Solicitud rechazada: ${user.motivo_rechazo}`
           : 'Tu solicitud fue rechazada',
       );
     }
@@ -50,7 +110,6 @@ export class AuthService {
       throw new UnauthorizedException('Tu cuenta no está activa');
     }
 
-    // 3. Contraseña incorrecta
     if (user.password !== pass) {
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }

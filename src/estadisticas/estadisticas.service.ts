@@ -101,7 +101,6 @@ export class EstadisticasService {
   }
 
   private async getFeriadoMap(anio: number, mes: number, idEmpleado: bigint) {
-    const diasDelMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
     const inicio = new Date(Date.UTC(anio, mes - 1, 1));
     const fin = new Date(Date.UTC(anio, mes, 0, 23, 59, 59));
     const rows = await this.prisma.feriado.findMany({
@@ -126,8 +125,8 @@ export class EstadisticasService {
     });
     const map = new Map<string, any>();
     const expandir = (r: any) => {
-      const end = r.fecha_fin ?? r.fecha;
       const cur = new Date(r.fecha);
+      const end = r.fecha_fin ?? r.fecha;
       let guard = 0;
       while (cur <= end && guard < 62) {
         const k = this.aFechaKey(cur);
@@ -136,8 +135,7 @@ export class EstadisticasService {
         guard++;
       }
     };
-    rows.filter((r) => r.aplica_todos).forEach(expandir);
-    rows.filter((r) => !r.aplica_todos).forEach(expandir);
+    rows.forEach(expandir);
     return map;
   }
 
@@ -159,8 +157,7 @@ export class EstadisticasService {
     idUsuario: bigint,
     rol: string,
   ) {
-    if (idEmpleado === idUsuario) return true;
-    if (rol === 'admin') return true;
+    if (idEmpleado === idUsuario || rol === 'admin') return true;
     const equipos = await this.prisma.equipo.findMany({
       where: { supervisor_id: idUsuario },
       select: { id: true },
@@ -473,15 +470,10 @@ export class EstadisticasService {
       const esPendiente = infoJustificacion?.estado === 'pendiente';
       const esFuturo = keyDia > (hoyKey as string);
 
-      // Clave de semana anclada al LUNES (ISO): así el sábado y el domingo
-      // de un mismo fin de semana siempre caen en la misma "semana laboral",
-      // sin importar en qué mes/año empiece. El cálculo anterior (basado en
-      // día-del-año) podía separar el sábado y el domingo en dos semanas
-      // distintas, rompiendo la lógica de "verde si asistió toda la semana".
-      const diaISO = this.diaSemanaDe(fechaDia); // 1=Lunes ... 7=Domingo
+      const diaISO = this.diaSemanaDe(fechaDia);
       const lunesDeLaSemana = new Date(fechaDia);
       lunesDeLaSemana.setUTCDate(fechaDia.getUTCDate() - (diaISO - 1));
-      const weekNum = this.aFechaKey(lunesDeLaSemana); // ej. '2026-08-10'
+      const weekNum = this.aFechaKey(lunesDeLaSemana);
 
       const horarioDelRegistro = registro?.id_horario
         ? horariosSnap.get(String(registro.id_horario))
@@ -557,9 +549,6 @@ export class EstadisticasService {
           kpis.falta++;
         }
       } else {
-        // Día no laborable "regular" (p. ej. fin de semana) sin feriado
-        // explícito. Antes se quedaba en 'libre' por defecto y el frontend
-        // nunca coloreaba estos días según si se completó la semana.
         estado = 'no_laborable';
       }
 
@@ -1125,7 +1114,6 @@ export class EstadisticasService {
     rolRaw: string,
     estadoRaw?: string,
   ) {
-    const usuarioId = BigInt(usuarioIdRaw);
     const rol = this.normalizeRol(rolRaw);
     const estado = (estadoRaw || 'activo').toLowerCase().trim();
     const estadoAplicado = rol === 'admin' ? estado : 'activo';
@@ -1133,41 +1121,16 @@ export class EstadisticasService {
       estadoAplicado === 'todos' ? {} : { usuario: { estado: estadoAplicado } };
     const ROLES_PERMITIDOS = ['Supervisor', 'Empleado', 'Practicante'];
     try {
-      if (rol === 'admin') {
+      if (['admin', 'empleado', 'supervisor'].includes(rol)) {
         const data = await this.prisma.usuario_detalle.findMany({
           where: { ...whereEstado, rol: { nombre: { in: ROLES_PERMITIDOS } } },
           select: {
             id_empleado: true,
             nombres: true,
             apellidos: true,
+            url_foto_perfil: true,
             rol: { select: { nombre: true } },
             tipo_empleado: { select: { nombre: true } },
-            usuario: { select: { estado: true } },
-          },
-          orderBy: { apellidos: 'asc' },
-        });
-        return this.serializeBigInt(data);
-      } else if (rol === 'supervisor') {
-        const equipos = await this.prisma.equipo.findMany({
-          where: { supervisor_id: usuarioId },
-          select: { id: true },
-        });
-        const equipoIds = equipos.map((e) => e.id);
-        if (equipoIds.length === 0) return [];
-        const data = await this.prisma.usuario_detalle.findMany({
-          where: {
-            ...whereEstado,
-            rol: { nombre: { in: ROLES_PERMITIDOS } },
-            usuario: {
-              ...(whereEstado.usuario || {}),
-              equipo_miembro: { some: { id_equipo: { in: equipoIds } } },
-            },
-          },
-          select: {
-            id_empleado: true,
-            nombres: true,
-            apellidos: true,
-            rol: { select: { nombre: true } },
             usuario: { select: { estado: true } },
           },
           orderBy: { apellidos: 'asc' },
@@ -1223,13 +1186,192 @@ export class EstadisticasService {
     };
   }
 
+  async getRankingAsistencia(
+    usuarioId: bigint,
+    rolRaw: string,
+    mesStr?: string,
+  ) {
+    const rol = this.normalizeRol(rolRaw);
+    if (!['admin', 'supervisor', 'empleado'].includes(rol)) {
+      throw new ForbiddenException('No autorizado');
+    }
+
+    let anio: number;
+    let mes: number;
+    if (mesStr) {
+      if (!/^\d{4}-\d{2}$/.test(mesStr)) {
+        throw new BadRequestException('Mes inválido, use YYYY-MM');
+      }
+      [anio, mes] = mesStr.split('-').map(Number);
+    } else {
+      const hoy = this.ahoraPeru();
+      anio = hoy.getUTCFullYear();
+      mes = hoy.getUTCMonth() + 1;
+    }
+
+    const inicioMes = new Date(Date.UTC(anio, mes - 1, 1));
+    const finMes = new Date(Date.UTC(anio, mes, 0, 23, 59, 59));
+    const scopeWhere: any = {
+      usuario: { estado: 'activo' },
+      rol: { nombre: { in: ['Supervisor', 'Empleado', 'Practicante'] } },
+    };
+
+    const empleados = await this.prisma.usuario_detalle.findMany({
+      where: scopeWhere,
+      select: {
+        id_empleado: true,
+        nombres: true,
+        apellidos: true,
+        url_foto_perfil: true,
+        rol: { select: { nombre: true } },
+        tipo_empleado: { select: { nombre: true } },
+        campana: { select: { nombre: true } },
+        horario: { include: { horario_dias: true } },
+      },
+      orderBy: { apellidos: 'asc' },
+    });
+
+    if (empleados.length === 0) return [];
+
+    const idsEmpleados = empleados.map((empleado) => empleado.id_empleado);
+    const registros = await this.prisma.horario_registro.findMany({
+      where: {
+        id_empleado: { in: idsEmpleados },
+        OR: [
+          { fecha: { gte: inicioMes, lte: finMes } },
+          { fecha: null, entrada: { gte: inicioMes, lte: finMes } },
+        ],
+      },
+      select: { id_empleado: true, entrada: true, id_horario: true, fecha: true },
+    });
+
+    const registrosPorEmpleado = new Map<string, Map<string, any[]>>();
+    for (const registro of registros) {
+      const keyEmpleado = registro.id_empleado.toString();
+      const fechaKey = registro.fecha
+        ? this.aFechaKey(registro.fecha)
+        : registro.entrada
+          ? this.aFechaKey(new Date(registro.entrada))
+          : null;
+      if (!fechaKey) continue;
+
+      const porDia = registrosPorEmpleado.get(keyEmpleado) ?? new Map();
+      const lista = porDia.get(fechaKey) ?? [];
+      lista.push(registro);
+      porDia.set(fechaKey, lista);
+      registrosPorEmpleado.set(keyEmpleado, porDia);
+    }
+
+    const diasDelMes = new Date(anio, mes, 0).getDate();
+    const ranking = empleados.map((empleado) => {
+      const empId = empleado.id_empleado.toString();
+      const horario = empleado.horario;
+      const registrosDia = registrosPorEmpleado.get(empId) ?? new Map();
+
+      let totalPuntuales = 0;
+      let totalTardanzas = 0;
+      let totalFaltas = 0;
+      let diasLaborables = 0;
+
+      for (let dia = 1; dia <= diasDelMes; dia++) {
+        const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+        const diaSemana = this.diaSemanaDe(fecha);
+        const reglaDia = horario?.horario_dias?.find(
+          (item: any) => item.dia_semana === diaSemana && item.es_laborable,
+        );
+
+        if (!reglaDia) continue;
+
+        diasLaborables += 1;
+        const fechaKey = this.aFechaKey(fecha);
+        const registrosDelDia = fechaKey ? registrosDia.get(fechaKey) ?? [] : [];
+
+        if (registrosDelDia.length === 0) {
+          totalFaltas += 1;
+          continue;
+        }
+
+        const registro = [...registrosDelDia].sort(
+          (a, b) =>
+            new Date(a.entrada ?? 0).getTime() -
+            new Date(b.entrada ?? 0).getTime(),
+        )[0];
+
+        if (!registro?.entrada || !reglaDia?.hora_entrada) {
+          totalFaltas += 1;
+          continue;
+        }
+
+        const tardanza = this.calcularMinutosTardanza(
+          new Date(registro.entrada).toISOString(),
+          new Date(reglaDia.hora_entrada).toISOString(),
+        );
+
+        if (tardanza > 0) totalTardanzas += 1;
+        else totalPuntuales += 1;
+      }
+
+      const porcentajeAsistencia =
+        diasLaborables > 0
+          ? Number(
+              (((totalPuntuales + totalTardanzas) / diasLaborables) * 100).toFixed(
+                2,
+              ),
+            )
+          : 0;
+
+      const nombre = `${empleado.nombres} ${empleado.apellidos}`.trim() || 'Empleado';
+      const cargo = empleado.rol?.nombre || 'Empleado';
+      const area = empleado.tipo_empleado?.nombre || empleado.campana?.nombre || 'General';
+
+      return {
+        idEmpleado: Number(empleado.id_empleado),
+        nombre,
+        cargo,
+        area,
+        foto: empleado.url_foto_perfil || null,
+        user: {
+          id: Number(empleado.id_empleado),
+          name: nombre,
+          role: cargo,
+          department: area,
+          photo: empleado.url_foto_perfil || null,
+        },
+        totalPuntuales,
+        totalTardanzas,
+        totalFaltas,
+        diasLaborables,
+        porcentajeAsistencia,
+        attendance: {
+          stats: {
+            puntuales: totalPuntuales,
+            tardanzas: totalTardanzas,
+            faltas: totalFaltas,
+            diasLaborables,
+            porcentajeAsistencia,
+          },
+        },
+        detalle: `${totalPuntuales} PUNTUALES • ${totalTardanzas} TARDANZAS • ${totalFaltas} FALTAS`,
+      };
+    });
+
+    return this.serializeBigInt(
+      ranking.sort(
+        (a, b) =>
+          b.porcentajeAsistencia - a.porcentajeAsistencia ||
+          b.totalPuntuales - a.totalPuntuales,
+      ),
+    );
+  }
+
+  // --- Método corregido para aceptar 3 parámetros y filtrar de forma segura según el rol ---
   async getPanelAdmin(
     usuarioId: bigint,
+    rolRaw: string,
     periodo: 'diario' | 'semanal' | 'mensual',
   ) {
-    void usuarioId;
+    const rol = this.normalizeRol(rolRaw);
     const config = await this.getConfig();
-    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 10;
     const hoy = this.ahoraPeru();
     const ROLES = ['Supervisor', 'Empleado', 'Practicante'];
     const inicioDia = (d: Date) =>
@@ -1246,15 +1388,50 @@ export class EstadisticasService {
         ),
       );
 
+    let scopeWhere: any = {
+      usuario: { estado: 'activo' },
+      rol: { nombre: { in: ROLES } },
+    };
+
+    if (rol === 'supervisor') {
+      const equipos = await this.prisma.equipo.findMany({
+        where: { supervisor_id: usuarioId },
+        select: { id: true },
+      });
+      const equipoIds = equipos.map((e) => e.id);
+      if (equipoIds.length === 0) {
+        return this.serializeBigInt({
+          kpisHoy: {
+            empleadosActivos: 0,
+            asistenciaPorcentaje: 0,
+            tardanzas: 0,
+            ausentes: 0,
+          },
+          serie: [],
+          registrosRecientes: [],
+          top5Mes: [],
+        });
+      }
+      scopeWhere.usuario.equipo_miembro = {
+        some: { id_equipo: { in: equipoIds } },
+      };
+    } else if (rol === 'empleado') {
+      scopeWhere.id_empleado = usuarioId;
+    }
+
     const activos = await this.prisma.usuario_detalle.findMany({
-      where: { usuario: { estado: 'activo' }, rol: { nombre: { in: ROLES } } },
+      where: scopeWhere,
       select: { id_empleado: true },
     });
     const empleadosActivos = activos.length;
     const activosSet = new Set(activos.map((a) => a.id_empleado.toString()));
+    const idsEmpleadosActivos = activos.map((a) => a.id_empleado);
 
     const asignaciones = await this.prisma.empleado_horario.findMany({
-      where: { fecha_fin: null },
+      where: {
+        id_empleado: { in: idsEmpleadosActivos },
+        fecha_fin: null,
+      },
       include: { horario: { include: { horario_dias: true } } },
     });
     const horarioVigentePorEmpleado = new Map<string, any>();
@@ -1285,6 +1462,7 @@ export class EstadisticasService {
     const hoyFin = finDia(hoy);
     const registrosHoy = await this.prisma.horario_registro.findMany({
       where: {
+        id_empleado: { in: idsEmpleadosActivos },
         OR: [
           { fecha: { gte: hoyInicio, lte: hoyFin } },
           { fecha: null, entrada: { gte: hoyInicio, lte: hoyFin } },
@@ -1341,6 +1519,7 @@ export class EstadisticasService {
       const fFin = finDia(fecha);
       const regs = await this.prisma.horario_registro.findMany({
         where: {
+          id_empleado: { in: idsEmpleadosActivos },
           OR: [
             { fecha: { gte: fInicio, lte: fFin } },
             { fecha: null, entrada: { gte: fInicio, lte: fFin } },
@@ -1437,6 +1616,7 @@ export class EstadisticasService {
     const mesFin = new Date(Date.UTC(anio, mes, 0, 23, 59, 59));
     const regsMes = await this.prisma.horario_registro.findMany({
       where: {
+        id_empleado: { in: idsEmpleadosActivos },
         OR: [
           { fecha: { gte: mesInicio, lte: mesFin } },
           { fecha: null, entrada: { gte: mesInicio, lte: mesFin } },
@@ -1509,8 +1689,8 @@ export class EstadisticasService {
     searchTerm?: string,
   ) {
     const rol = this.normalizeRol(rolRaw);
-    if (rol !== 'admin' && rol !== 'supervisor')
-      throw new ForbiddenException('Solo admin o supervisor');
+    if (!['admin', 'supervisor', 'empleado'].includes(rol))
+      throw new ForbiddenException('No autorizado');
     const config = await this.getConfig();
     const tolerancia = config['tolerancia_tardanza_minutos'] ?? 10;
     const limiteBano = config['bano_maximo_minutos'] ?? 20;
@@ -1571,6 +1751,8 @@ export class EstadisticasService {
       scopeWhere.usuario.equipo_miembro = {
         some: { id_equipo: { in: equipoIds } },
       };
+    } else if (rol === 'empleado') {
+      scopeWhere.id_empleado = usuarioId;
     }
 
     const empleados = await this.prisma.usuario_detalle.findMany({

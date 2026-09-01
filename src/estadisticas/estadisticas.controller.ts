@@ -119,8 +119,30 @@ export class EstadisticasController {
     @CurrentUser() user: { id: string; rol: string },
   ) {
     const rol = (user.rol ?? '').toLowerCase().trim();
-    if (rol !== 'admin') throw new ForbiddenException('Solo administradores');
-    return this.estadisticasService.getPanelAdmin(BigInt(user.id), periodo);
+
+    // Permitir acceso a admin, supervisor y empleado
+    const rolesPermitidos = ['admin', 'supervisor', 'empleado'];
+    if (!rolesPermitidos.includes(rol)) {
+      throw new ForbiddenException('No tienes autorización para ver este panel');
+    }
+
+    return this.estadisticasService.getPanelAdmin(
+      BigInt(user.id),
+      rol,
+      periodo,
+    );
+  }
+
+  @Get('ranking-asistencia')
+  async getRankingAsistencia(
+    @CurrentUser() user: { id: string; rol: string },
+    @Query('mes') mes?: string,
+  ) {
+    return this.estadisticasService.getRankingAsistencia(
+      BigInt(user.id),
+      user.rol,
+      mes,
+    );
   }
 
   @Get('reporte-dia')

@@ -24,7 +24,17 @@ export class FacturasGateway
     idEmpleado: string;
     periodo?: string;
     fileName?: string;
+    message?: string;
   }) {
-    this.server.emit('factura_actualizada', payload);
+    this.server.emit('factura_actualizada', {
+      ...payload,
+      message:
+        payload.message ??
+        (payload.action === 'SUBIDA'
+          ? 'Se subió una factura nueva.'
+          : payload.action === 'REEMPLAZADA'
+            ? 'Se reemplazó la factura.'
+            : 'Se eliminó la factura.'),
+    });
   }
 }

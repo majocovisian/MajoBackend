@@ -1,5 +1,5 @@
 // src/documentos/documentos.service.ts
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
 
@@ -7,31 +7,94 @@ import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
 export class DocumentosService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Lista todos los documentos del empleado autenticado
-  async listarMisDocumentos(idEmpleado: bigint) {
-    return this.prisma.documentos.findMany({
-      where: { id_empleado: idEmpleado },
+  private normalizarRol(user: any) {
+    const rol = String(user.rol ?? '').toLowerCase().trim();
+    if (rol === 'administrador' || rol === 'administrator') return 'admin';
+    if (rol === 'supervisor de ventas' || rol === 'supervisor de operaciones') return 'supervisor';
+    return rol;
+  }
+
+  async listarDocumentos(user: any, supervisorId?: string) {
+    const rol = this.normalizarRol(user);
+    if (rol !== 'admin' && rol !== 'supervisor' && rol !== 'empleado' && rol !== 'practicante') {
+      throw new ForbiddenException('No tienes permisos para consultar documentos');
+    }
+    const idEmpleado = BigInt(user.id_empleado ?? user.id);
+    const where = rol === 'admin' && supervisorId && supervisorId !== 'todos'
+      ? { id_empleado: BigInt(supervisorId) }
+      : rol === 'supervisor' || rol === 'empleado' || rol === 'practicante' ? { id_empleado: idEmpleado } : {};
+    const documentos = await this.prisma.documentos.findMany({
+      where,
+      orderBy: { fecha_subida: 'desc' },
+      include: { usuario: { include: { usuario_detalle: true } } },
+    });
+    return documentos.map((doc) => ({
+      id: doc.id.toString(),
+      nombre_archivo: doc.nombre_archivo,
+      categoria: doc.categoria,
+      ruta_archivo: doc.ruta_archivo,
+      peso_bytes: doc.peso_bytes?.toString() ?? '0',
+      fecha_subida: doc.fecha_subida,
+      supervisorId: doc.id_empleado.toString(),
+      supervisor: doc.usuario.usuario_detalle
+        ? `${doc.usuario.usuario_detalle.nombres} ${doc.usuario.usuario_detalle.apellidos}`.trim()
+        : doc.usuario.usuario,
+    }));
+  }
+
+  async listarPorEmpleado(user: any, empleadoId: bigint) {
+    const rol = this.normalizarRol(user);
+    const usuarioId = BigInt(user.id_empleado ?? user.id);
+    if (rol !== 'admin' && rol !== 'supervisor' && rol !== 'empleado' && rol !== 'practicante') {
+      throw new ForbiddenException('No tienes permisos para consultar documentos');
+    }
+    if ((rol === 'empleado' || rol === 'practicante') && usuarioId !== empleadoId) {
+      throw new ForbiddenException('Solo puedes consultar tus documentos');
+    }
+
+    const supervisorIds = await this.prisma.equipo.findMany({
+      where: { equipo_miembro: { some: { id_empleado: empleadoId } } },
+      select: { supervisor_id: true },
+    });
+    const ids = supervisorIds.flatMap((team) => team.supervisor_id ? [team.supervisor_id] : []);
+    const consultaPropiaSupervisor = rol === 'supervisor' && empleadoId === usuarioId;
+    if (rol === 'supervisor' && !consultaPropiaSupervisor && !ids.includes(usuarioId)) {
+      throw new ForbiddenException('El empleado no pertenece a tu equipo');
+    }
+
+    const documentos = await this.prisma.documentos.findMany({
+      where: { id_empleado: { in: rol === 'admin' ? ids : rol === 'supervisor' ? [usuarioId] : ids } },
       orderBy: { fecha_subida: 'desc' },
     });
+    return documentos.map((doc) => ({ ...doc, id: doc.id.toString(), id_empleado: doc.id_empleado.toString(), peso_bytes: doc.peso_bytes?.toString() ?? '0' }));
   }
 
   // Registra un nuevo documento en la BD (después de subirlo a storage)
-  async crearDocumento(idEmpleado: bigint, dto: CrearDocumentoDto) {
+  async crearDocumento(user: any, dto: CrearDocumentoDto, archivo?: Express.Multer.File) {
+    if (this.normalizarRol(user) !== 'supervisor') {
+      throw new ForbiddenException('Solo los supervisores pueden subir documentos');
+    }
+    if (!archivo) throw new BadRequestException('Debe seleccionar un archivo');
     return this.prisma.documentos.create({
       data: {
-        id_empleado: idEmpleado,
-        nombre_archivo: dto.nombre_archivo,
-        categoria: dto.categoria,
-        ruta_archivo: dto.ruta_archivo,
-        peso_bytes: BigInt(dto.peso_bytes),
+        id_empleado: BigInt(user.id_empleado ?? user.id),
+        nombre_archivo: archivo.originalname,
+        categoria: dto.categoria ?? 'General',
+        ruta_archivo: `/uploads/documentos/${archivo.filename}`,
+        peso_bytes: BigInt(archivo.size),
       },
     });
   }
 
   // Elimina un documento solo si pertenece al empleado (seguridad)
-  async eliminarDocumento(idEmpleado: bigint, docId: bigint) {
+  async eliminarDocumento(user: any, docId: bigint) {
+    const rol = this.normalizarRol(user);
+    const idEmpleado = BigInt(user.id_empleado ?? user.id);
+    if (rol !== 'admin' && rol !== 'supervisor') {
+      throw new ForbiddenException('No tienes permisos para eliminar documentos');
+    }
     return this.prisma.documentos.delete({
-      where: { id: docId, id_empleado: idEmpleado },
+      where: rol === 'supervisor' ? { id: docId, id_empleado: idEmpleado } : { id: docId },
     });
   }
 }
