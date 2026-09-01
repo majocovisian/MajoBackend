@@ -44,6 +44,7 @@ export class FacturasService {
       id: Number(d.id_empleado),
       trabajadorId: Number(d.id_empleado),
       empleado: `${d.nombres} ${d.apellidos}`,
+      photo: d.url_foto_perfil ?? d.usuario_detalle?.url_foto_perfil ?? null,
       rol: mapRol(d.rol?.nombre),
       area: d.campana?.nombre ?? 'General',
       ruc: d.usuario?.usuario_identidad?.numero_documento ?? '—',
