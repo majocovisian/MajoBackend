@@ -1,20 +1,28 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Post,
   Put,
+  Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { EmpleadosService } from './empleados.service';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { mkdirSync } from 'fs';
 
 @Controller('empleados')
 export class EmpleadosController {
-  constructor(private readonly service: EmpleadosService) {}
+  constructor(private readonly service: EmpleadosService) { }
 
   @Public()
   @Get('catalogos')
@@ -28,10 +36,22 @@ export class EmpleadosController {
     return this.service.findAll();
   }
 
+  // ✅ Solo ADMIN o SUPERVISOR pueden crear; y queda registrado QUIÉN creó
   @UseGuards(JwtAuthGuard)
   @Post()
-  crear(@Body() dto: any) {
-    return this.service.crearDirecto(dto);
+  async crear(@Req() req: any, @Body() dto: any) {
+    const rol = String(req.user?.rol ?? req.user?.role ?? '').toLowerCase();
+    if (
+      rol &&
+      !['admin', 'administrador', 'supervisor'].some((r) => rol.includes(r))
+    ) {
+      throw new ForbiddenException(
+        'Solo admin o supervisor pueden crear empleados',
+      );
+    }
+    const idCreador = BigInt(req.user?.id_empleado ?? req.user?.id);
+    const creadoPor = await this.service.nombreEmpleado(idCreador);
+    return this.service.crearDirecto(dto, creadoPor);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -44,5 +64,47 @@ export class EmpleadosController {
   @Delete(':id')
   desactivar(@Param('id') id: string) {
     return this.service.desactivar(id);
+  }
+
+  @Post('hijos/documento')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: (req, file, cb) => {
+          mkdirSync('./uploads/hijos', { recursive: true });
+          cb(null, './uploads/hijos');
+        },
+        filename: (req, file, cb) =>
+          cb(
+            null,
+            `${Date.now()}-${file.originalname.replace(/[^a-zA-Z0-9.\-]/g, '_')}`,
+          ),
+      }),
+      fileFilter: (req, file, cb) => {
+        const ok = /image\/(png|jpe?g|webp)|application\/pdf/.test(
+          file.mimetype,
+        );
+        cb(null, ok);
+      },
+    }),
+  )
+  subirDocumentoHijo(@UploadedFile() file: any) {
+    if (!file) {
+      throw new BadRequestException('No se recibió archivo');
+    }
+    return { url: `/uploads/hijos/${file.filename}` };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('marcar-creador')
+  async marcarCreador(@Req() req: any, @Body() body: { email: string }) {
+    const idCreador = BigInt(req.user?.id_empleado ?? req.user?.id);
+    return this.service.marcarCreadoPorEmail(body?.email, idCreador);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/reactivar')
+  reactivar(@Param('id') id: string) {
+    return this.service.reactivar(id);
   }
 }

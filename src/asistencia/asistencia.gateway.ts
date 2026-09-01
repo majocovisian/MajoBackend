@@ -29,7 +29,6 @@ export class AsistenciaGateway
   constructor(
     private readonly jwtService: JwtService,
     private readonly asistenciaService: AsistenciaService,
-    // ✅ NUEVO: puente hacia /estadisticas (panel admin en vivo)
     private readonly estadisticasGateway: EstadisticasGateway,
   ) {}
 
@@ -37,34 +36,49 @@ export class AsistenciaGateway
     console.log('[AsistenciaGateway] Inicializado');
     this.server.use((socket: Socket, next) => {
       try {
+        // ✅ Token desde cookie "token", handshake.auth o query (el que exista)
+        let token: string | undefined;
+
         const rawCookies = socket.handshake.headers.cookie;
-        if (!rawCookies) return next(new Error('Sin cookies'));
-        const cookies = Object.fromEntries(
-          rawCookies.split(';').map((c) => {
-            const [key, ...rest] = c.trim().split('=');
-            return [key, rest.join('=')];
-          }),
-        );
-        const token = cookies.token;
-        if (!token) return next(new Error('Token no encontrado'));
+        if (rawCookies) {
+          const cookies = Object.fromEntries(
+            rawCookies.split(';').map((c) => {
+              const [key, ...rest] = c.trim().split('=');
+              return [key, rest.join('=')];
+            }),
+          );
+          token = cookies.token;
+        }
+
+        if (!token) token = (socket.handshake.auth as any)?.token;
+        if (!token) token = (socket.handshake.query as any)?.token as string;
+
+        if (!token) {
+          console.warn('[AsistenciaGateway] ⚠️ socket sin token');
+          return next(new Error('Token no encontrado'));
+        }
+
         const payload = this.jwtService.verify(token);
         (socket as any).user = payload;
         next();
       } catch (error) {
+        console.warn('[AsistenciaGateway] ⚠️ token inválido');
         next(new Error('Token inválido'));
       }
     });
   }
 
   handleConnection(client: Socket) {
-    console.log(`[Asistencia] Conectado: ${(client as any).user?.usuario}`);
+    const u = (client as any).user;
+    console.log(`[Asistencia] ✅ Conectado: ${u?.usuario ?? u?.id ?? 'sin-user'}`);
   }
 
   handleDisconnect(client: Socket) {
-    console.log(`[Asistencia] Desconectado: ${(client as any).user?.usuario}`);
+    const u = (client as any).user;
+    console.log(`[Asistencia] Desconectado: ${u?.usuario ?? u?.id ?? 'sin-user'}`);
   }
 
-  // ✅ Método público: lo usa el CONTROLLER (REST y cron) para avisar a todos
+  /** Lo usa el controller (REST/cron) para avisar a todos */
   notificarCambio(tipo: string, idEmpleado: bigint, registro?: any) {
     this.server.emit('asistencia:cambio', {
       id_empleado: idEmpleado.toString(),
@@ -72,8 +86,6 @@ export class AsistenciaGateway
       registro: registro ?? null,
       timestamp: new Date().toISOString(),
     });
-    // ✅✅ PUENTE: avisa también al namespace /estadisticas para que el
-    //    calendario del admin se refresque sin F5 cuando alguien marca.
     try {
       this.estadisticasGateway.notificarRegistro('actualizado', {
         id_empleado: idEmpleado.toString(),
@@ -90,23 +102,32 @@ export class AsistenciaGateway
   @SubscribeMessage('asistencia:registrar')
   async handleRegistrar(client: Socket, payload: { tipo: TipoMarca }) {
     const user = (client as any).user;
+    const idRaw = user?.id ?? user?.id_empleado ?? user?.sub;
+    console.log('[Asistencia] 📥 registrar solicitado →', {
+      usuario: user?.usuario,
+      id: idRaw,
+      tipo: payload?.tipo,
+    });
     try {
+      if (!idRaw) throw new Error('JWT sin id de empleado');
       const registro = await this.asistenciaService.registrarTiempo(
-        BigInt(user.id),
+        BigInt(idRaw),
         payload.tipo,
       );
       // respuesta al que marcó
       client.emit('asistencia:registro_actualizado', {
-        id_empleado: user.id,
+        id_empleado: String(idRaw),
         tipo: payload.tipo,
         registro,
       });
-      // ✅ aviso al resto + puente a estadísticas (antes solo broadcast local)
-      this.notificarCambio(payload.tipo, BigInt(user.id), registro);
+      // aviso al resto + puente al panel admin
+      this.notificarCambio(payload.tipo, BigInt(idRaw), registro);
       return { ok: true };
     } catch (error) {
-      client.emit('asistencia:error', { mensaje: (error as Error).message });
-      return { ok: false, error: (error as Error).message };
+      const mensaje = (error as Error).message;
+      console.error('[Asistencia] ❌ error al registrar:', mensaje);
+      client.emit('asistencia:error', { mensaje });
+      return { ok: false, error: mensaje };
     }
   }
 }

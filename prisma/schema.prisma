@@ -642,6 +642,7 @@ model usuario {
   id_respondio                                       BigInt?
   motivo_rechazo                                     String?
   origen                                             String?                   @default("admin") @db.VarChar(20)
+  creado_por                                         String?                   @db.VarChar(120)
   bano_diario                                        bano_diario[]
   bano_turno                                         bano_turno[]
   chat_mensaje                                       chat_mensaje[]            @relation("ChatMensajeRemitente")
@@ -746,6 +747,9 @@ model usuario_hijo {
   fecha_nacimiento DateTime        @db.Date
   creado_en        DateTime?       @default(now()) @db.Timestamp(6)
   actualizado_en   DateTime?       @default(now()) @db.Timestamp(6)
+  tipo_documento   String?         @db.VarChar(20)
+  numero_documento String?         @db.VarChar(30)
+  url_documento    String?         @db.VarChar(500)
   hijo_documento   hijo_documento?
   usuario          usuario         @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_hijo_usuario")
 }

@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class EmpleadosService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService) { }
 
   private includeEmpleado() {
     return {
@@ -23,6 +23,10 @@ export class EmpleadosService {
       usuario_contacto: true,
       usuario_identidad: { include: { doc_identidad: true } },
       usuario_banco: { include: { banco: true } },
+      usuario_hijo: {
+        include: { hijo_documento: { include: { doc_identidad: true } } },
+      },
+      usuario_practicante: true,
     };
   }
 
@@ -59,6 +63,32 @@ export class EmpleadosService {
       tipoDocumento: u.usuario_identidad?.doc_identidad?.nombre ?? '',
       banco: u.usuario_banco?.banco?.nombre ?? '',
       cci: u.usuario_banco?.cci ?? '',
+      creadoPor: (u as any).creado_por ?? null,
+      practica: u.usuario_practicante
+        ? {
+          institucion: u.usuario_practicante.institucion ?? null,
+          carrera: u.usuario_practicante.carrera ?? null,
+          instituto: u.usuario_practicante.instituto?.nombre ?? null,
+          ciclo: u.usuario_practicante.ciclo?.nombre ?? null,
+          inicio: u.usuario_practicante.fecha_inicio
+            ? new Date(u.usuario_practicante.fecha_inicio).toISOString().slice(0, 10)
+            : null,
+          fin: u.usuario_practicante.fecha_fin
+            ? new Date(u.usuario_practicante.fecha_fin).toISOString().slice(0, 10)
+            : null,
+        }
+        : null,
+      hijos: (u.usuario_hijo ?? []).map((h: any) => ({
+        id: Number(h.id),
+        nombres: h.nombres,
+        apellidos: h.apellidos,
+        fechaNacimiento: h.fecha_nacimiento
+          ? new Date(h.fecha_nacimiento).toISOString().slice(0, 10)
+          : null,
+        urlDocumento: (h as any).url_documento ?? null,
+        tipoDocumento: h.hijo_documento?.[0]?.doc_identidad?.nombre ?? null,
+        numeroDocumento: h.hijo_documento?.[0]?.numero_documento ?? null,
+      })),
     };
   }
 
@@ -136,8 +166,8 @@ export class EmpleadosService {
         : null,
       dto.nacionalidad
         ? this.prisma.nacionalidad.findFirst({
-            where: { nombre: dto.nacionalidad },
-          })
+          where: { nombre: dto.nacionalidad },
+        })
         : null,
       dto.distrito
         ? this.prisma.distrito.findFirst({ where: { nombre: dto.distrito } })
@@ -147,8 +177,8 @@ export class EmpleadosService {
         : null,
       dto.institucion
         ? this.prisma.instituto.findFirst({
-            where: { nombre: dto.institucion },
-          })
+          where: { nombre: dto.institucion },
+        })
         : null,
       dto.carrera
         ? this.prisma.carrera.findFirst({ where: { nombre: dto.carrera } })
@@ -174,20 +204,25 @@ export class EmpleadosService {
     };
   }
 
-  async crearUsuarioCompleto(
-    tx: any,
-    dto: any,
-    estado: string,
-    origen: string,
-  ) {
-    const r = await this.resolverIds(dto);
-    const rolId = ['Supervisor'].includes(dto.rol || dto.type)
+  private calcularRolId(dto: any): number {
+    return ['Supervisor'].includes(dto.rol || dto.type)
       ? 2
       : ['Practicante'].includes(dto.rol || dto.type)
         ? 4
         : ['Admin', 'Administrador'].includes(dto.rol || dto.type)
           ? 1
           : 3;
+  }
+
+  async crearUsuarioCompleto(
+    tx: any,
+    dto: any,
+    estado: string,
+    origen: string,
+    creadoPor: string | null = null,
+  ) {
+    const r = await this.resolverIds(dto);
+    const rolId = this.calcularRolId(dto);
 
     const u = await tx.usuario.create({
       data: {
@@ -197,6 +232,7 @@ export class EmpleadosService {
         estado,
         origen,
         codigo_usado: dto.codigo || null,
+        creado_por: creadoPor,
       },
     });
 
@@ -248,6 +284,7 @@ export class EmpleadosService {
       });
     }
 
+    // ✅ PRÁCTICAS al crear
     if (rolId === 4) {
       const ini = dto.practicaInicio
         ? new Date(dto.practicaInicio)
@@ -270,6 +307,7 @@ export class EmpleadosService {
       });
     }
 
+    // ✅ HIJOS: fecha de nacimiento REAL + foto/PDF
     for (const h of dto.hijos || []) {
       const anio = new Date().getFullYear() - (Number(h.edad) || 0);
       const hijoCreado = await tx.usuario_hijo.create({
@@ -277,7 +315,11 @@ export class EmpleadosService {
           id_empleado: u.id,
           nombres: h.nombre || '',
           apellidos: h.apellidos || '',
-          fecha_nacimiento: new Date(`${anio}-01-01`),
+          fecha_nacimiento:
+            h.fechaNacimiento || h.fecha_nacimiento
+              ? new Date(h.fechaNacimiento || h.fecha_nacimiento)
+              : new Date(`${anio}-01-01`),
+          url_documento: h.urlDocumento || h.url_documento || null,
         },
       });
 
@@ -299,7 +341,7 @@ export class EmpleadosService {
     return u;
   }
 
-  async crearDirecto(dto: any) {
+  async crearDirecto(dto: any, creadoPor: string | null = null) {
     if (!dto.usuarioRed || !dto.nombres || !dto.apellidos)
       throw new BadRequestException(
         'usuarioRed, nombres y apellidos son obligatorios',
@@ -313,7 +355,7 @@ export class EmpleadosService {
       throw new BadRequestException('El usuario de red ya existe');
 
     const u = await this.prisma.$transaction((tx) =>
-      this.crearUsuarioCompleto(tx, dto, 'activo', 'admin'),
+      this.crearUsuarioCompleto(tx, dto, 'activo', 'admin', creadoPor),
     );
 
     return this.mapEmpleado(
@@ -330,6 +372,7 @@ export class EmpleadosService {
     if (!existe) throw new NotFoundException('Empleado no encontrado');
 
     const r = await this.resolverIds(dto);
+    const rolId = this.calcularRolId(dto); // ✅ Definido correctamente
 
     await this.prisma.$transaction(async (tx) => {
       await tx.usuario.update({
@@ -346,6 +389,10 @@ export class EmpleadosService {
         data: {
           nombres: dto.nombres,
           apellidos: dto.apellidos,
+          id_rol: rolId, // ✅ Cambia el rol (practicante ↔ normal)
+          fecha_nacimiento: dto.fechaNacimiento
+            ? new Date(dto.fechaNacimiento)
+            : null,
           id_tipo_empleado: r.cargo?.id ?? null,
           id_horario: r.horario?.id ?? null,
           id_nacionalidad: r.nacionalidad?.id ?? null,
@@ -354,6 +401,21 @@ export class EmpleadosService {
           url_foto_perfil: dto.photo || null,
         },
       });
+
+      if (dto.numeroDocumento) {
+        await tx.usuario_identidad.upsert({
+          where: { id_empleado: bid },
+          update: {
+            id_doc_identidad: r.doc?.id ?? 1,
+            numero_documento: dto.numeroDocumento,
+          },
+          create: {
+            id_empleado: bid,
+            id_doc_identidad: r.doc?.id ?? 1,
+            numero_documento: dto.numeroDocumento,
+          },
+        });
+      }
 
       await tx.usuario_contacto.upsert({
         where: { id_empleado: bid },
@@ -367,6 +429,98 @@ export class EmpleadosService {
           telefono: dto.telefono || null,
         },
       });
+
+      if (r.banco || dto.cci || dto.numeroCuenta) {
+        await tx.usuario_banco.upsert({
+          where: { id_empleado: bid },
+          update: {
+            ...(r.banco ? { id_banco: r.banco.id } : {}),
+            cci: dto.cci || null,
+            numero_cuenta: dto.numeroCuenta || null,
+          },
+          create: {
+            id_empleado: bid,
+            id_banco: r.banco?.id ?? 1,
+            cci: dto.cci || null,
+            numero_cuenta: dto.numeroCuenta || null,
+          },
+        });
+      }
+
+      // ✅ PRÁCTICAS: si ahora es practicante, crea/actualiza. Si volvió a normal, no se borra (queda como historial)
+      if (rolId === 4) {
+        const ini = dto.practicaInicio
+          ? new Date(dto.practicaInicio)
+          : new Date();
+        const fin = dto.practicaFin
+          ? new Date(dto.practicaFin)
+          : new Date(new Date(ini).setMonth(ini.getMonth() + 6));
+
+        await tx.usuario_practicante.upsert({
+          where: { id_empleado: bid },
+          update: {
+            institucion: dto.institucion || '—',
+            carrera: dto.carrera || '—',
+            fecha_inicio: ini,
+            fecha_fin: fin,
+            id_instituto: r.instituto?.id ?? null,
+            id_carrera: r.carrera?.id ?? null,
+            id_ciclo: r.ciclo?.id ?? null,
+          },
+          create: {
+            id_empleado: bid,
+            institucion: dto.institucion || '—',
+            carrera: dto.carrera || '—',
+            fecha_inicio: ini,
+            fecha_fin: fin,
+            id_instituto: r.instituto?.id ?? null,
+            id_carrera: r.carrera?.id ?? null,
+            id_ciclo: r.ciclo?.id ?? null,
+          },
+        });
+      }
+
+      // ✅ HIJOS: reemplaza todos por los enviados
+      if (Array.isArray(dto.hijos)) {
+        const previos = await tx.usuario_hijo.findMany({
+          where: { id_empleado: bid },
+          select: { id: true },
+        });
+        if (previos.length) {
+          await tx.hijo_documento.deleteMany({
+            where: { id_hijo: { in: previos.map((p) => p.id) } },
+          });
+        }
+        await tx.usuario_hijo.deleteMany({ where: { id_empleado: bid } });
+
+        for (const h of dto.hijos) {
+          const hijoCreado = await tx.usuario_hijo.create({
+            data: {
+              id_empleado: bid,
+              nombres: h.nombre || '',
+              apellidos: h.apellidos || '',
+              fecha_nacimiento:
+                h.fechaNacimiento || h.fecha_nacimiento
+                  ? new Date(h.fechaNacimiento || h.fecha_nacimiento)
+                  : null,
+              url_documento: h.urlDocumento || h.url_documento || null,
+            } as any,
+          });
+
+          if (h.dni && h.tipoDocumento) {
+            const docHijo = await tx.doc_identidad.findFirst({
+              where: { nombre: h.tipoDocumento },
+            });
+            await tx.hijo_documento.create({
+              data: {
+                id_hijo: hijoCreado.id,
+                id_doc_identidad: docHijo?.id ?? 1,
+                numero_documento: h.dni,
+              },
+            });
+          }
+        }
+      }
     });
 
     return this.mapEmpleado(
@@ -381,6 +535,50 @@ export class EmpleadosService {
     await this.prisma.usuario.update({
       where: { id: BigInt(id) },
       data: { estado: 'inactivo' },
+    });
+    return { ok: true };
+  }
+
+  async reactivar(id: string) {
+    const bid = BigInt(id);
+    const existe = await this.prisma.usuario.findUnique({ where: { id: bid } });
+    if (!existe) throw new NotFoundException('Empleado no encontrado');
+    await this.prisma.usuario.update({
+      where: { id: bid },
+      data: { estado: 'activo' },
+    });
+    return this.mapEmpleado(
+      await this.prisma.usuario.findUnique({
+        where: { id: bid },
+        include: this.includeEmpleado(),
+      }),
+    );
+  }
+
+  async nombreEmpleado(id: bigint): Promise<string | null> {
+    const det = await this.prisma.usuario_detalle.findUnique({
+      where: { id_empleado: id },
+    });
+    if (!det) return null;
+    return `${det.nombres ?? ''} ${det.apellidos ?? ''}`.trim() || null;
+  }
+
+  async marcarCreadoPorEmail(email: string, idCreador: bigint) {
+    if (!email) return { ok: false };
+    const nombre = await this.nombreEmpleado(idCreador);
+    if (!nombre) return { ok: false };
+    const usuario = await this.prisma.usuario.findFirst({
+      where: {
+        OR: [
+          { correo_empresarial: email },
+          { usuario_contacto: { correo_personal: email } },
+        ],
+      },
+    });
+    if (!usuario) return { ok: false };
+    await this.prisma.usuario.update({
+      where: { id: usuario.id },
+      data: { creado_por: nombre },
     });
     return { ok: true };
   }
