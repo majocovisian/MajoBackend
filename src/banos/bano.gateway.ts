@@ -1,31 +1,103 @@
 import {
   WebSocketGateway,
   WebSocketServer,
+  OnGatewayInit,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  SubscribeMessage,
 } from '@nestjs/websockets';
+import { Inject, forwardRef } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
+import { JwtService } from '@nestjs/jwt';
+import { BanosService } from './banos.service';
 
 @WebSocketGateway({
-  cors: { origin: '*' },
+  namespace: '/banos', // ✅ ahora coincide con getSocketBanos() del frontend
+  cors: {
+    origin: ['http://localhost:3000', 'http://localhost:3001'],
+    credentials: true,
+  },
+  transports: ['websocket'],
 })
-export class BanoGateway implements OnGatewayConnection, OnGatewayDisconnect {
-  @WebSocketServer()
-  server: Server;
+export class BanoGateway
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+  @WebSocketServer() server: Server;
+
+  constructor(
+    private readonly jwtService: JwtService,
+    @Inject(forwardRef(() => BanosService))
+    private readonly banosService: BanosService,
+  ) { }
+
+  afterInit() {
+    console.log('[WS Baños] Gateway /banos inicializado');
+    this.server.use((socket: Socket, next) => {
+      try {
+        let token: string | undefined;
+        const rawCookies = socket.handshake.headers.cookie;
+        if (rawCookies) {
+          const cookies = Object.fromEntries(
+            rawCookies.split(';').map((c) => {
+              const [key, ...rest] = c.trim().split('=');
+              return [key, rest.join('=')];
+            }),
+          );
+          token = cookies.token;
+        }
+        if (!token) token = (socket.handshake.auth as any)?.token;
+        if (!token) token = (socket.handshake.query as any)?.token as string;
+        if (!token) return next(new Error('Token no encontrado'));
+        const payload = this.jwtService.verify(token);
+        (socket as any).user = payload;
+        next();
+      } catch {
+        next(new Error('Token inválido'));
+      }
+    });
+  }
 
   handleConnection(client: Socket) {
-    console.log(`[WS Baños] Cliente conectado: ${client.id}`);
+    const u = (client as any).user;
+    console.log(`[WS Baños] ✅ Conectado: ${u?.usuario ?? client.id}`);
   }
 
   handleDisconnect(client: Socket) {
-    console.log(`[WS Baños] Cliente desconectado: ${client.id}`);
+    console.log(`[WS Baños] Desconectado: ${client.id}`);
   }
 
+  /** ✅ Emite en ambos eventos: empleados (bano:actualizado) y admin (banos:cambio) */
   notificarCambio(tipo: string, payload: any) {
-    this.server.emit('bano:actualizado', {
-      tipo,
-      ...payload,
-      timestamp: new Date().toISOString(),
-    });
+    const data = { tipo, ...payload, timestamp: new Date().toISOString() };
+    this.server.emit('bano:actualizado', data);
+    this.server.emit('banos:cambio', data);
+  }
+
+  @SubscribeMessage('bano:ocupar')
+  async handleOcupar(client: Socket, payload: { id_bano: string }) {
+    const user = (client as any).user;
+    const idEmpleado = user?.id ?? user?.id_empleado ?? user?.sub;
+    try {
+      if (!idEmpleado) throw new Error('JWT sin id de empleado');
+      const res = await this.banosService.ocuparBano(
+        BigInt(payload.id_bano),
+        BigInt(idEmpleado),
+      );
+      return { ok: true, data: res };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
+  }
+
+  @SubscribeMessage('bano:liberar')
+  async handleLiberar(client: Socket) {
+    const user = (client as any).user;
+    const idEmpleado = user?.id ?? user?.id_empleado ?? user?.sub;
+    try {
+      if (!idEmpleado) throw new Error('JWT sin id de empleado');
+      const res = await this.banosService.liberarBano(BigInt(idEmpleado));
+      return { ok: true, data: res };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
   }
 }

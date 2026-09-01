@@ -49,6 +49,9 @@ export class EmpleadosService {
             : u.estado,
       horario: det?.horario?.nombre ?? '—',
       photo: det?.url_foto_perfil ?? '',
+      fechaNacimiento: det?.fecha_nacimiento
+        ? new Date(det.fecha_nacimiento).toISOString().slice(0, 10)
+        : '',
       fechaIngreso: det?.fecha_ingreso
         ? new Date(det.fecha_ingreso).toISOString().slice(0, 10)
         : '',
@@ -64,12 +67,16 @@ export class EmpleadosService {
       banco: u.usuario_banco?.banco?.nombre ?? '',
       cci: u.usuario_banco?.cci ?? '',
       creadoPor: (u as any).creado_por ?? null,
+      // ✅ Práctica: textos guardados + fallback de instituto por nombre
       practica: u.usuario_practicante
         ? {
           institucion: u.usuario_practicante.institucion ?? null,
           carrera: u.usuario_practicante.carrera ?? null,
-          instituto: u.usuario_practicante.instituto?.nombre ?? null,
-          ciclo: u.usuario_practicante.ciclo?.nombre ?? null,
+          instituto:
+            (u.usuario_practicante as any).instituto?.nombre ??
+            u.usuario_practicante.institucion ??
+            null,
+          ciclo: (u.usuario_practicante as any).ciclo?.nombre ?? null,
           inicio: u.usuario_practicante.fecha_inicio
             ? new Date(u.usuario_practicante.fecha_inicio).toISOString().slice(0, 10)
             : null,
@@ -372,7 +379,7 @@ export class EmpleadosService {
     if (!existe) throw new NotFoundException('Empleado no encontrado');
 
     const r = await this.resolverIds(dto);
-    const rolId = this.calcularRolId(dto); // ✅ Definido correctamente
+    const rolId = this.calcularRolId(dto);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.usuario.update({
@@ -389,7 +396,7 @@ export class EmpleadosService {
         data: {
           nombres: dto.nombres,
           apellidos: dto.apellidos,
-          id_rol: rolId, // ✅ Cambia el rol (practicante ↔ normal)
+          id_rol: rolId,
           fecha_nacimiento: dto.fechaNacimiento
             ? new Date(dto.fechaNacimiento)
             : null,
@@ -401,6 +408,29 @@ export class EmpleadosService {
           url_foto_perfil: dto.photo || null,
         },
       });
+
+      if (r.horario) {
+        const nowUtc = new Date();
+        const hoy = new Date(
+          Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()),
+        );
+        const vigente = await tx.empleado_horario.findFirst({
+          where: { id_empleado: bid, fecha_fin: null },
+        });
+        if (!vigente) {
+          await tx.empleado_horario.create({
+            data: { id_empleado: bid, id_horario: r.horario.id, fecha_inicio: hoy },
+          });
+        } else if (vigente.id_horario !== r.horario.id) {
+          await tx.empleado_horario.update({
+            where: { id: vigente.id },
+            data: { fecha_fin: hoy },
+          });
+          await tx.empleado_horario.create({
+            data: { id_empleado: bid, id_horario: r.horario.id, fecha_inicio: hoy },
+          });
+        }
+      }
 
       if (dto.numeroDocumento) {
         await tx.usuario_identidad.upsert({
@@ -447,7 +477,7 @@ export class EmpleadosService {
         });
       }
 
-      // ✅ PRÁCTICAS: si ahora es practicante, crea/actualiza. Si volvió a normal, no se borra (queda como historial)
+      // ✅ PRÁCTICAS: upsert si es practicante; si volvió a normal, queda historial
       if (rolId === 4) {
         const ini = dto.practicaInicio
           ? new Date(dto.practicaInicio)
@@ -480,12 +510,13 @@ export class EmpleadosService {
         });
       }
 
-      // ✅ HIJOS: reemplaza todos por los enviados
+      // ✅ HIJOS: reemplaza todos, conservando DNI previo si el form no lo trae
       if (Array.isArray(dto.hijos)) {
         const previos = await tx.usuario_hijo.findMany({
           where: { id_empleado: bid },
-          select: { id: true },
+          include: { hijo_documento: { include: { doc_identidad: true } } },
         });
+        const prevById = new Map(previos.map((p) => [Number(p.id), p]));
         if (previos.length) {
           await tx.hijo_documento.deleteMany({
             where: { id_hijo: { in: previos.map((p) => p.id) } },
@@ -494,6 +525,14 @@ export class EmpleadosService {
         await tx.usuario_hijo.deleteMany({ where: { id_empleado: bid } });
 
         for (const h of dto.hijos) {
+          const prev = prevById.get(Number(h.id));
+          const dniFinal =
+            h.dni || prev?.hijo_documento?.[0]?.numero_documento || null;
+          const tipoFinal =
+            h.tipoDocumento ||
+            prev?.hijo_documento?.[0]?.doc_identidad?.nombre ||
+            'DNI';
+
           const hijoCreado = await tx.usuario_hijo.create({
             data: {
               id_empleado: bid,
@@ -507,15 +546,15 @@ export class EmpleadosService {
             } as any,
           });
 
-          if (h.dni && h.tipoDocumento) {
+          if (dniFinal) {
             const docHijo = await tx.doc_identidad.findFirst({
-              where: { nombre: h.tipoDocumento },
+              where: { nombre: tipoFinal },
             });
             await tx.hijo_documento.create({
               data: {
                 id_hijo: hijoCreado.id,
                 id_doc_identidad: docHijo?.id ?? 1,
-                numero_documento: h.dni,
+                numero_documento: dniFinal,
               },
             });
           }

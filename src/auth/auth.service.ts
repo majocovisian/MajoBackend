@@ -19,6 +19,7 @@ export class AuthService {
           select: {
             id_empleado: true,
             rol: { select: { nombre: true } },
+            tipo_empleado: { select: { nombre: true } },
           },
         },
       },
@@ -59,6 +60,7 @@ export class AuthService {
       usuario: String(user.usuario),
       rol: String(user.usuario_detalle?.rol?.nombre || 'empleado'),
       id_empleado: Number(user.usuario_detalle?.id_empleado || 0),
+      cargo: user.usuario_detalle?.tipo_empleado?.nombre ?? null,
     };
   }
 
@@ -69,6 +71,7 @@ export class AuthService {
       usuario: user.usuario,
       rol: user.rol,
       id_empleado: user.id_empleado,
+      cargo: user.cargo ?? null,
     };
 
     return {
@@ -86,6 +89,7 @@ export class AuthService {
             nombres: true,
             apellidos: true,
             url_foto_perfil: true,
+            tipo_empleado: { select: { nombre: true } },
           },
         },
       },
@@ -99,6 +103,7 @@ export class AuthService {
       nombres: user?.usuario_detalle?.nombres ?? '',
       apellidos: user?.usuario_detalle?.apellidos ?? '',
       photoUrl: photoUrl,
+      cargo: user?.usuario_detalle?.tipo_empleado?.nombre ?? null,
     };
   }
 }

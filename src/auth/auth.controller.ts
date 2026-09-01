@@ -43,6 +43,7 @@ export class AuthController {
       nombres: fullProfile.nombres,
       apellidos: fullProfile.apellidos,
       url_foto_perfil: fullProfile.photoUrl,
+      cargo: fullProfile.cargo,
     };
   }
 

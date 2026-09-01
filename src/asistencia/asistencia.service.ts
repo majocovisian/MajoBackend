@@ -442,6 +442,20 @@ export class AsistenciaService {
 
   private async getHorarioVigente(idEmpleado: bigint, fecha: Date) {
     const fechaSolo = this.soloFecha(fecha);
+
+    const det = await this.prisma.usuario_detalle.findUnique({
+      where: { id_empleado: idEmpleado },
+      select: { id_horario: true },
+    });
+    if (det?.id_horario) {
+      const horarioActual = await this.prisma.horario.findUnique({
+        where: { id: det.id_horario },
+        include: { horario_dias: true },
+      });
+      if (horarioActual) return horarioActual;
+    }
+
+    // 2) Fallback: tabla de vigencias empleado_horario
     const empHorario = await this.prisma.empleado_horario.findFirst({
       where: {
         id_empleado: idEmpleado,

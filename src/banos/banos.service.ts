@@ -18,7 +18,7 @@ export class BanosService {
     @Inject(forwardRef(() => BanoGateway))
     private readonly gateway: BanoGateway,
     private readonly estadisticasGateway: EstadisticasGateway,
-  ) {}
+  ) { }
 
   private configCache: { data: Record<string, number>; exp: number } | null =
     null;
@@ -92,6 +92,19 @@ export class BanosService {
       .padStart(2, '0');
     const m = (minutos % 60).toString().padStart(2, '0');
     return `${h}:${m}`;
+  }
+
+  private segundosAHHMMSS(segundos: number): string {
+    const total = Math.max(0, Math.floor(segundos));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+
+    if (h > 0) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
   async crearBano(dto: CrearBanoDto, archivo: Express.Multer.File | undefined) {
@@ -204,12 +217,12 @@ export class BanosService {
       ocupado_por:
         b.bano_turno.length > 0
           ? {
-              id: b.bano_turno[0].id_empleado.toString(),
-              nombres: b.bano_turno[0].usuario.usuario_detalle?.nombres ?? '',
-              apellidos:
-                b.bano_turno[0].usuario.usuario_detalle?.apellidos ?? '',
-              hora_inicio: b.bano_turno[0].hora_inicio,
-            }
+            id: b.bano_turno[0].id_empleado.toString(),
+            nombres: b.bano_turno[0].usuario.usuario_detalle?.nombres ?? '',
+            apellidos:
+              b.bano_turno[0].usuario.usuario_detalle?.apellidos ?? '',
+            hora_inicio: b.bano_turno[0].hora_inicio,
+          }
           : null,
       bano_turno: undefined,
     }));
@@ -354,34 +367,72 @@ export class BanosService {
 
   async obtenerExcesoDiario(idEmpleado: bigint) {
     const limite = await this.getLimiteDiario();
+
     const hoy = this.soloFecha(new Date());
-    const [diario, turnoActivo] = await Promise.all([
+    const manana = new Date(hoy);
+    manana.setUTCDate(manana.getUTCDate() + 1);
+
+    const ahora = new Date();
+
+    const [diario, turnosHoy, turnoActivo] = await Promise.all([
       this.prisma.bano_diario.findFirst({
         where: { id_empleado: idEmpleado, fecha: hoy },
       }),
+      // ✅ FUENTE REAL DE SEGUNDOS: todos los turnos del día (cerrados + activo)
+      this.prisma.bano_turno.findMany({
+        where: {
+          id_empleado: idEmpleado,
+          hora_inicio: { gte: hoy, lt: manana },
+        },
+        select: { hora_inicio: true, hora_fin: true },
+        orderBy: { hora_inicio: 'asc' },
+      }),
       this.prisma.bano_turno.findFirst({
         where: { id_empleado: idEmpleado, hora_fin: null },
+        select: { hora_inicio: true },
       }),
     ]);
-    const tiempoTotal = diario?.tiempo_total ?? 0;
-    const exceso = diario?.exceso ?? 0;
-    const ahora = new Date();
+
+    // ✅ Suma exacta: cada turno cerrado aporta (fin - inicio); el activo aporta (ahora - inicio)
+    let usadoTotalSegundos = 0;
+    for (const t of turnosHoy) {
+      const inicio = new Date(t.hora_inicio).getTime();
+      const fin = t.hora_fin
+        ? new Date(t.hora_fin).getTime()
+        : ahora.getTime();
+      usadoTotalSegundos += Math.max(0, Math.floor((fin - inicio) / 1000));
+    }
+
+    const turnoActivoSegundos = turnoActivo
+      ? Math.max(
+        0,
+        Math.floor(
+          (ahora.getTime() - new Date(turnoActivo.hora_inicio).getTime()) /
+          1000,
+        ),
+      )
+      : null;
+
+    const limiteSegundos = limite * 60;
+    const restanteSegundos = Math.max(0, limiteSegundos - usadoTotalSegundos);
+    const excesoSegundos = Math.max(0, usadoTotalSegundos - limiteSegundos);
+
     return {
-      tiempo_total_min: tiempoTotal,
-      tiempo_total_hhmm: this.minutosAHHMM(tiempoTotal),
-      exceso_min: exceso,
-      exceso_hhmm: this.minutosAHHMM(exceso),
+      // compatibilidad
+      tiempo_total_min: Math.floor(usadoTotalSegundos / 60),
+      tiempo_total_hhmm: this.segundosAHHMMSS(usadoTotalSegundos),
+      exceso_min: Math.floor(excesoSegundos / 60),
+      exceso_hhmm: this.segundosAHHMMSS(excesoSegundos),
       limite_min: limite,
-      restante_min: Math.max(0, limite - tiempoTotal),
-      turno_activo_segundos: turnoActivo
-        ? Math.max(
-            0,
-            Math.floor(
-              (ahora.getTime() - new Date(turnoActivo.hora_inicio).getTime()) /
-                1000,
-            ),
-          )
-        : null,
+      restante_min: Math.floor(restanteSegundos / 60),
+      // ✅ precisos
+      usado_total_segundos: usadoTotalSegundos,
+      restante_segundos: restanteSegundos,
+      exceso_segundos: excesoSegundos,
+      turno_activo_segundos: turnoActivoSegundos,
+      // diario antiguo (por si lo usas en reportes)
+      diario_tiempo_total_min: diario?.tiempo_total ?? 0,
+      diario_exceso_min: diario?.exceso ?? 0,
     };
   }
 
