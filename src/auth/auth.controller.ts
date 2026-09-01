@@ -53,7 +53,7 @@ export class AuthController {
       httpOnly: true,
       secure: false,
       sameSite: 'lax',
-      path: '/',
+      path: '/', 
     });
 
     return { message: 'Sesión cerrada correctamente' };

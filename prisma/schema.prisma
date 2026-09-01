@@ -213,20 +213,20 @@ model documentos {
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model empleado_horario {
-  id             BigInt    @id @default(autoincrement())
-  id_empleado    BigInt
-  id_horario     BigInt
-  fecha_inicio   DateTime  @db.Date
-  fecha_fin      DateTime? @db.Date
-  creado_en      DateTime? @default(now()) @db.Timestamp(6)
-  actualizado_en DateTime? @default(now()) @db.Timestamp(6)
-  horario        horario   @relation(fields: [id_horario], references: [id], onUpdate: NoAction, map: "fk_empleado_horario_horario")
-  usuario        usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_empleado_horario_usuario")
+  model empleado_horario {
+    id             BigInt    @id @default(autoincrement())
+    id_empleado    BigInt
+    id_horario     BigInt
+    fecha_inicio   DateTime  @db.Date
+    fecha_fin      DateTime? @db.Date
+    creado_en      DateTime? @default(now()) @db.Timestamp(6)
+    actualizado_en DateTime? @default(now()) @db.Timestamp(6)
+    horario        horario   @relation(fields: [id_horario], references: [id], onUpdate: NoAction, map: "fk_empleado_horario_horario")
+    usuario        usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_empleado_horario_usuario")
 
-  @@index([id_empleado, fecha_inicio, fecha_fin], map: "idx_empleado_horario_empleado_fecha")
-  @@index([id_empleado], map: "idx_empleado_horario_vigente", where: raw("(fecha_fin IS NULL)"))
-}
+    @@index([id_empleado, fecha_inicio, fecha_fin], map: "idx_empleado_horario_empleado_fecha")
+    @@index([id_empleado], map: "idx_empleado_horario_vigente", where: raw("(fecha_fin IS NULL)"))
+  }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model equipo {
