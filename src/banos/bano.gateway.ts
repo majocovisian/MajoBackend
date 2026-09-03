@@ -12,7 +12,7 @@ import { JwtService } from '@nestjs/jwt';
 import { BanosService } from './banos.service';
 
 @WebSocketGateway({
-  namespace: '/banos', // ✅ ahora coincide con getSocketBanos() del frontend
+  namespace: '/banos',
   cors: {
     origin: ['http://localhost:3000', 'http://localhost:3001'],
     credentials: true,
@@ -75,7 +75,7 @@ export class BanoGateway
   @SubscribeMessage('bano:ocupar')
   async handleOcupar(client: Socket, payload: { id_bano: string }) {
     const user = (client as any).user;
-    const idEmpleado = user?.id ?? user?.id_empleado ?? user?.sub;
+    const idEmpleado = user?.id_empleado ?? user?.id ?? user?.sub;
     try {
       if (!idEmpleado) throw new Error('JWT sin id de empleado');
       const res = await this.banosService.ocuparBano(
@@ -91,7 +91,7 @@ export class BanoGateway
   @SubscribeMessage('bano:liberar')
   async handleLiberar(client: Socket) {
     const user = (client as any).user;
-    const idEmpleado = user?.id ?? user?.id_empleado ?? user?.sub;
+    const idEmpleado = user?.id_empleado ?? user?.id ?? user?.sub;
     try {
       if (!idEmpleado) throw new Error('JWT sin id de empleado');
       const res = await this.banosService.liberarBano(BigInt(idEmpleado));

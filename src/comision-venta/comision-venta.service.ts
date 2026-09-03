@@ -91,7 +91,11 @@ export class ComisionVentaService {
           usuario: {
             include: {
               usuario_detalle: {
-                select: { nombres: true, apellidos: true },
+                select: {
+                  nombres: true,
+                  apellidos: true,
+                  campana: { select: { nombre: true } },
+                },
               },
             },
           },
@@ -173,7 +177,11 @@ export class ComisionVentaService {
           usuario: {
             include: {
               usuario_detalle: {
-                select: { nombres: true, apellidos: true },
+                select: {
+                  nombres: true,
+                  apellidos: true,
+                  campana: { select: { nombre: true } },
+                },
               },
             },
           },
@@ -203,6 +211,7 @@ export class ComisionVentaService {
           id_empleado: v.id_asesor.toString(),
           nombre: `${v.usuario.usuario_detalle.nombres} ${v.usuario.usuario_detalle.apellidos}`,
           campana: v.campana?.nombre || 'Sin campaña',
+          area: v.usuario.usuario_detalle.campana?.nombre || 'General',
           equipo: equipoMap.get(key) || 'Sin equipo',
           ultima_fecha: v.fecha_venta,
           ventas_count: 0,
