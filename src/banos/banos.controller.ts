@@ -55,14 +55,16 @@ export class BanosController {
   ocupar(@Req() req: any, @Body() dto: OcuparBanoDto) {
     return this.banosService.ocuparBano(
       BigInt(dto.id_bano),
-      BigInt(req.user.id),
+      BigInt(req.user?.id_empleado ?? req.user?.id ?? req.user?.sub),
     );
   }
 
   @Post('liberar')
   @UseGuards(JwtAuthGuard)
   liberar(@Req() req: any) {
-    return this.banosService.liberarBano(BigInt(req.user.id));
+    return this.banosService.liberarBano(
+      BigInt(req.user?.id_empleado ?? req.user?.id ?? req.user?.sub),
+    );
   }
 
   @Get('exceso-diario/:idEmpleado')

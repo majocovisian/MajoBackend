@@ -72,6 +72,33 @@ export class BanosService {
     );
   }
 
+  private ahoraPeru(): Date {
+    const ahora = new Date();
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(ahora);
+    const get = (type: string) =>
+      parts.find((part) => part.type === type)?.value || '0';
+    return new Date(
+      Date.UTC(
+        parseInt(get('year'), 10),
+        parseInt(get('month'), 10) - 1,
+        parseInt(get('day'), 10),
+        parseInt(get('hour'), 10),
+        parseInt(get('minute'), 10),
+        parseInt(get('second'), 10),
+      ),
+    );
+  }
+
   private serializar(obj: any): any {
     if (obj === null || obj === undefined) return obj;
     if (typeof obj === 'bigint') return obj.toString();
@@ -172,7 +199,10 @@ export class BanosService {
       data: { estado: 'inactivo' },
     });
 
-    this.emitir('bano_eliminado', { id: id.toString() });
+    this.emitir('bano_eliminado', {
+      id: id.toString(),
+      bano: this.serializar(actualizado),
+    });
     return { eliminado: true, id: id.toString() };
   }
 
@@ -235,7 +265,7 @@ export class BanosService {
     if (bano.estado === 'mantenimiento') {
       throw new BadRequestException('Este baño está en mantenimiento');
     }
-    const hoy = this.soloFecha(new Date());
+    const hoy = this.soloFecha(this.ahoraPeru());
     const registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: hoy },
     });
@@ -368,7 +398,7 @@ export class BanosService {
   async obtenerExcesoDiario(idEmpleado: bigint) {
     const limite = await this.getLimiteDiario();
 
-    const hoy = this.soloFecha(new Date());
+    const hoy = this.soloFecha(this.ahoraPeru());
     const manana = new Date(hoy);
     manana.setUTCDate(manana.getUTCDate() + 1);
 

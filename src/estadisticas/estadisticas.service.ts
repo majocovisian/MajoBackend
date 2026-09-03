@@ -1131,6 +1131,7 @@ export class EstadisticasService {
             url_foto_perfil: true,
             rol: { select: { nombre: true } },
             tipo_empleado: { select: { nombre: true } },
+            campana: { select: { nombre: true } },
             usuario: { select: { estado: true } },
           },
           orderBy: { apellidos: 'asc' },
