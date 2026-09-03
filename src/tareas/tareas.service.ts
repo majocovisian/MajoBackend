@@ -394,7 +394,10 @@ export class TareasService {
       ),
     );
     const mapeadas = this.serializar(creadas.map((t) => this.mapearTarea(t)));
-    mapeadas.forEach((t) => this.tareasGateway.notificarCambio('INSERT', t));
+    mapeadas.forEach((t) => {
+      this.tareasGateway.notificarCambio('INSERT', t);
+      this.tareasGateway.notificarNotificacion('asignada', t, t.idEmpleado);
+    });
     return mapeadas;
   }
 
@@ -459,6 +462,25 @@ export class TareasService {
     if (!completa) throw new NotFoundException(`Tarea ${id} no encontrada`);
     const tarea = this.serializar(this.mapearTarea(completa));
     this.tareasGateway.notificarCambio('UPDATE', tarea);
+    const tipo =
+      accion === 'iniciada'
+        ? 'iniciada'
+        : accion === 'enviada'
+          ? 'entregada'
+          : accion === 'aprobada'
+            ? 'aprobada'
+            : accion === 'devuelta'
+              ? 'rechazada'
+              : null;
+    const destinatarioId =
+      tipo === 'iniciada' || tipo === 'entregada'
+        ? tarea.idCreador
+        : tipo
+          ? tarea.idEmpleado
+          : null;
+    if (tipo && destinatarioId != null) {
+      this.tareasGateway.notificarNotificacion(tipo, tarea, destinatarioId);
+    }
     return tarea;
   }
 

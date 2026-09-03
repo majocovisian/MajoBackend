@@ -25,4 +25,16 @@ export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {
   notificarCambio(action: 'INSERT' | 'UPDATE' | 'DELETE', tarea: any) {
     this.server.emit('tarea_actualizada', { action, tarea });
   }
+
+  notificarNotificacion(
+    tipo: 'asignada' | 'iniciada' | 'entregada' | 'aprobada' | 'rechazada',
+    tarea: any,
+    destinatarioId: number | string,
+  ) {
+    this.server.emit('tarea_notificacion', {
+      tipo,
+      destinatarioId: String(destinatarioId),
+      tarea,
+    });
+  }
 }
