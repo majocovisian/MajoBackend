@@ -71,6 +71,22 @@ export class JustificacionesService {
 
     await this.validarAccesoEmpleado(idEmpleado, usuarioId, rol);
 
+    const inicioHoy = new Date();
+    inicioHoy.setHours(0, 0, 0, 0);
+    const inicioManana = new Date(inicioHoy);
+    inicioManana.setDate(inicioManana.getDate() + 1);
+    const justificacionesHoy = await this.prisma.justificacion.count({
+      where: {
+        id_supervisor: usuarioId,
+        creado_en: { gte: inicioHoy, lt: inicioManana },
+      },
+    });
+    if (justificacionesHoy >= 15) {
+      throw new BadRequestException(
+        'Has alcanzado el límite de 15 justificaciones por día.',
+      );
+    }
+
     const inicio = new Date(dto.fecha_inicio + 'T00:00:00Z');
     const fin = new Date(dto.fecha_fin + 'T00:00:00Z');
 
@@ -121,6 +137,15 @@ export class JustificacionesService {
 
       const serializado = this.serializeBigInt(resultado);
       this.gateway.notificarCreada(serializado);
+      const administradores = await this.prisma.usuario_detalle.findMany({
+        where: {
+          rol: { nombre: { contains: 'admin', mode: 'insensitive' } },
+        },
+        select: { id_empleado: true },
+      });
+      administradores.forEach((admin) =>
+        this.gateway.notificarNotificacion('subida', serializado, admin.id_empleado.toString()),
+      );
       return serializado;
     } catch (error) {
       console.error('[JustificacionesService] Error en crear:', error);
@@ -250,6 +275,11 @@ export class JustificacionesService {
 
     const serializado = this.serializeBigInt(resultado);
     this.gateway.notificarActualizada(serializado);
+    this.gateway.notificarNotificacion(
+      nuevoEstado === 'aprobado' ? 'aprobada' : 'rechazada',
+      serializado,
+      actual.id_supervisor.toString(),
+    );
     return serializado;
   }
 }

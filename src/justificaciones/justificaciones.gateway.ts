@@ -34,4 +34,16 @@ export class JustificacionesGateway
   notificarEliminada(id: any) {
     this.server.emit('justificacion:eliminada', id);
   }
+
+  notificarNotificacion(
+    tipo: 'subida' | 'aprobada' | 'rechazada',
+    justificacion: any,
+    destinatarioId: string | number,
+  ) {
+    this.server.emit('justificacion:notificacion', {
+      tipo,
+      destinatarioId: String(destinatarioId),
+      justificacion,
+    });
+  }
 }

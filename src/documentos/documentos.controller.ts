@@ -10,11 +10,13 @@ import {
   Query,
   UploadedFile,
   UseInterceptors,
+  Res,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
+import type { Response } from 'express';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import type { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
@@ -35,6 +37,20 @@ export class DocumentosController {
   @Get('empleado/:id')
   listarPorEmpleado(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.documentosService.listarPorEmpleado(user, BigInt(id));
+  }
+
+  @Get('descargar-zip')
+  async descargarZip(
+    @CurrentUser() user: JwtPayload,
+    @Query('empleadoId') empleadoId: string | undefined,
+    @Res() res: Response,
+  ) {
+    const zip = await this.documentosService.crearZip(user, empleadoId);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': 'attachment; filename="DOCUMENTOS_MAJO.zip"',
+    });
+    res.send(zip);
   }
 
   @UseInterceptors(FileInterceptor('archivo', {

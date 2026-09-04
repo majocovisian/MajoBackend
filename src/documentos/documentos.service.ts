@@ -2,6 +2,9 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
+import AdmZip from 'adm-zip';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
 
 @Injectable()
 export class DocumentosService {
@@ -67,6 +70,34 @@ export class DocumentosService {
       orderBy: { fecha_subida: 'desc' },
     });
     return documentos.map((doc) => ({ ...doc, id: doc.id.toString(), id_empleado: doc.id_empleado.toString(), peso_bytes: doc.peso_bytes?.toString() ?? '0' }));
+  }
+
+  async crearZip(user: any, empleadoId?: string) {
+    const rol = this.normalizarRol(user);
+    if (rol !== 'admin' && rol !== 'supervisor') {
+      throw new ForbiddenException('No tienes permisos para descargar documentos');
+    }
+
+    const idEmpleado = BigInt(user.id_empleado ?? user.id);
+    const where: any = {};
+    if (empleadoId && empleadoId !== 'todos') {
+      where.id_empleado = BigInt(empleadoId);
+    } else if (rol === 'supervisor') {
+      where.id_empleado = idEmpleado;
+    }
+
+    const documentos = await this.prisma.documentos.findMany({
+      where,
+      orderBy: { fecha_subida: 'desc' },
+    });
+    const zip = new AdmZip();
+    documentos.forEach((documento) => {
+      const ruta = join(process.cwd(), documento.ruta_archivo.replace(/^\/uploads\/?/, ''));
+      if (existsSync(ruta)) {
+        zip.addFile(documento.nombre_archivo, readFileSync(ruta));
+      }
+    });
+    return zip.toBuffer();
   }
 
   // Registra un nuevo documento en la BD (después de subirlo a storage)
