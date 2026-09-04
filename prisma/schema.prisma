@@ -204,9 +204,9 @@ model empleado_horario {
   horario        horario   @relation(fields: [id_horario], references: [id], onUpdate: NoAction, map: "fk_empleado_horario_horario")
   usuario        usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_empleado_horario_usuario")
 
-    @@index([id_empleado, fecha_inicio, fecha_fin], map: "idx_empleado_horario_empleado_fecha")
-    @@index([id_empleado], map: "idx_empleado_horario_vigente", where: raw("(fecha_fin IS NULL)"))
-  }
+  @@index([id_empleado, fecha_inicio, fecha_fin], map: "idx_empleado_horario_empleado_fecha")
+  @@index([id_empleado], map: "idx_empleado_horario_vigente", where: raw("(fecha_fin IS NULL)"))
+}
 
 model equipo {
   id                     BigInt                   @id @default(autoincrement())
@@ -345,6 +345,8 @@ model horario_registro {
   actualizado_en    DateTime? @default(now()) @db.Timestamp(6)
   fecha             DateTime? @db.Date
   id_horario        BigInt?
+  acepto_extras     Boolean   @default(false)
+  inicio_extras     DateTime? @db.Timestamp(6) // ✅✅ NUEVO: momento exacto del SÍ
   usuario           usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_horario_registro_empleado")
   horario           horario?  @relation(fields: [id_horario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_horario_registro_horario")
 
@@ -491,6 +493,9 @@ model reporte_diario_empleado {
   observacion             String?
   creado_en               DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en          DateTime? @default(now()) @db.Timestamp(6)
+  break_usado             Boolean   @default(false)
+  almuerzo_usado          Boolean   @default(false)
+  bano_usado              Boolean   @default(false)
   usuario                 usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_reporte_empleado")
 
   @@unique([id_empleado, fecha], map: "unique_reporte_empleado_fecha")

@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TipoMarca } from './dto/registrar-tiempo.dto';
+import { Cron, CronExpression } from "@nestjs/schedule";
 
 @Injectable()
 export class AsistenciaService {
@@ -91,6 +92,32 @@ export class AsistenciaService {
     let registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: hoy },
     });
+
+    // ✅✅ CASO NUEVO: El SÍ guarda el instante exacto (las extras cuentan desde aquí)
+    if (tipo === 'decision_extras' as any) {
+      if (!registro) {
+        throw new BadRequestException('Debe marcar entrada primero');
+      }
+      await this.prisma.horario_registro.update({
+        where: { id: registro.id },
+        data: { acepto_extras: true, inicio_extras: ahora },
+      });
+      await this.recalcularReporteDiario(idEmpleado, hoy);
+      return { ok: true };
+    }
+
+    // ✅✅ CASO NUEVO: Salida automática (10 min sin respuesta) A LA HORA PROGRAMADA
+    if (tipo === 'salida_auto' as any) {
+      if (!registro || registro.salida) return { ok: false };
+      const prog = await this.getSalidaProgramada(idEmpleado, hoy);
+      await this.prisma.horario_registro.update({
+        where: { id: registro.id },
+        data: { salida: prog ?? ahora, salida_automatica: true },
+      });
+      await this.recalcularReporteDiario(idEmpleado, hoy);
+      return { ok: true };
+    }
+
     const dataUpdate: any = {};
 
     switch (tipo) {
@@ -99,7 +126,6 @@ export class AsistenciaService {
           throw new BadRequestException('Ya marcó entrada hoy');
         }
         const horarioSnap = await this.getHorarioVigente(idEmpleado, hoy);
-        // ✅✅ VENTANA: solo desde N min antes de la hora programada (hasta fin del día)
         const configVentana = await this.getConfig();
         const ventana = configVentana['ventana_entrada_minutos'] ?? 5;
         const diaHoy = horarioSnap?.horario_dias?.find(
@@ -209,6 +235,8 @@ export class AsistenciaService {
   }
 
   private calcularHorasExtras(idEmpleado: bigint, registro: any, fecha: Date, feriado: any): number {
+    // ⚠️ Este método se usa en otros lugares (estadísticas). Lo dejamos como antes.
+    // El cálculo OFICIAL de extras del día está en recalcularReporteDiario.
     if (!registro?.entrada || !registro?.salida) return 0;
     const regla = this.resolverReglaDiaSync(idEmpleado, registro, fecha);
     if (!regla?.hora_salida) return 0;
@@ -262,6 +290,47 @@ export class AsistenciaService {
       }
     }
     return resultados;
+  }
+
+  // ✅✅ NUEVO CRON: cada 10 minutos, red de seguridad para salidas automáticas
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async procesarSalidasAutomaticasCron() {
+    const hoy = this.soloFecha(this.ahoraPeru());
+    const ahora = this.ahoraPeru();
+    const abiertos = await this.prisma.horario_registro.findMany({
+      where: { fecha: hoy, salida: null },
+    });
+    for (const reg of abiertos) {
+      const salidaProg = await this.getSalidaProgramada(reg.id_empleado, hoy);
+      if (!salidaProg) continue;
+
+      if (
+        !reg.acepto_extras &&
+        ahora.getTime() >= salidaProg.getTime() + 10 * 60000
+      ) {
+        // ✅ 10 min sin respuesta → salida A LA HORA PROGRAMADA (no cuentan esos 10 min)
+        await this.prisma.horario_registro.update({
+          where: { id: reg.id },
+          data: { salida: salidaProg, salida_automatica: true },
+        });
+        await this.recalcularReporteDiario(reg.id_empleado, hoy);
+      } else if (
+        reg.acepto_extras &&
+        ahora.getTime() >= Date.UTC(
+          hoy.getUTCFullYear(),
+          hoy.getUTCMonth(),
+          hoy.getUTCDate(),
+          23, 50,
+        )
+      ) {
+        // ✅ Con extras → corte final del día 23:50
+        await this.prisma.horario_registro.update({
+          where: { id: reg.id },
+          data: { salida: ahora, salida_automatica: true },
+        });
+        await this.recalcularReporteDiario(reg.id_empleado, hoy);
+      }
+    }
   }
 
   async obtenerEstadoCalendarioSemanal(idEmpleado: bigint, fechaInicioSemana: Date) {
@@ -356,25 +425,103 @@ export class AsistenciaService {
     const esLaborable = await this.esDiaLaborable(idEmpleado, fechaSolo);
     const just = await this.obtenerJustificacionDelDia(idEmpleado, fechaSolo);
     const regla = await this.resolverReglaDia(idEmpleado, registro, fechaSolo);
-    const horasLab = registro ? this.calcularHorasLaborales(registro) : 0;
-    const horasExt = registro
-      ? this.calcularHorasExtras(idEmpleado, registro, fechaSolo, feriado)
-      : 0;
     const { durBreak, durAlmuerzo } = this.calcularDuraciones(registro);
     const esperados = this.calcularMinutosEsperados(fechaSolo, regla, feriado);
+    const inicioDia = new Date(fechaSolo.getTime());
+    const finDia = new Date(fechaSolo.getTime() + 86_400_000);
+    const banoUsado = await this.prisma.bano_turno.findFirst({
+      where: {
+        id_empleado: idEmpleado,
+        hora_fin: { not: null },
+        hora_inicio: { gte: inicioDia, lt: finDia },
+      },
+    });
+
+    // ✅✅ Salida programada (hora del día)
+    const horarioVig = await this.getHorarioVigente(idEmpleado, fechaSolo);
+    const diaVig = horarioVig?.horario_dias?.find(
+      (d: any) => d.dia_semana === this.diaSemanaDe(fechaSolo),
+    );
+    let salidaProgMs: number | null = null;
+    if (diaVig?.hora_salida) {
+      const mm = new Date(diaVig.hora_salida).toISOString().match(/T(\d{2}):(\d{2})/);
+      if (mm) {
+        salidaProgMs = Date.UTC(
+          fechaSolo.getUTCFullYear(),
+          fechaSolo.getUTCMonth(),
+          fechaSolo.getUTCDate(),
+          +mm[1],
+          +mm[2],
+        );
+      }
+    }
+
+    // ✅✅ NUEVO MODELO: extras cuentan desde el INSTANTE DEL SÍ (inicio_extras)
+    const aceptoExtras = !!registro?.acepto_extras;
+    const inicioExtrasMs = registro?.inicio_extras
+      ? new Date(registro.inicio_extras).getTime()
+      : null;
+    const entradaMs = registro?.entrada ? new Date(registro.entrada).getTime() : null;
+    const salidaMs = registro?.salida ? new Date(registro.salida).getTime() : null;
+
+    let horasLaboralesMin = 0;
+    let horasExtrasMin = 0;
+
+    if (entradaMs !== null && salidaMs !== null) {
+      // ✅ LABORALES: tope en la hora programada (FINALIZADA, nunca tragan extras)
+      const endLab = salidaProgMs !== null ? Math.min(salidaMs, salidaProgMs) : salidaMs;
+      horasLaboralesMin = Math.max(
+        0,
+        Math.floor((endLab - entradaMs) / 60000) - durBreak - durAlmuerzo,
+      );
+
+      // ✅✅ EXTRAS: SOLO desde el instante del SÍ hasta la salida
+      if (aceptoExtras && inicioExtrasMs !== null) {
+        // Descontamos baños hechos DESPUÉS del instante del SÍ
+        const banosExtras = await this.prisma.bano_turno.findMany({
+          where: {
+            id_empleado: idEmpleado,
+            hora_inicio: {
+              gte: new Date(inicioExtrasMs),
+              lte: new Date(salidaMs),
+            },
+            hora_fin: { not: null },
+          },
+        });
+        const minBanosExtras = banosExtras.reduce(
+          (acc, b) =>
+            acc +
+            Math.floor(
+              (new Date(b.hora_fin!).getTime() - new Date(b.hora_inicio).getTime()) / 60000,
+            ),
+          0,
+        );
+        horasExtrasMin = Math.max(
+          0,
+          Math.floor((salidaMs - inicioExtrasMs) / 60000) - minBanosExtras,
+        );
+      } else {
+        horasExtrasMin = 0; // sin SÍ no hay extras, aunque se quede tarde
+      }
+    }
+
     const datos = {
-      horas_laborales_minutos: horasLab,
+      horas_laborales_minutos: horasLaboralesMin,
       tardanza_minutos: tardanza,
-      horas_extras_minutos: horasExt,
+      horas_extras_minutos: horasExtrasMin,
       horas_faltantes_minutos: feriado?.horas_extras_aplica
         ? 0
-        : Math.max(0, esperados - horasLab),
+        : Math.max(0, esperados - horasLaboralesMin),
       exceso_break: Math.max(0, durBreak - breakLimite),
       exceso_almuerzo: Math.max(0, durAlmuerzo - almuerzoLimite),
       es_feriado: !!feriado && feriado.tipo === 'feriado',
       es_no_laborable: feriado ? feriado.tipo === 'no_laborable' : !esLaborable,
       justificado: just?.estado === 'aprobado',
+      break_usado: !!registro?.inicio_break,
+      almuerzo_usado: !!registro?.inicio_almuerzo,
+      bano_usado: !!banoUsado,
     };
+
     await this.prisma.reporte_diario_empleado.upsert({
       where: { id_empleado_fecha: { id_empleado: idEmpleado, fecha: fechaSolo } },
       create: { id_empleado: idEmpleado, fecha: fechaSolo, ...datos },
@@ -409,11 +556,19 @@ export class AsistenciaService {
       reporte,
       turnoBanoActivo,
       banoDiario,
+      limites: {
+        break_min: config['break_limite_minutos'] ?? 15,
+        almuerzo_min: config['almuerzo_limite_minutos'] ?? 45,
+        ventana_entrada_min: config['ventana_entrada_minutos'] ?? 5,
+      },
       horarioHoy: dia
         ? {
           es_laborable: !!dia.es_laborable,
           hora_entrada: dia.hora_entrada
             ? new Date(dia.hora_entrada).toISOString()
+            : null,
+          hora_salida: dia.hora_salida
+            ? new Date(dia.hora_salida).toISOString()
             : null,
         }
         : null,
@@ -464,6 +619,22 @@ export class AsistenciaService {
       include: { horario: { include: { horario_dias: true } } },
     });
     return empHorario?.horario ?? null;
+  }
+
+  private async getSalidaProgramada(
+    idEmpleado: bigint,
+    fecha: Date,
+  ): Promise<Date | null> {
+    const horario = await this.getHorarioVigente(idEmpleado, fecha);
+    const dia = horario?.horario_dias?.find(
+      (d: any) => d.dia_semana === this.diaSemanaDe(fecha),
+    );
+    if (!dia?.hora_salida) return null;
+    const m = new Date(dia.hora_salida).toISOString().match(/T(\d{2}):(\d{2})/);
+    if (!m) return null;
+    return new Date(
+      Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth(), fecha.getUTCDate(), +m[1], +m[2]),
+    );
   }
 
   private async esDiaLaborable(idEmpleado: bigint, fecha: Date): Promise<boolean> {

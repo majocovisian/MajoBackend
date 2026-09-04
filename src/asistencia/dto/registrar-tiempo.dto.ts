@@ -8,6 +8,8 @@ export enum TipoMarca {
   INICIO_ALMUERZO = 'inicio_almuerzo',
   FIN_ALMUERZO = 'fin_almuerzo',
   SALIDA = 'salida',
+  DECISION_EXTRAS = 'decision_extras',
+  SALIDA_AUTO = 'salida_auto',
 }
 
 export class RegistrarTiempoDto {

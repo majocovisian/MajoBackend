@@ -317,8 +317,20 @@ export class BanosService {
         },
       },
     });
+    const ocupante = banoActualizado?.bano_turno?.[0];
     this.emitir('ocupado', {
-      bano: this.serializar(banoActualizado),
+      bano: {
+        ...this.serializar(banoActualizado),
+        ocupado_por: ocupante
+          ? {
+            id: ocupante.id_empleado.toString(),
+            nombres: ocupante.usuario?.usuario_detalle?.nombres ?? '',
+            apellidos: ocupante.usuario?.usuario_detalle?.apellidos ?? '',
+            hora_inicio: ocupante.hora_inicio,
+          }
+          : null,
+        bano_turno: undefined,
+      },
       id_empleado: idEmpleado.toString(),
     });
     return this.serializar({ turno, bano: banoActualizado });
@@ -342,7 +354,7 @@ export class BanosService {
       where: { id: turno.id_bano! },
     });
     this.emitir('liberado', {
-      bano: this.serializar(banoLiberado),
+      bano: { ...this.serializar(banoLiberado), ocupado_por: null },
       diario: this.serializar(diarioActual),
       id_empleado: idEmpleado.toString(),
     });
@@ -506,9 +518,9 @@ export class BanosService {
           where: { id: turno.id_bano! },
         });
         this.emitir('liberacion_automatica', {
-          bano: this.serializar(banoActual),
-          id_empleado: turno.id_empleado.toString(),
-        });
+        bano: { ...this.serializar(banoActual), ocupado_por: null },
+        id_empleado: turno.id_empleado.toString(),
+      });
         resultados.push({
           turno_id: turno.id.toString(),
           bano_id: turno.id_bano?.toString(),
