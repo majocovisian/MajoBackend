@@ -399,7 +399,7 @@ export class AsistenciaService {
       }),
     ]);
 
-    // ✅ HORARIO DE HOY (para ventana de 5 min en frontend)
+    const config = await this.getConfig();
     const horario = await this.getHorarioVigente(idEmpleado, hoy);
     const dia = horario?.horario_dias?.find(
       (d: any) => d.dia_semana === this.diaSemanaDe(hoy),
@@ -455,7 +455,6 @@ export class AsistenciaService {
       if (horarioActual) return horarioActual;
     }
 
-    // 2) Fallback: tabla de vigencias empleado_horario
     const empHorario = await this.prisma.empleado_horario.findFirst({
       where: {
         id_empleado: idEmpleado,
