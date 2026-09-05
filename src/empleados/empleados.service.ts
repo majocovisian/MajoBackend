@@ -4,10 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { EquiposService } from '../equipos/equipos.service';
 
 @Injectable()
 export class EmpleadosService {
-  constructor(private prisma: PrismaService) { }
+  constructor(
+    private prisma: PrismaService,
+    private equiposService: EquiposService,
+  ) { }
 
   private includeEmpleado() {
     return {
@@ -575,6 +579,7 @@ export class EmpleadosService {
       where: { id: BigInt(id) },
       data: { estado: 'inactivo' },
     });
+    await this.equiposService.eliminarEquiposDeSupervisor(BigInt(id));
     return { ok: true };
   }
 

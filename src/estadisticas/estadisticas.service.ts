@@ -14,7 +14,38 @@ export class EstadisticasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: EstadisticasGateway,
-  ) {}
+  ) { }
+
+  // 🔥 MÉTODO UNIFICADO: Obtiene IDs de empleados bajo supervisión (equipos directos + fusionados)
+  private async getEmpleadosBajoSupervision(supervisorId: bigint): Promise<bigint[]> {
+    // 1. Equipos directos del supervisor
+    const equiposDirectos = await this.prisma.equipo.findMany({
+      where: { supervisor_id: supervisorId },
+      select: { id: true },
+    });
+    const equipoIds = equiposDirectos.map((e) => e.id);
+
+    // 2. Grupos fusionados donde participa el supervisor
+    const gruposFusionados = await this.prisma.grupo_fusionado_equipo.findMany({
+      where: { supervisor_id: supervisorId },
+      select: { id_equipo: true },
+    });
+    const equiposDeGrupos = gruposFusionados.map((g) => g.id_equipo);
+
+    // 3. Unión de todos los equipos (directos + fusionados) sin duplicados
+    const todosLosEquipoIds = [...new Set([...equipoIds, ...equiposDeGrupos])];
+
+    if (todosLosEquipoIds.length === 0) return [];
+
+    // 4. Obtener miembros en TIEMPO REAL desde equipo_miembro
+    const miembros = await this.prisma.equipo_miembro.findMany({
+      where: { id_equipo: { in: todosLosEquipoIds } },
+      select: { id_empleado: true },
+    });
+
+    // 5. Devolver IDs únicos
+    return [...new Set(miembros.map((m) => m.id_empleado))];
+  }
 
   private configCache: { data: Record<string, number>; exp: number } | null =
     null;
@@ -217,20 +248,20 @@ export class EstadisticasService {
       const total = Math.floor(
         (new Date(registro.salida).getTime() -
           new Date(registro.entrada).getTime()) /
-          60000,
+        60000,
       );
       if (registro.inicio_break && registro.fin_break) {
         durBreak = Math.floor(
           (new Date(registro.fin_break).getTime() -
             new Date(registro.inicio_break).getTime()) /
-            60000,
+          60000,
         );
       }
       if (registro.inicio_almuerzo && registro.fin_almuerzo) {
         durAlmuerzo = Math.floor(
           (new Date(registro.fin_almuerzo).getTime() -
             new Date(registro.inicio_almuerzo).getTime()) /
-            60000,
+          60000,
         );
       }
       minutosTrabajados = Math.max(0, total - durBreak - durAlmuerzo);
@@ -245,7 +276,7 @@ export class EstadisticasService {
           0,
           Math.floor(
             (new Date(registro.salida).getTime() - salidaEsperada.getTime()) /
-              60000,
+            60000,
           ),
         );
       }
@@ -480,8 +511,8 @@ export class EstadisticasService {
         : null;
       const regla = horarioDelRegistro
         ? horarioDelRegistro.horario_dias?.find(
-            (hd: any) => hd.dia_semana === diaSemana,
-          )
+          (hd: any) => hd.dia_semana === diaSemana,
+        )
         : reglaVigentePorDia.get(diaSemana);
 
       let esLaborable = regla ? !!regla.es_laborable : false;
@@ -589,12 +620,12 @@ export class EstadisticasService {
         esLaborable,
         feriado: feriado
           ? {
-              id: feriado.id.toString(),
-              nombre: feriado.nombre,
-              tipo: feriado.tipo,
-              es_medio_dia: !!feriado.es_medio_dia,
-              horas_extras_aplica: !!feriado.horas_extras_aplica,
-            }
+            id: feriado.id.toString(),
+            nombre: feriado.nombre,
+            tipo: feriado.tipo,
+            es_medio_dia: !!feriado.es_medio_dia,
+            horas_extras_aplica: !!feriado.horas_extras_aplica,
+          }
           : null,
         justificacionDetalle: infoJustificacion || null,
       };
@@ -764,19 +795,19 @@ export class EstadisticasService {
       const total = Math.floor(
         (new Date(registro.salida).getTime() -
           new Date(registro.entrada).getTime()) /
-          60000,
+        60000,
       );
       if (registro.inicio_break && registro.fin_break)
         durBreak = Math.floor(
           (new Date(registro.fin_break).getTime() -
             new Date(registro.inicio_break).getTime()) /
-            60000,
+          60000,
         );
       if (registro.inicio_almuerzo && registro.fin_almuerzo)
         durAlmuerzo = Math.floor(
           (new Date(registro.fin_almuerzo).getTime() -
             new Date(registro.inicio_almuerzo).getTime()) /
-            60000,
+          60000,
         );
       minutosTrabajados = Math.max(0, total - durBreak - durAlmuerzo);
     }
@@ -790,12 +821,12 @@ export class EstadisticasService {
       ? minutosTrabajados
       : registro?.salida && salEsperada
         ? Math.max(
-            0,
-            Math.floor(
-              (new Date(registro.salida).getTime() - salEsperada.getTime()) /
-                60000,
-            ),
-          )
+          0,
+          Math.floor(
+            (new Date(registro.salida).getTime() - salEsperada.getTime()) /
+            60000,
+          ),
+        )
         : 0;
     const horasFaltantes = esDiaHE
       ? 0
@@ -808,15 +839,15 @@ export class EstadisticasService {
       esLaborable: regla ? !!regla.es_laborable : false,
       feriado: feriado
         ? {
-            id: feriado.id.toString(),
-            nombre: feriado.nombre,
-            tipo: feriado.tipo,
-            es_medio_dia: !!feriado.es_medio_dia,
-            hora_limite: feriado.hora_limite
-              ? feriado.hora_limite.toISOString().slice(11, 16)
-              : null,
-            horas_extras_aplica: !!feriado.horas_extras_aplica,
-          }
+          id: feriado.id.toString(),
+          nombre: feriado.nombre,
+          tipo: feriado.tipo,
+          es_medio_dia: !!feriado.es_medio_dia,
+          hora_limite: feriado.hora_limite
+            ? feriado.hora_limite.toISOString().slice(11, 16)
+            : null,
+          horas_extras_aplica: !!feriado.horas_extras_aplica,
+        }
         : null,
       horario: horario
         ? { id: horario.id.toString(), nombre: horario.nombre }
@@ -932,8 +963,8 @@ export class EstadisticasService {
       const fechaDia = registro.fecha
         ? new Date(registro.fecha)
         : new Date(
-            `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
-          );
+          `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
+        );
       const diaSemana = this.diaSemanaDe(fechaDia);
       let regla: any = null;
       if (registro.id_horario) {
@@ -1315,10 +1346,10 @@ export class EstadisticasService {
       const porcentajeAsistencia =
         diasLaborables > 0
           ? Number(
-              (((totalPuntuales + totalTardanzas) / diasLaborables) * 100).toFixed(
-                2,
-              ),
-            )
+            (((totalPuntuales + totalTardanzas) / diasLaborables) * 100).toFixed(
+              2,
+            ),
+          )
           : 0;
 
       const nombre = `${empleado.nombres} ${empleado.apellidos}`.trim() || 'Empleado';
@@ -1568,9 +1599,9 @@ export class EstadisticasService {
           periodo === 'mensual'
             ? String(fecha.getUTCDate())
             : fecha.toLocaleDateString('es-PE', {
-                weekday: 'short',
-                day: 'numeric',
-              }),
+              weekday: 'short',
+              day: 'numeric',
+            }),
         temprano,
         tardanza,
         falta,
@@ -1595,9 +1626,9 @@ export class EstadisticasService {
       const t =
         regla?.hora_entrada && r.entrada
           ? this.calcularMinutosTardanza(
-              new Date(r.entrada).toISOString(),
-              new Date(regla.hora_entrada).toISOString(),
-            )
+            new Date(r.entrada).toISOString(),
+            new Date(regla.hora_entrada).toISOString(),
+          )
           : 0;
       const det = detallePorId.get(r.id_empleado.toString());
       return {
@@ -1730,30 +1761,64 @@ export class EstadisticasService {
       rol: { nombre: { in: ROLES } },
     };
     if (rol === 'supervisor') {
-      const equipos = await this.prisma.equipo.findMany({
+      // 1. Equipos directos del supervisor
+      const equiposDirectos = await this.prisma.equipo.findMany({
         where: { supervisor_id: usuarioId },
         select: { id: true },
       });
-      const equipoIds = equipos.map((e) => e.id);
-      if (equipoIds.length === 0)
-        return this.serializeBigInt({
-          kpis: {
-            total: 0,
-            asistieron: 0,
-            puntuales: 0,
-            tardanzas: 0,
-            ausentes: 0,
-          },
-          registros: [],
-          empleados: [],
-          modo,
-          fecha: this.aFechaKey(hoy),
+      const equipoIdsDirectos = equiposDirectos.map((e) => e.id);
+
+      // 2. 🔥 FIX CRÍTICO: Buscar los IDs de los grupos donde participa este supervisor
+      const gruposDelSupervisor = await this.prisma.grupo_fusionado_equipo.findMany({
+        where: { supervisor_id: usuarioId },
+        select: { id_grupo: true },
+      });
+      const idsGrupos = gruposDelSupervisor.map((g) => g.id_grupo);
+
+      let equiposDeGrupos: bigint[] = [];
+      if (idsGrupos.length > 0) {
+        // 3. 🔥 FIX CRÍTICO: Obtener TODOS los equipos de esos grupos (incluyendo los del OTRO supervisor)
+        const todosLosEquiposDeEsosGrupos = await this.prisma.grupo_fusionado_equipo.findMany({
+          where: { id_grupo: { in: idsGrupos } },
+          select: { id_equipo: true },
         });
-      scopeWhere.usuario.equipo_miembro = {
-        some: { id_equipo: { in: equipoIds } },
-      };
-    } else if (rol === 'empleado') {
-      scopeWhere.id_empleado = usuarioId;
+        equiposDeGrupos = todosLosEquiposDeEsosGrupos.map((g) => g.id_equipo);
+      }
+
+      // 4. Unión de todos los equipos (directos + fusionados)
+      const todosLosEquipoIds = [...new Set([...equipoIdsDirectos, ...equiposDeGrupos])];
+
+      console.log('🔥 DEBUG REPORTE DIA CORREGIDO:');
+      console.log('  - Equipos directos:', equipoIdsDirectos.length);
+      console.log('  - Equipos en grupos fusionados (TODOS):', equiposDeGrupos.length);
+      console.log('  - TOTAL de IDs de equipos:', todosLosEquipoIds.length);
+
+      if (todosLosEquipoIds.length === 0) {
+        return this.serializeBigInt({
+          kpis: { total: 0, asistieron: 0, puntuales: 0, tardanzas: 0, ausentes: 0 },
+          registros: [], empleados: [], modo, fecha: this.aFechaKey(hoy),
+        });
+      }
+
+      // 5. Obtener IDs de empleados de TODOS esos equipos
+      const miembros = await this.prisma.equipo_miembro.findMany({
+        where: { id_equipo: { in: todosLosEquipoIds } },
+        select: { id_empleado: true },
+      });
+      const empleadosIds = [...new Set(miembros.map((m) => m.id_empleado))];
+
+      console.log('  - TOTAL de IDs de empleados únicos encontrados:', empleadosIds.length);
+
+      if (empleadosIds.length === 0) {
+        return this.serializeBigInt({
+          kpis: { total: 0, asistieron: 0, puntuales: 0, tardanzas: 0, ausentes: 0 },
+          registros: [], empleados: [], modo, fecha: this.aFechaKey(hoy),
+        });
+      }
+
+      // 6. Filtrar empleados activos que estén en esos IDs
+      scopeWhere.id_empleado = { in: empleadosIds };
+      scopeWhere.usuario = { estado: 'activo' };
     }
 
     const empleados = await this.prisma.usuario_detalle.findMany({
@@ -1886,13 +1951,13 @@ export class EstadisticasService {
         banoActivo: !!turnoActivo,
         banoActivoSeg: turnoActivo
           ? Math.max(
-              0,
-              Math.floor(
-                (ahoraWall.getTime() -
-                  new Date(turnoActivo.hora_inicio).getTime()) /
-                  1000,
-              ),
-            )
+            0,
+            Math.floor(
+              (ahoraWall.getTime() -
+                new Date(turnoActivo.hora_inicio).getTime()) /
+              1000,
+            ),
+          )
           : 0,
         horaEntradaISO: reg?.entrada
           ? new Date(reg.entrada).toISOString()

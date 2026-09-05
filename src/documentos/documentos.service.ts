@@ -8,7 +8,7 @@ import { join } from 'path';
 
 @Injectable()
 export class DocumentosService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   private normalizarRol(user: any) {
     const rol = String(user.rol ?? '').toLowerCase().trim();
@@ -55,11 +55,8 @@ export class DocumentosService {
       throw new ForbiddenException('Solo puedes consultar tus documentos');
     }
 
-    const supervisorIds = await this.prisma.equipo.findMany({
-      where: { equipo_miembro: { some: { id_empleado: empleadoId } } },
-      select: { supervisor_id: true },
-    });
-    const ids = supervisorIds.flatMap((team) => team.supervisor_id ? [team.supervisor_id] : []);
+    // ✅✅ Scope fusionado: supervisores de su equipo + los del grupo fusionado
+    const ids = await this.getSupervisoresDelScope(empleadoId);
     const consultaPropiaSupervisor = rol === 'supervisor' && empleadoId === usuarioId;
     if (rol === 'supervisor' && !consultaPropiaSupervisor && !ids.includes(usuarioId)) {
       throw new ForbiddenException('El empleado no pertenece a tu equipo');
@@ -127,5 +124,48 @@ export class DocumentosService {
     return this.prisma.documentos.delete({
       where: rol === 'supervisor' ? { id: docId, id_empleado: idEmpleado } : { id: docId },
     });
+  }
+
+  // ✅✅ Supervisores visibles de un empleado: su equipo + equipos del grupo fusionado
+  private async getSupervisoresDelScope(empleadoId: bigint): Promise<bigint[]> {
+    // 1) Equipos del empleado
+    const misEquipos = await this.prisma.equipo_miembro.findMany({
+      where: { id_empleado: empleadoId },
+      select: { id_equipo: true },
+    });
+    const equipoIds = misEquipos.map((e) => e.id_equipo);
+    if (equipoIds.length === 0) return [];
+
+    // 2) ¿Pertenece a algún grupo fusionado?
+    const vinculos = await this.prisma.grupo_fusionado_equipo.findMany({
+      where: { id_equipo: { in: equipoIds } },
+      select: { id_grupo: true },
+    });
+    const grupoIds = [...new Set(vinculos.map((v) => v.id_grupo))];
+
+    // 3) Todos los equipos del grupo (si no hay fusión, solo los suyos)
+    let todosEquipoIds = equipoIds;
+    if (grupoIds.length > 0) {
+      const hermanos = await this.prisma.grupo_fusionado_equipo.findMany({
+        where: { id_grupo: { in: grupoIds } },
+        select: { id_equipo: true },
+      });
+      todosEquipoIds = [
+        ...new Set([...equipoIds, ...hermanos.map((h) => h.id_equipo)]),
+      ];
+    }
+
+    // 4) Supervisores de esos equipos = autores visibles
+    const equipos = await this.prisma.equipo.findMany({
+      where: { id: { in: todosEquipoIds } },
+      select: { supervisor_id: true },
+    });
+    return [
+      ...new Set(
+        equipos
+          .map((e) => e.supervisor_id)
+          .filter((s): s is bigint => s !== null),
+      ),
+    ];
   }
 }

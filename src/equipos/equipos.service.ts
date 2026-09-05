@@ -15,7 +15,7 @@ export class EquiposService {
   constructor(
     private prisma: PrismaService,
     private gateway: EquiposGateway,
-  ) {}
+  ) { }
 
   async findAll() {
     const equipos = await this.prisma.equipo.findMany({
@@ -75,10 +75,29 @@ export class EquiposService {
   }
 
   async create(data: CreateEquipoDto) {
+
+    const yaTiene = await this.prisma.equipo.findFirst({
+      where: { supervisor_id: BigInt(data.supervisorId) },
+    });
+    if (yaTiene)
+      throw new ConflictException('El supervisor ya tiene un equipo asignado');
+    const nombreUpper = data.nombre.trim().toUpperCase();
+    const duplicado = await this.prisma.equipo.findFirst({
+      where: { nombre: nombreUpper },
+    });
+    if (duplicado)
+      throw new ConflictException('Ya existe un equipo con ese nombre');
+
+    // ✅✅ Regla: mínimo 1 empleado al crear
+    if (!data.miembroIds || data.miembroIds.length === 0)
+      throw new BadRequestException(
+        'Debes seleccionar al menos un empleado para crear el equipo',
+      );
+
     const nuevo = await this.prisma.$transaction(async (tx) => {
       const equipo = await tx.equipo.create({
         data: {
-          nombre: data.nombre.toUpperCase(),
+          nombre: nombreUpper, // ✅ usa el nombre ya validado
           objetivo: data.objetivo || null,
           estado: data.estado,
           supervisor_id: data.supervisorId ? BigInt(data.supervisorId) : null,
@@ -87,6 +106,9 @@ export class EquiposService {
       });
 
       if (data.miembroIds?.length) {
+        await tx.equipo_miembro.deleteMany({
+          where: { id_empleado: { in: data.miembroIds.map((x) => BigInt(x)) } },
+        });
         await tx.equipo_miembro.createMany({
           data: data.miembroIds.map((empId) => ({
             id_equipo: equipo.id,
@@ -135,6 +157,20 @@ export class EquiposService {
         ? BigInt(data.supervisorId)
         : null;
     }
+    if (
+      data.supervisorId !== undefined &&
+      data.supervisorId !== null &&
+      BigInt(data.supervisorId) !== equipo.supervisor_id
+    ) {
+      const otro = await this.prisma.equipo.findFirst({
+        where: {
+          supervisor_id: BigInt(data.supervisorId),
+          NOT: { id: BigInt(id) },
+        },
+      });
+      if (otro)
+        throw new ConflictException('El supervisor ya tiene otro equipo asignado');
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.equipo.update({ where: { id: BigInt(id) }, data: updateData });
@@ -144,6 +180,12 @@ export class EquiposService {
           where: { id_equipo: BigInt(id) },
         });
         if (data.miembroIds.length > 0) {
+          await tx.equipo_miembro.deleteMany({
+            where: {
+              id_empleado: { in: data.miembroIds.map((x) => BigInt(x)) },
+              NOT: { id_equipo: BigInt(id) },
+            },
+          });
           await tx.equipo_miembro.createMany({
             data: data.miembroIds.map((empId) => ({
               id_equipo: BigInt(id),
@@ -206,9 +248,21 @@ export class EquiposService {
 
   async getSupervisores() {
     const detalles = await this.prisma.usuario_detalle.findMany({
-      where: { id_rol: BigInt(2) },
+      where: { id_rol: BigInt(2), usuario: { estado: 'activo' } },
       include: { usuario: true },
     });
+
+    // 🔥 FIX: Buscar CUALQUIER equipo asignado al supervisor, sin importar su estado.
+    // Si tiene un equipo (aunque esté Inactivo por fusión), NO debe aparecer en el select.
+    const conEquipo = await this.prisma.equipo.findMany({
+      where: {
+        supervisor_id: { not: null }
+        // Eliminamos "estado: 'Activo'" para que cuente también equipos inactivos
+      },
+      select: { supervisor_id: true },
+    });
+
+    const tieneSet = new Set(conEquipo.map((e) => e.supervisor_id!.toString()));
 
     return detalles.map((d) => ({
       id: d.id_empleado.toString(),
@@ -216,6 +270,7 @@ export class EquiposService {
       email: d.usuario?.correo_empresarial || '',
       telefono: '',
       avatar: d.url_foto_perfil || '',
+      tieneEquipo: tieneSet.has(d.id_empleado.toString()),
     }));
   }
 
@@ -247,7 +302,6 @@ export class EquiposService {
       },
       include: { campana: true, rol: true },
       orderBy: { nombres: 'asc' },
-      take: 100,
     });
 
     const asignaciones = await this.prisma.equipo_miembro.findMany({
@@ -302,13 +356,18 @@ export class EquiposService {
               }
             }
 
+            const miembrosActuales = await this.prisma.equipo_miembro.findMany({
+              where: { id_equipo: ge.id_equipo },
+              select: { id_empleado: true },
+            });
+
             return {
               equipoId: ge.id_equipo.toString(),
               equipoNombre: ge.equipo.nombre,
               supervisorId: ge.supervisor_id?.toString() || '',
               supervisorNombre,
               supervisorAvatar,
-              empleadosIds: (ge.empleado_ids as number[]) || [],
+              empleadosIds: miembrosActuales.map((m) => Number(m.id_empleado)),
             };
           }),
         );
@@ -419,6 +478,55 @@ export class EquiposService {
 
     this.gateway.notificarEquiposFusionados(grupoFinal);
     return grupoFinal;
+  }
+
+  async eliminarEquiposDeSupervisor(supervisorId: bigint) {
+    const equipos = await this.prisma.equipo.findMany({
+      where: { supervisor_id: supervisorId },
+    });
+
+    for (const eq of equipos) {
+      // 1) Si estaba fusionado → sacarlo del grupo (y disolver si queda 1 equipo)
+      const vinculo = await this.prisma.grupo_fusionado_equipo.findFirst({
+        where: { id_equipo: eq.id },
+      });
+      if (vinculo) {
+        await this.prisma.grupo_fusionado_equipo.delete({
+          where: {
+            id_grupo_id_equipo: { id_grupo: vinculo.id_grupo, id_equipo: eq.id },
+          },
+        });
+        const restantes = await this.prisma.grupo_fusionado_equipo.count({
+          where: { id_grupo: vinculo.id_grupo },
+        });
+        if (restantes < 2) {
+          const resto = await this.prisma.grupo_fusionado_equipo.findMany({
+            where: { id_grupo: vinculo.id_grupo },
+          });
+          for (const r of resto) {
+            await this.prisma.equipo.update({
+              where: { id: r.id_equipo },
+              data: { estado: 'Activo' }, // el otro equipo vuelve a la vida normal
+            });
+            await this.prisma.grupo_fusionado_equipo.delete({
+              where: {
+                id_grupo_id_equipo: { id_grupo: r.id_grupo, id_equipo: r.id_equipo },
+              },
+            });
+          }
+          await this.prisma.grupo_fusionado.delete({ where: { id: vinculo.id_grupo } });
+          this.gateway.notificarGrupoEliminado(vinculo.id_grupo.toString());
+        }
+      }
+
+      // 2) DESINTEGRAR: libera empleados y elimina el equipo
+      await this.prisma.$transaction([
+        this.prisma.equipo_miembro.deleteMany({ where: { id_equipo: eq.id } }),
+        this.prisma.equipo.delete({ where: { id: eq.id } }),
+      ]);
+      this.gateway.notificarEquipoEliminado(eq.id.toString());
+    }
+    return { equiposEliminados: equipos.length };
   }
 
   async editarGrupoFusionado(
