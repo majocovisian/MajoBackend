@@ -1403,21 +1403,13 @@ export class EstadisticasService {
     periodo: 'diario' | 'semanal' | 'mensual',
   ) {
     const rol = this.normalizeRol(rolRaw);
-    const config = await this.getConfig();
     const hoy = this.ahoraPeru();
     const ROLES = ['Supervisor', 'Empleado', 'Practicante'];
     const inicioDia = (d: Date) =>
       new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
     const finDia = (d: Date) =>
       new Date(
-        Date.UTC(
-          d.getUTCFullYear(),
-          d.getUTCMonth(),
-          d.getUTCDate(),
-          23,
-          59,
-          59,
-        ),
+        Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59),
       );
 
     let scopeWhere: any = {
@@ -1433,20 +1425,14 @@ export class EstadisticasService {
       const equipoIds = equipos.map((e) => e.id);
       if (equipoIds.length === 0) {
         return this.serializeBigInt({
-          kpisHoy: {
-            empleadosActivos: 0,
-            asistenciaPorcentaje: 0,
-            tardanzas: 0,
-            ausentes: 0,
-          },
+          kpisHoy: { empleadosActivos: 0, asistenciaPorcentaje: 0, tardanzas: 0, ausentes: 0 },
           serie: [],
           registrosRecientes: [],
           top5Mes: [],
+          desgloseHoy: { temprano: 0, tardanza: 0, falta: 0 },
         });
       }
-      scopeWhere.usuario.equipo_miembro = {
-        some: { id_equipo: { in: equipoIds } },
-      };
+      scopeWhere.usuario.equipo_miembro = { some: { id_equipo: { in: equipoIds } } };
     } else if (rol === 'empleado') {
       scopeWhere.id_empleado = usuarioId;
     }
@@ -1459,12 +1445,16 @@ export class EstadisticasService {
     const activosSet = new Set(activos.map((a) => a.id_empleado.toString()));
     const idsEmpleadosActivos = activos.map((a) => a.id_empleado);
 
+    // ✅✅ FIX CRÍTICO: misma semántica que obtenerHorarioVigente
+    // (acepta fecha_fin NULL **o** >= hoy; antes solo null → perdía asignaciones vigentes)
     const asignaciones = await this.prisma.empleado_horario.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
-        fecha_fin: null,
+        fecha_inicio: { lte: hoy },
+        OR: [{ fecha_fin: null }, { fecha_fin: { gte: hoy } }],
       },
       include: { horario: { include: { horario_dias: true } } },
+      orderBy: { fecha_inicio: 'desc' },
     });
     const horarioVigentePorEmpleado = new Map<string, any>();
     for (const a of asignaciones) {
@@ -1479,17 +1469,26 @@ export class EstadisticasService {
     ) => {
       const diaSemana = this.diaSemanaDe(fecha);
       const snap = reg.id_horario ? snaps.get(reg.id_horario.toString()) : null;
-      const reglaSnap = snap?.horario_dias?.find(
-        (d: any) => d.dia_semana === diaSemana,
-      );
+      const reglaSnap = snap?.horario_dias?.find((d: any) => d.dia_semana === diaSemana);
       if (reglaSnap) return reglaSnap;
       const vigente = horarioVigentePorEmpleado.get(reg.id_empleado.toString());
       return (
-        vigente?.horario_dias?.find((d: any) => d.dia_semana === diaSemana) ??
-        null
+        vigente?.horario_dias?.find((d: any) => d.dia_semana === diaSemana) ?? null
       );
     };
 
+    // ✅ Misma clasificación que construirResumenMensual (panel empleado)
+    const tardanzaDe = (reg: any, snaps: Map<string, any>) => {
+      if (!reg.entrada) return 0;
+      const regla = reglaPara(reg, new Date(reg.entrada), snaps);
+      if (!regla?.es_laborable || !regla.hora_entrada) return 0;
+      return this.calcularMinutosTardanza(
+        new Date(reg.entrada).toISOString(),
+        new Date(regla.hora_entrada).toISOString(),
+      );
+    };
+
+    // ── HOY ──────────────────────────────────────────────
     const hoyInicio = inicioDia(hoy);
     const hoyFin = finDia(hoy);
     const registrosHoy = await this.prisma.horario_registro.findMany({
@@ -1503,31 +1502,23 @@ export class EstadisticasService {
       select: { id: true, id_empleado: true, entrada: true, id_horario: true },
       orderBy: { entrada: 'desc' },
     });
-    const idsHorarioHoy = [
+    const snapsHoy = await this.getHorariosPorIds([
       ...new Set(
-        registrosHoy
-          .map((r) => r.id_horario)
-          .filter((x): x is bigint => x !== null),
+        registrosHoy.map((r) => r.id_horario).filter((x): x is bigint => x !== null),
       ),
-    ];
-    const snapsHoy = await this.getHorariosPorIds(idsHorarioHoy);
+    ]);
 
-    let tardanzasHoy = 0;
-    for (const reg of registrosHoy) {
-      if (!reg.entrada) continue;
-      const regla = reglaPara(reg, new Date(reg.entrada), snapsHoy);
-      if (!regla?.es_laborable || !regla.hora_entrada) continue;
-      const t = this.calcularMinutosTardanza(
-        new Date(reg.entrada).toISOString(),
-        new Date(regla.hora_entrada).toISOString(),
-      );
-      if (t > 0) tardanzasHoy++;
-    }
+    const conEntradaHoy = registrosHoy.filter((r) => r.entrada);
+    const personasHoy = new Set(conEntradaHoy.map((r) => r.id_empleado.toString())).size;
+    const tardanzaHoy = new Set(
+      conEntradaHoy
+        .filter((r) => tardanzaDe(r, snapsHoy) > 0)
+        .map((r) => r.id_empleado.toString()),
+    ).size;
+    const tempranoHoy = Math.max(0, personasHoy - tardanzaHoy);
 
     const diaSemanaHoy = this.diaSemanaDe(hoy);
-    const marcaronHoy = new Set(
-      registrosHoy.map((r) => r.id_empleado.toString()),
-    );
+    const marcaronHoy = new Set(registrosHoy.map((r) => r.id_empleado.toString()));
     let ausentesHoy = 0;
     for (const idStr of activosSet) {
       const horario = horarioVigentePorEmpleado.get(idStr);
@@ -1538,54 +1529,66 @@ export class EstadisticasService {
     }
     const asistenciaPorcentaje =
       empleadosActivos > 0
-        ? Math.round((marcaronHoy.size / empleadosActivos) * 100)
+        ? Math.round((personasHoy / empleadosActivos) * 100)
         : 0;
 
+    // ── SERIE (1 sola query para todo el rango → optimizado) ──
     const diasSerie =
       periodo === 'diario' ? 1 : periodo === 'semanal' ? 7 : hoy.getUTCDate();
+    const inicioSerie = new Date(hoy);
+    inicioSerie.setUTCDate(inicioSerie.getUTCDate() - (diasSerie - 1));
+
+    const todosLosRegistros = await this.prisma.horario_registro.findMany({
+      where: {
+        id_empleado: { in: idsEmpleadosActivos },
+        OR: [
+          { fecha: { gte: inicioDia(inicioSerie), lte: hoyFin } },
+          { fecha: null, entrada: { gte: inicioDia(inicioSerie), lte: hoyFin } },
+        ],
+      },
+      select: { id_empleado: true, entrada: true, id_horario: true, fecha: true },
+    });
+    const snapsSerie = await this.getHorariosPorIds([
+      ...new Set(
+        todosLosRegistros
+          .map((r) => r.id_horario)
+          .filter((x): x is bigint => x !== null),
+      ),
+    ]);
+
+    const regsPorDia = new Map<string, any[]>();
+    for (const reg of todosLosRegistros) {
+      const k = reg.fecha
+        ? this.aFechaKey(reg.fecha)
+        : reg.entrada
+          ? this.aFechaKey(new Date(reg.entrada))
+          : null;
+      if (!k) continue;
+      const lista = regsPorDia.get(k) ?? [];
+      lista.push(reg);
+      regsPorDia.set(k, lista);
+    }
+
+    const hoyKey = this.aFechaKey(hoy);
     const serie: any[] = [];
     for (let i = diasSerie - 1; i >= 0; i--) {
       const fecha = new Date(hoy);
       fecha.setUTCDate(fecha.getUTCDate() - i);
-      const fInicio = inicioDia(fecha);
-      const fFin = finDia(fecha);
-      const regs = await this.prisma.horario_registro.findMany({
-        where: {
-          id_empleado: { in: idsEmpleadosActivos },
-          OR: [
-            { fecha: { gte: fInicio, lte: fFin } },
-            { fecha: null, entrada: { gte: fInicio, lte: fFin } },
-          ],
-        },
-        select: { id_empleado: true, entrada: true, id_horario: true },
-      });
-      const idsH = [
-        ...new Set(
-          regs.map((r) => r.id_horario).filter((x): x is bigint => x !== null),
-        ),
-      ];
-      const snaps = await this.getHorariosPorIds(idsH);
+      const fechaKey = this.aFechaKey(fecha);
+      const regs = regsPorDia.get(fechaKey) ?? [];
+
       let temprano = 0;
       let tardanza = 0;
       const marcaron = new Set<string>();
       for (const reg of regs) {
         if (!reg.entrada) continue;
         marcaron.add(reg.id_empleado.toString());
-        const regla = reglaPara(reg, new Date(reg.entrada), snaps);
-        if (!regla?.es_laborable || !regla.hora_entrada) {
-          temprano++;
-          continue;
-        }
-        const t = this.calcularMinutosTardanza(
-          new Date(reg.entrada).toISOString(),
-          new Date(regla.hora_entrada).toISOString(),
-        );
-        if (t > 0) tardanza++;
+        if (tardanzaDe(reg, snapsSerie) > 0) tardanza++;
         else temprano++;
       }
+
       let falta = 0;
-      const esHoy = fInicio.getTime() === hoyInicio.getTime();
-      if (!esHoy) {
+      if (fechaKey !== hoyKey) {
         for (const idStr of activosSet) {
           const horario = horarioVigentePorEmpleado.get(idStr);
           const regla = horario?.horario_dias?.find(
@@ -1594,54 +1597,37 @@ export class EstadisticasService {
           if (regla?.es_laborable && !marcaron.has(idStr)) falta++;
         }
       }
+
       serie.push({
         periodo:
           periodo === 'mensual'
             ? String(fecha.getUTCDate())
-            : fecha.toLocaleDateString('es-PE', {
-              weekday: 'short',
-              day: 'numeric',
-            }),
+            : fecha.toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' }),
         temprano,
         tardanza,
         falta,
       });
     }
 
+    // ── RECIENTES ─────────────────────────────────────────
     const recientes = registrosHoy.slice(0, 10);
-    const idsRecientes = [...new Set(recientes.map((r) => r.id_empleado))];
     const detalles = await this.prisma.usuario_detalle.findMany({
-      where: { id_empleado: { in: idsRecientes } },
+      where: { id_empleado: { in: [...new Set(recientes.map((r) => r.id_empleado))] } },
       select: { id_empleado: true, nombres: true, apellidos: true },
     });
-    const detallePorId = new Map(
-      detalles.map((d) => [d.id_empleado.toString(), d]),
-    );
+    const detallePorId = new Map(detalles.map((d) => [d.id_empleado.toString(), d]));
     const registrosRecientes = recientes.map((r) => {
-      const regla = reglaPara(
-        r,
-        r.entrada ? new Date(r.entrada) : hoy,
-        snapsHoy,
-      );
-      const t =
-        regla?.hora_entrada && r.entrada
-          ? this.calcularMinutosTardanza(
-            new Date(r.entrada).toISOString(),
-            new Date(regla.hora_entrada).toISOString(),
-          )
-          : 0;
       const det = detallePorId.get(r.id_empleado.toString());
       return {
         id: r.id_empleado.toString(),
         nombre: det ? `${det.nombres} ${det.apellidos}` : 'Empleado',
-        estado: t > 0 ? 'Tardanza' : 'Puntual',
-        hora: r.entrada
-          ? new Date(r.entrada).toISOString().slice(11, 16)
-          : null,
+        estado: tardanzaDe(r, snapsHoy) > 0 ? 'Tardanza' : 'Puntual',
+        hora: r.entrada ? new Date(r.entrada).toISOString().slice(11, 16) : null,
         area: 'General',
       };
     });
 
+    // ── TOP 5 DEL MES ─────────────────────────────────────
     const mes = hoy.getUTCMonth() + 1;
     const anio = hoy.getUTCFullYear();
     const mesInicio = new Date(Date.UTC(anio, mes - 1, 1));
@@ -1656,42 +1642,29 @@ export class EstadisticasService {
       },
       select: { id_empleado: true, entrada: true, id_horario: true },
     });
-    const idsMes = [
+    const snapsMes = await this.getHorariosPorIds([
       ...new Set(
         regsMes.map((r) => r.id_horario).filter((x): x is bigint => x !== null),
       ),
-    ];
-    const snapsMes = await this.getHorariosPorIds(idsMes);
-    const statsPorEmpleado = new Map<
-      string,
-      { puntuales: number; total: number }
-    >();
+    ]);
+    const statsPorEmpleado = new Map<string, { puntuales: number; total: number }>();
     for (const reg of regsMes) {
       if (!reg.entrada) continue;
       const idStr = reg.id_empleado.toString();
-      const regla = reglaPara(reg, new Date(reg.entrada), snapsMes);
-      if (!regla?.hora_entrada) continue;
-      const t = this.calcularMinutosTardanza(
-        new Date(reg.entrada).toISOString(),
-        new Date(regla.hora_entrada).toISOString(),
-      );
       const s = statsPorEmpleado.get(idStr) ?? { puntuales: 0, total: 0 };
       s.total++;
-      if (t === 0) s.puntuales++;
+      if (tardanzaDe(reg, snapsMes) === 0) s.puntuales++;
       statsPorEmpleado.set(idStr, s);
     }
     const ranking = [...statsPorEmpleado.entries()]
       .map(([id, s]) => ({ id, pct: s.total > 0 ? s.puntuales / s.total : 0 }))
       .sort((a, b) => b.pct - a.pct)
       .slice(0, 5);
-    const idsTop = ranking.map((r) => BigInt(r.id));
     const topDetalles = await this.prisma.usuario_detalle.findMany({
-      where: { id_empleado: { in: idsTop } },
+      where: { id_empleado: { in: ranking.map((r) => BigInt(r.id)) } },
       select: { id_empleado: true, nombres: true, apellidos: true },
     });
-    const topPorId = new Map(
-      topDetalles.map((d) => [d.id_empleado.toString(), d]),
-    );
+    const topPorId = new Map(topDetalles.map((d) => [d.id_empleado.toString(), d]));
     const top5Mes = ranking.map((r, idx) => {
       const d = topPorId.get(r.id);
       return {
@@ -1705,12 +1678,17 @@ export class EstadisticasService {
       kpisHoy: {
         empleadosActivos,
         asistenciaPorcentaje,
-        tardanzas: tardanzasHoy,
+        tardanzas: tardanzaHoy,
         ausentes: ausentesHoy,
       },
       serie,
       registrosRecientes,
       top5Mes,
+      desgloseHoy: {
+        temprano: tempranoHoy,
+        tardanza: tardanzaHoy,
+        falta: ausentesHoy,
+      },
     });
   }
 
