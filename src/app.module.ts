@@ -34,6 +34,7 @@ import { CicloModule } from './catalogos/ciclo/ciclo.module';
 import { DistritoModule } from './catalogos/distrito/distrito.module';
 import { ChatModule } from './chat/chat.module';
 import { NoticiasModule } from './noticias/noticias.module';
+import { PracticanteModule } from './practicante/practicante.module';
 
 @Module({
   imports: [
@@ -76,6 +77,7 @@ import { NoticiasModule } from './noticias/noticias.module';
     DistritoModule,
     ChatModule,
     NoticiasModule,
+    PracticanteModule,
   ],
 })
 export class AppModule {}

@@ -27,10 +27,10 @@ export class EmpleadosService {
       usuario_contacto: true,
       usuario_identidad: { include: { doc_identidad: true } },
       usuario_banco: { include: { banco: true } },
-      usuario_hijo: {
-        include: { hijo_documento: { include: { doc_identidad: true } } },
+      usuario_hijo: true,
+      usuario_practicante: {          // ✅✅ ahora SÍ: include dentro de la relación
+        include: { instituto: true, ciclo: true },
       },
-      usuario_practicante: true,
     };
   }
 
@@ -70,6 +70,7 @@ export class EmpleadosService {
       tipoDocumento: u.usuario_identidad?.doc_identidad?.nombre ?? '',
       banco: u.usuario_banco?.banco?.nombre ?? '',
       cci: u.usuario_banco?.cci ?? '',
+      numeroCuenta: u.usuario_banco?.numero_cuenta ?? '',
       creadoPor: (u as any).creado_por ?? null,
       // ✅ Práctica: textos guardados + fallback de instituto por nombre
       practica: u.usuario_practicante
@@ -97,8 +98,9 @@ export class EmpleadosService {
           ? new Date(h.fecha_nacimiento).toISOString().slice(0, 10)
           : null,
         urlDocumento: (h as any).url_documento ?? null,
-        tipoDocumento: h.hijo_documento?.[0]?.doc_identidad?.nombre ?? null,
-        numeroDocumento: h.hijo_documento?.[0]?.numero_documento ?? null,
+        tipoDocumento: h.tipo_documento ?? 'DNI',
+        numeroDocumento: h.numero_documento ?? null,
+        dni: h.numero_documento ?? null,
       })),
     };
   }
@@ -169,23 +171,13 @@ export class EmpleadosService {
       ciclo,
       doc,
     ] = await Promise.all([
-      dto.cargo
-        ? this.prisma.tipo_empleado.findFirst({ where: { nombre: dto.cargo } })
-        : null,
+      this.buscarOCrear(this.prisma.tipo_empleado, dto.cargo),
       dto.horario
         ? this.prisma.horario.findFirst({ where: { nombre: dto.horario } })
         : null,
-      dto.nacionalidad
-        ? this.prisma.nacionalidad.findFirst({
-          where: { nombre: dto.nacionalidad },
-        })
-        : null,
-      dto.distrito
-        ? this.prisma.distrito.findFirst({ where: { nombre: dto.distrito } })
-        : null,
-      dto.banco
-        ? this.prisma.banco.findFirst({ where: { nombre: dto.banco } })
-        : null,
+      this.buscarOCrear(this.prisma.nacionalidad, dto.nacionalidad),
+      this.buscarOCrear(this.prisma.distrito, dto.distrito),
+      this.buscarOCrear(this.prisma.banco, dto.banco),
       dto.institucion
         ? this.prisma.instituto.findFirst({
           where: { nombre: dto.institucion },
@@ -309,8 +301,8 @@ export class EmpleadosService {
           id_empleado: u.id,
           institucion: dto.institucion || '—',
           carrera: dto.carrera || '—',
-          fecha_inicio: ini,
-          fecha_fin: fin,
+          fecha_inicio: new Date(),
+          fecha_fin: dto.practicaFin ? new Date(dto.practicaFin) : null,
           id_instituto: r.instituto?.id ?? null,
           id_carrera: r.carrera?.id ?? null,
           id_ciclo: r.ciclo?.id ?? null,
@@ -321,7 +313,9 @@ export class EmpleadosService {
     // ✅ HIJOS: fecha de nacimiento REAL + foto/PDF
     for (const h of dto.hijos || []) {
       const anio = new Date().getFullYear() - (Number(h.edad) || 0);
-      const hijoCreado = await tx.usuario_hijo.create({
+      const dniHijo = h.dni || h.numeroDocumento || null;
+      const tipoHijo = h.tipoDocumento || 'DNI';
+      await tx.usuario_hijo.create({
         data: {
           id_empleado: u.id,
           nombres: h.nombre || '',
@@ -331,22 +325,10 @@ export class EmpleadosService {
               ? new Date(h.fechaNacimiento || h.fecha_nacimiento)
               : new Date(`${anio}-01-01`),
           url_documento: h.urlDocumento || h.url_documento || null,
-        },
+          tipo_documento: tipoHijo,
+          numero_documento: dniHijo,
+        } as any,
       });
-
-      if (h.dni && h.tipoDocumento) {
-        const docHijo = await tx.doc_identidad.findFirst({
-          where: { nombre: h.tipoDocumento },
-        });
-
-        await tx.hijo_documento.create({
-          data: {
-            id_hijo: hijoCreado.id,
-            id_doc_identidad: docHijo?.id ?? 1,
-            numero_documento: h.dni,
-          },
-        });
-      }
     }
 
     return u;
@@ -495,8 +477,7 @@ export class EmpleadosService {
           update: {
             institucion: dto.institucion || '—',
             carrera: dto.carrera || '—',
-            fecha_inicio: ini,
-            fecha_fin: fin,
+            fecha_fin: dto.practicaFin ? new Date(dto.practicaFin) : null,
             id_instituto: r.instituto?.id ?? null,
             id_carrera: r.carrera?.id ?? null,
             id_ciclo: r.ciclo?.id ?? null,
@@ -505,8 +486,8 @@ export class EmpleadosService {
             id_empleado: bid,
             institucion: dto.institucion || '—',
             carrera: dto.carrera || '—',
-            fecha_inicio: ini,
-            fecha_fin: fin,
+            fecha_inicio: new Date(),
+            fecha_fin: dto.practicaFin ? new Date(dto.practicaFin) : null,
             id_instituto: r.instituto?.id ?? null,
             id_carrera: r.carrera?.id ?? null,
             id_ciclo: r.ciclo?.id ?? null,
@@ -515,23 +496,29 @@ export class EmpleadosService {
       }
 
       // ✅ HIJOS: reemplaza todos, conservando DNI previo si el form no lo trae
+      // ✅ HIJOS: reemplaza todos (borrando primero sus documentos por la FK RESTRICT)
       if (Array.isArray(dto.hijos)) {
         const previos = await tx.usuario_hijo.findMany({
           where: { id_empleado: bid },
           include: { hijo_documento: { include: { doc_identidad: true } } },
         });
         const prevById = new Map(previos.map((p) => [Number(p.id), p]));
+
         if (previos.length) {
           await tx.hijo_documento.deleteMany({
             where: { id_hijo: { in: previos.map((p) => p.id) } },
           });
         }
+
         await tx.usuario_hijo.deleteMany({ where: { id_empleado: bid } });
 
         for (const h of dto.hijos) {
           const prev = prevById.get(Number(h.id));
           const dniFinal =
-            h.dni || prev?.hijo_documento?.[0]?.numero_documento || null;
+            h.dni ||
+            h.numeroDocumento ||
+            prev?.hijo_documento?.[0]?.numero_documento ||
+            null;
           const tipoFinal =
             h.tipoDocumento ||
             prev?.hijo_documento?.[0]?.doc_identidad?.nombre ||
@@ -547,9 +534,12 @@ export class EmpleadosService {
                   ? new Date(h.fechaNacimiento || h.fecha_nacimiento)
                   : null,
               url_documento: h.urlDocumento || h.url_documento || null,
+              tipo_documento: tipoFinal,
+              numero_documento: dniFinal,
             } as any,
           });
 
+          // ✅✅ 3) Y su documento (de donde lee mapEmpleado)
           if (dniFinal) {
             const docHijo = await tx.doc_identidad.findFirst({
               where: { nombre: tipoFinal },
@@ -625,5 +615,17 @@ export class EmpleadosService {
       data: { creado_por: nombre },
     });
     return { ok: true };
+  }
+
+  private async buscarOCrear(modelo: any, nombre?: string): Promise<any | null> {
+    const n = (nombre ?? '').trim();
+    if (!n) return null;
+    const encontrado = await modelo.findFirst({ where: { nombre: n } });
+    if (encontrado) return encontrado;
+    try {
+      return await modelo.create({ data: { nombre: n } });
+    } catch {
+      return null;
+    }
   }
 }

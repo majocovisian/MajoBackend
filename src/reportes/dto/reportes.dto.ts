@@ -6,7 +6,7 @@ import {
   IsNumber,
   IsDateString,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 export class ReporteDiarioDto {
   @IsOptional()
@@ -55,4 +55,21 @@ export class ReporteVentasDto {
   @IsOptional()
   @IsIn(['activo', 'inactivo', 'todos'])
   estadoEmpleados?: string;
+}
+
+export class ReportePracticantesDto {
+  @IsNumber()
+  @Type(() => Number)
+  mes: number;
+
+  @IsNumber()
+  @Type(() => Number)
+  anio: number;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    Array.isArray(value) ? value : value ? [value] : undefined,
+  )
+  @IsArray()
+  empleadosIds?: string[];
 }

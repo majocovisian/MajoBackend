@@ -761,6 +761,46 @@ model usuario_practicante {
   usuario        usuario    @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_practicante_usuario")
 }
 
+model practicante_sesion {
+  id            BigInt    @id @default(autoincrement())
+  id_empleado   BigInt
+  fecha         DateTime  @db.Date
+  inicio        DateTime
+  fin           DateTime?
+  minutos       Int       @default(0)
+  abierta       Boolean   @default(true)
+  origen_cierre String?
+  creado_en     DateTime  @default(now())
+
+  @@index([id_empleado, fecha])
+}
+
+model practicante_resumen_semanal {
+  id             BigInt   @id @default(autoincrement())
+  id_empleado    BigInt
+  semana_inicio  DateTime @db.Date
+  cuota_minutos  Int      @default(2400)
+  trabajados_min Int      @default(0)
+  debidos_min    Int      @default(0)
+  cerrado        Boolean  @default(false)
+
+  @@unique([id_empleado, semana_inicio])
+}
+
+model practicante_resumen_mensual {
+  id             BigInt  @id @default(autoincrement())
+  id_empleado    BigInt
+  anio           Int
+  mes            Int
+  cuota_minutos  Int     @default(9600)
+  trabajados_min Int     @default(0)
+  debidos_min    Int     @default(0)
+  extras_min     Int     @default(0)
+  cerrado        Boolean @default(false)
+
+  @@unique([id_empleado, anio, mes])
+}
+
 model factura_pago {
   id              BigInt    @id @default(autoincrement())
   id_empleado     BigInt

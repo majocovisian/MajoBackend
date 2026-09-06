@@ -107,4 +107,23 @@ export class EmpleadosController {
   reactivar(@Param('id') id: string) {
     return this.service.reactivar(id);
   }
+
+  @Post('foto-perfil')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: (req, file, cb) => {
+          mkdirSync('./uploads/perfil', { recursive: true });
+          cb(null, './uploads/perfil');
+        },
+        filename: (req, file, cb) =>
+          cb(null, `${Date.now()}-${file.originalname.replace(/[^a-zA-Z0-9.\-]/g, '_')}`),
+      }),
+      fileFilter: (req, file, cb) => cb(null, /image\/(png|jpe?g|webp)/.test(file.mimetype)),
+    }),
+  )
+  subirFotoPerfil(@UploadedFile() file: any) {
+    if (!file) throw new BadRequestException('No se recibió imagen');
+    return { url: `/uploads/perfil/${file.filename}` };
+  }
 }

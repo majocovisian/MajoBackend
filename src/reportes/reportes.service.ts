@@ -3,13 +3,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   ReporteDiarioDto,
   ReporteMensualDto,
+  ReportePracticantesDto,
   ReporteVentasDto,
 } from './dto/reportes.dto';
 import * as ExcelJS from 'exceljs';
 
 @Injectable()
 export class ReportesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   private formatTime(date: Date): string {
     const h = String(date.getUTCHours()).padStart(2, '0');
@@ -41,6 +42,22 @@ export class ReportesService {
     const inicioMin = this.getMinutosPeru(inicio);
     const finMin = this.getMinutosPeru(fin);
     return finMin - inicioMin;
+  }
+
+  /* ── Helpers practicante ── */
+  private pFechaKey(d: Date): string {
+    return d.toISOString().slice(0, 10);
+  }
+  private pMinEntre(a: Date, b: Date): number {
+    return Math.max(0, Math.floor((b.getTime() - a.getTime()) / 60000));
+  }
+  private pFmtHoras(min: number): string {
+    const m = Math.max(0, Math.floor(min));
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  }
+  private pEsLaborable(fechaKey: string): boolean {
+    const day = new Date(`${fechaKey}T00:00:00Z`).getUTCDay();
+    return day >= 1 && day <= 5;
   }
 
   async generarReporteDiario(dto: ReporteDiarioDto) {
@@ -564,4 +581,223 @@ export class ReportesService {
     const buffer = await workbook.xlsx.writeBuffer();
     return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   }
+
+    private async crearExcelPracticantes(
+    detalle: any[],
+    resumen: any[],
+    nombreArchivo: string,
+    dto: ReportePracticantesDto,
+  ): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+
+    const estilo = (ws: ExcelJS.Worksheet, cols: any[]) => {
+      ws.columns = cols;
+      ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+      ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+      ws.getRow(1).alignment = { vertical: 'middle', horizontal: 'center' };
+    };
+    const bordear = (ws: ExcelJS.Worksheet) => {
+      ws.eachRow((row, rn) => {
+        if (rn === 1) return;
+        row.eachCell((cell) => {
+          cell.border = {
+            top: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+            bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+            left: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+            right: { style: 'thin', color: { argb: 'FFE5E7EB' } },
+          };
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        });
+      });
+    };
+
+    // Hoja 1: Resumen mensual
+    const wsRes = workbook.addWorksheet('Resumen Mensual');
+    estilo(wsRes, [
+      { header: 'PRACTICANTE', key: 'empleado', width: 35 },
+      { header: 'ASISTENCIAS', key: 'asistencias', width: 13 },
+      { header: 'AUSENCIAS', key: 'ausencias', width: 11 },
+      { header: 'TOTAL HORAS MES', key: 'total', width: 16 },
+      { header: 'HORAS DEBIDAS', key: 'debidas', width: 14 },
+      { header: 'HORAS EXTRAS', key: 'extras', width: 13 },
+      { header: 'HORAS BREAK', key: 'break', width: 12 },
+      { header: 'HORAS ALMUERZO', key: 'almuerzo', width: 15 },
+      { header: 'HORAS BAÑO', key: 'bano', width: 11 },
+    ]);
+    resumen.forEach((r) => wsRes.addRow(r));
+    bordear(wsRes);
+
+    // Hoja 2: Detalle diario
+    const wsDet = workbook.addWorksheet('Detalle Diario');
+    estilo(wsDet, [
+      { header: 'PRACTICANTE', key: 'empleado', width: 35 },
+      { header: 'FECHA', key: 'fecha', width: 12 },
+      { header: 'ESTADO', key: 'estado', width: 11 },
+      { header: 'ENTRADA', key: 'entrada', width: 10 },
+      { header: 'SALIDA', key: 'salida', width: 10 },
+      { header: 'BREAK', key: 'break', width: 9 },
+      { header: 'ALMUERZO', key: 'almuerzo', width: 10 },
+      { header: 'BAÑO', key: 'bano', width: 9 },
+      { header: 'HORAS TRAB.', key: 'trabajado', width: 12 },
+      { header: 'DEBIDAS (MES)', key: 'debidas', width: 13 },
+      { header: 'EXTRAS (MES)', key: 'extras', width: 12 },
+      { header: 'ASIST.', key: 'asistencias', width: 8 },
+      { header: 'AUSEN.', key: 'ausencias', width: 8 },
+    ]);
+    detalle.forEach((r) => {
+      const row = wsDet.addRow(r);
+      if (r.estado === 'AUSENCIA') {
+        row.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF3E0' } }; });
+      } else if (r.estado === 'ASISTIÓ') {
+        row.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F5E9' } }; });
+      }
+    });
+    bordear(wsDet);
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  }
+
+  // ✅✅ BLOQUE F: Reporte practicantes (optimizado: 2 queries, todo lo demás en memoria)
+  async generarReportePracticantes(dto: ReportePracticantesDto) {
+    const inicioMes = new Date(Date.UTC(dto.anio, dto.mes - 1, 1, 0, 0, 0));
+    const finMes = new Date(Date.UTC(dto.anio, dto.mes, 0, 23, 59, 59, 999));
+    const diasMes = new Date(Date.UTC(dto.anio, dto.mes, 0)).getUTCDate();
+    const hoyKey = this.pFechaKey(new Date());
+    const nombreArchivo = `REPORTE_PRACTICANTES_${String(dto.mes).padStart(2, '0')}_${dto.anio}.xlsx`;
+
+    const idsPedidos = (dto.empleadosIds ?? [])
+      .map((id) => { try { return BigInt(id); } catch { return null; } })
+      .filter((x): x is bigint => x !== null);
+
+    // Query 1: practicantes
+    const practicantes = await this.prisma.usuario.findMany({
+      where: {
+        usuario_detalle: { rol: { nombre: 'Practicante' } },
+        ...(idsPedidos.length ? { id: { in: idsPedidos } } : {}),
+      },
+      select: {
+        id: true,
+        usuario_detalle: { select: { nombres: true, apellidos: true } },
+      },
+      orderBy: { usuario_detalle: { nombres: 'asc' } },
+    });
+
+    if (!practicantes.length) {
+      return {
+        buffer: await this.crearExcelPracticantes([], [], nombreArchivo, dto),
+        nombreArchivo,
+      };
+    }
+
+    // Query 2: sesiones del mes
+    const sesiones = await this.prisma.practicante_sesion.findMany({
+      where: {
+        id_empleado: { in: practicantes.map((p) => p.id) },
+        fecha: { gte: inicioMes, lte: finMes },
+      },
+      select: {
+        id_empleado: true, fecha: true, inicio: true, fin: true,
+        minutos: true, abierta: true, origen_cierre: true,
+      },
+      orderBy: [{ id_empleado: 'asc' }, { inicio: 'asc' }],
+    });
+
+    // Agrupa empleado|día en memoria
+    const porDia = new Map<string, any[]>();
+    for (const s of sesiones) {
+      const key = `${s.id_empleado}|${this.pFechaKey(new Date(s.fecha))}`;
+      const arr = porDia.get(key);
+      if (arr) arr.push(s); else porDia.set(key, [s]);
+    }
+
+    const ahora = new Date();
+    const detalle: any[] = [];
+    const resumen: any[] = [];
+
+    for (const p of practicantes) {
+      const nombre =
+        `${p.usuario_detalle?.nombres ?? ''} ${p.usuario_detalle?.apellidos ?? ''}`.trim().toUpperCase();
+
+      let tTrab = 0, tBrk = 0, tAlm = 0, tBano = 0, asistencias = 0, ausencias = 0;
+      const filas: any[] = [];
+
+      for (let dia = 1; dia <= diasMes; dia++) {
+        const fechaKey = `${dto.anio}-${String(dto.mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+        const ss = porDia.get(`${p.id}|${fechaKey}`) ?? [];
+
+        let entrada = 'F', salida = 'F', trab = 0, brk = 0, alm = 0, bano = 0;
+        let estado = 'AUSENCIA';
+
+        if (ss.length) {
+          asistencias++;
+          estado = 'ASISTIÓ';
+          entrada = this.formatTime(ss[0].inicio);
+          const ultima = ss[ss.length - 1];
+          salida = ultima.abierta ? 'EN CURSO' : this.formatTime(ultima.fin);
+
+          for (const s of ss) {
+            trab += s.abierta ? this.pMinEntre(new Date(s.inicio), ahora) : (s.minutos ?? 0);
+          }
+          // Pausas = tiempo entre el fin de una sesión y el inicio de la siguiente
+          for (let i = 0; i < ss.length - 1; i++) {
+            const pausa = this.pMinEntre(new Date(ss[i].fin), new Date(ss[i + 1].inicio));
+            const tipo = String(ss[i].origen_cierre ?? '').toLowerCase();
+            if (tipo === 'break') brk += pausa;
+            else if (tipo === 'almuerzo') alm += pausa;
+            else if (tipo === 'bano') bano += pausa;
+          }
+        } else if (fechaKey === hoyKey) {
+          estado = 'HOY';
+        } else if (fechaKey > hoyKey || !this.pEsLaborable(fechaKey)) {
+          estado = '—';
+        } else {
+          ausencias++;
+        }
+
+        tTrab += trab; tBrk += brk; tAlm += alm; tBano += bano;
+        filas.push({ fechaKey, entrada, salida, brk, alm, bano, trab, estado });
+      }
+
+      const debidas = Math.max(0, 9600 - tTrab); // cuota 160h/mes
+      const extras = Math.max(0, tTrab - 9600);
+
+      for (const f of filas) {
+        detalle.push({
+          empleado: nombre,
+          fecha: f.fechaKey,
+          estado: f.estado,
+          entrada: f.entrada,
+          salida: f.salida,
+          break: this.pFmtHoras(f.brk),
+          almuerzo: this.pFmtHoras(f.alm),
+          bano: this.pFmtHoras(f.bano),
+          trabajado: this.pFmtHoras(f.trab),
+          debidas: this.pFmtHoras(debidas),
+          extras: this.pFmtHoras(extras),
+          asistencias,
+          ausencias,
+        });
+      }
+
+      resumen.push({
+        empleado: nombre,
+        asistencias,
+        ausencias,
+        total: this.pFmtHoras(tTrab),
+        debidas: this.pFmtHoras(debidas),
+        extras: this.pFmtHoras(extras),
+        break: this.pFmtHoras(tBrk),
+        almuerzo: this.pFmtHoras(tAlm),
+        bano: this.pFmtHoras(tBano),
+      });
+    }
+
+    return {
+      buffer: await this.crearExcelPracticantes(detalle, resumen, nombreArchivo, dto),
+      nombreArchivo,
+    };
+  }
+
+  
 }

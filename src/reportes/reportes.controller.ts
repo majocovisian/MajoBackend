@@ -12,11 +12,12 @@ import {
   ReporteDiarioDto,
   ReporteMensualDto,
   ReporteVentasDto,
+  ReportePracticantesDto,
 } from './dto/reportes.dto';
 
 @Controller('reportes')
 export class ReportesController {
-  constructor(private readonly reportesService: ReportesService) {}
+  constructor(private readonly reportesService: ReportesService) { }
 
   @Get('diario')
   @UsePipes(new ValidationPipe({ transform: true }))
@@ -72,6 +73,22 @@ export class ReportesController {
       'Content-Disposition',
       `attachment; filename="${nombreArchivo}"`,
     );
+    res.send(buffer);
+  }
+
+  @Get('practicantes')
+  @UsePipes(new ValidationPipe({ transform: true }))
+  async descargarReportePracticantes(
+    @Query() dto: ReportePracticantesDto,
+    @Res() res: Response,
+  ) {
+    const { buffer, nombreArchivo } =
+      await this.reportesService.generarReportePracticantes(dto);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo}"`);
     res.send(buffer);
   }
 }
