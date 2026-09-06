@@ -44,6 +44,8 @@ export class AuthController {
       apellidos: fullProfile.apellidos,
       url_foto_perfil: fullProfile.photoUrl,
       cargo: fullProfile.cargo,
+      permiso_chat_admin: fullProfile.permiso_chat_admin,
+      es_admin_chat: fullProfile.es_admin_chat,
     };
   }
 
@@ -53,7 +55,7 @@ export class AuthController {
       httpOnly: true,
       secure: false,
       sameSite: 'lax',
-      path: '/', 
+      path: '/',
     });
 
     return { message: 'Sesión cerrada correctamente' };

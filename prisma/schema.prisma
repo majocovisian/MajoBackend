@@ -623,8 +623,6 @@ model usuario {
   bano_turno                                         bano_turno[]
   chat_mensaje                                       chat_mensaje[]            @relation("ChatMensajeRemitente")
   chat_participante                                  chat_participante[]
-  chat_permiso_admin_empleado                        chat_permiso_admin?       @relation("ChatPermisoEmpleado")
-  chat_permiso_admin_otorgante                       chat_permiso_admin[]      @relation("OtorgantePermiso")
   chat_reaccion                                      chat_reaccion[]
   chat_visto                                         chat_visto[]
   chiste                                             chiste[]
@@ -633,6 +631,7 @@ model usuario {
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
   empleado_horario                                   empleado_horario[]
+  es_admin_chat                                      Boolean                   @default(false)
   equipo_supervisor                                  equipo[]                  @relation("equipo_supervisor")
   equipo_miembro                                     equipo_miembro[]
   factura_pago                                       factura_pago[]
@@ -655,10 +654,14 @@ model usuario {
   usuario_hijo                                       usuario_hijo[]
   usuario_identidad                                  usuario_identidad?
   usuario_practicante                                usuario_practicante?
+  permiso_chat_admin                                 Boolean                    @default(false) 
+  fecha_revocacion                                   DateTime?                  @db.Timestamp(6)
+  
 
   @@index([correo_empresarial], map: "idx_usuario_correo")
   @@index([estado], map: "idx_usuario_estado")
   @@index([usuario], map: "idx_usuario_usuario")
+  @@index([es_admin_chat], map: "idx_usuario_es_admin_chat")
 }
 
 model usuario_banco {
@@ -835,6 +838,7 @@ model chat_conversacion {
   id                BigInt              @id @default(autoincrement())
   tipo              String              @default("directo") @db.VarChar(20)
   nombre            String?             @db.VarChar(200)
+  url_avatar        String?             @db.VarChar(500)
   creado_en         DateTime?           @default(now()) @db.Timestamp(6)
   actualizado_en    DateTime?           @default(now()) @db.Timestamp(6)
   chat_mensaje      chat_mensaje[]
@@ -845,46 +849,54 @@ model chat_conversacion {
 }
 
 model chat_participante {
-  id                BigInt            @id @default(autoincrement())
-  id_conversacion   BigInt
-  id_empleado       BigInt
-  rol               String?           @default("miembro") @db.VarChar(20)
-  unido_en          DateTime?         @default(now()) @db.Timestamp(6)
-  chat_conversacion chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_part_conv")
-  usuario           usuario           @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_chat_part_user")
+  id                      BigInt            @id @default(autoincrement())
+  id_conversacion         BigInt
+  id_empleado             BigInt
+  rol                     String            @default("miembro") @db.VarChar(20)
+  activo                  Boolean           @default(true)
+  fijado                  Boolean           @default(false) // Para fijar el chat arriba en la lista
+  notificaciones_activas  Boolean           @default(true)
+  eliminado_para_mi       Boolean           @default(false)
+  fecha_eliminacion       DateTime?         @db.Timestamp(6)
+  unido_en                DateTime          @default(now()) @db.Timestamp(6)
+  ultimo_mensaje_leido_id BigInt?
+  
+  conversacion            chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_part_conv")
+  usuario                 usuario           @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_chat_part_user")
 
   @@unique([id_conversacion, id_empleado], map: "unique_chat_participante")
-  @@index([id_empleado], map: "idx_chat_part_empleado")
+  @@index([id_empleado, activo, eliminado_para_mi], map: "idx_chat_part_lista_usuario")
 }
 
 model chat_mensaje {
   id                BigInt            @id @default(autoincrement())
   id_conversacion   BigInt
   id_remitente      BigInt
-  texto             String?
+  texto             String?           @db.Text
   editado           Boolean           @default(false)
   editado_en        DateTime?         @db.Timestamp(6)
   anulado           Boolean           @default(false)
-  fijado            Boolean           @default(false)
+  fijado_en         DateTime?         @db.Timestamp(6)
   id_respuesta_a    BigInt?
-  creado_en         DateTime?         @default(now()) @db.Timestamp(6)
-  chat_adjunto      chat_adjunto[]
-  chat_conversacion chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_msg_conv")
-  respuesta_a       chat_mensaje?     @relation("Respuestas", fields: [id_respuesta_a], references: [id], map: "fk_chat_msg_respuesta")
-  respuestas        chat_mensaje[]    @relation("Respuestas")
+  creado_en         DateTime          @default(now()) @db.Timestamp(6)
+  respuesta_original_eliminada Boolean      @default(false)
+  conversacion      chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_msg_conv")
   remitente         usuario           @relation("ChatMensajeRemitente", fields: [id_remitente], references: [id], map: "fk_chat_msg_user")
-  chat_reaccion     chat_reaccion[]
+  respuesta_a       chat_mensaje?     @relation("Respuestas", fields: [id_respuesta_a], references: [id], onDelete: SetNull, map: "fk_chat_msg_respuesta")
+  respuestas        chat_mensaje[]    @relation("Respuestas")
+  adjuntos          chat_adjunto[]
+  reacciones        chat_reaccion[]
 
-  @@index([id_conversacion, creado_en], map: "idx_chat_msg_conv_fecha")
+  @@index([id_conversacion, creado_en(sort: Desc)], map: "idx_chat_msg_conv_fecha")
+  @@index([creado_en], map: "idx_chat_msg_creado_en")
   @@index([id_remitente], map: "idx_chat_msg_remitente")
-  @@index([fijado], map: "idx_chat_msg_fijado", where: raw("(fijado = true)"))
 }
 
 model chat_adjunto {
   id           BigInt       @id @default(autoincrement())
   id_mensaje   BigInt
   nombre       String       @db.VarChar(255)
-  tipo         String       @db.VarChar(50)
+  tipo         String       @db.VarChar(255)
   url          String       @db.VarChar(500)
   size         String?      @db.VarChar(50)
   creado_en    DateTime?    @default(now()) @db.Timestamp(6)
@@ -902,16 +914,6 @@ model chat_visto {
   usuario           usuario           @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_chat_visto_user")
 
   @@unique([id_conversacion, id_empleado], map: "unique_chat_visto")
-}
-
-model chat_permiso_admin {
-  id_empleado  BigInt    @id
-  otorgado_por BigInt
-  creado_en    DateTime? @default(now()) @db.Timestamp(6)
-  empleado     usuario   @relation("ChatPermisoEmpleado", fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_chat_perm_empleado")
-  otorgante    usuario   @relation("OtorgantePermiso", fields: [otorgado_por], references: [id], map: "fk_chat_perm_otorgante")
-
-  @@index([otorgado_por], map: "idx_chat_perm_otorgante")
 }
 
 model chat_reaccion {

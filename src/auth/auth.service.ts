@@ -31,14 +31,19 @@ export class AuthService {
         throw error;
       }
 
-      const columnas = (await this.prisma.$queryRaw<Array<{ column_name: string }>>`
+      const columnas =
+        (await this.prisma.$queryRaw<Array<{ column_name: string }>>`
         SELECT column_name
         FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'usuario'
       `) ?? [];
 
       const nombres = columnas.map((c) => c.column_name);
-      const lookupField = nombres.includes('usuario') ? 'usuario' : nombres.includes('correo_empresarial') ? 'correo_empresarial' : null;
+      const lookupField = nombres.includes('usuario')
+        ? 'usuario'
+        : nombres.includes('correo_empresarial')
+          ? 'correo_empresarial'
+          : null;
 
       if (!lookupField) {
         throw new UnauthorizedException(
@@ -163,6 +168,8 @@ export class AuthService {
       apellidos: user?.usuario_detalle?.apellidos ?? '',
       photoUrl: photoUrl,
       cargo: user?.usuario_detalle?.tipo_empleado?.nombre ?? null,
+      permiso_chat_admin: user?.permiso_chat_admin ?? false,
+      es_admin_chat: user?.es_admin_chat ?? false,
     };
   }
 }

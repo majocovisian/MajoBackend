@@ -1,152 +1,201 @@
 import {
-  Body,
   Controller,
-  Delete,
   Get,
-  Param,
-  Patch,
   Post,
-  UploadedFiles,
-  UseGuards,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Query,
+  UploadedFile,
   UseInterceptors,
+  BadRequestException,
+  ParseIntPipe,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-import { mkdirSync } from 'fs';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { extname, join } from 'path';
 import { ChatService } from './chat.service';
-import { CrearMensajeDto } from './dto/create-chat.dto';
-import { EditarMensajeDto } from './dto/update-chat.dto';
+import { CrearConversacionDto } from './dto/crear-conversacion.dto';
+import { CrearMensajeDto } from './dto/crear-mensaje.dto';
+import { EditarGrupoDto } from './dto/editar-grupo.dto';
+import { AgregarMiembrosDto } from './dto/agregar-miembros.dto';
+import { ConfigurarChatDto } from './dto/configurar-chat.dto';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+
+const ALLOWED_EXTENSIONS =
+  /\.(jpg|jpeg|png|gif|webp|bmp|svg|ico|tiff|jfif|mp3|wav|ogg|webm|m4a|aac|flac|wma|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i;
+const BLOCKED_EXTENSIONS = /\.(mp4|avi|mov|wmv|flv|mkv|3gp)$/i;
 
 const storage = diskStorage({
-  destination: (req, file, cb) => {
-    mkdirSync('./uploads/chat', { recursive: true });
-    cb(null, './uploads/chat');
+  destination: join(process.cwd(), 'uploads', 'chat'),
+  filename: (_req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const ext = extname(file.originalname);
+    cb(null, `chat_${uniqueSuffix}${ext}`);
   },
-  filename: (req, file, cb) =>
-    cb(
-      null,
-      `${Date.now()}-${file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_')}`,
-    ),
 });
+
+function fileFilter(_req: any, file: any, cb: any) {
+  if (BLOCKED_EXTENSIONS.test(file.originalname)) {
+    return cb(
+      new BadRequestException('No se permiten archivos de video'),
+      false,
+    );
+  }
+  if (!ALLOWED_EXTENSIONS.test(file.originalname)) {
+    return cb(new BadRequestException('Tipo de archivo no permitido.'), false);
+  }
+  cb(null, true);
+}
 
 @Controller('chat')
 export class ChatController {
-  constructor(private readonly service: ChatService) {}
+  constructor(private chatService: ChatService) {}
 
-  @UseGuards(JwtAuthGuard)
-  @Get('contactos')
-  contactos(@CurrentUser() user: any) {
-    return this.service.getContactos(Number(user.id));
+  @Post('upload')
+  @UseInterceptors(
+    FileInterceptor('archivo', {
+      storage,
+      fileFilter,
+      limits: { fileSize: 25 * 1024 * 1024 },
+    }),
+  )
+  async subirArchivo(@UploadedFile() file: Express.Multer.File) {
+    if (!file) throw new BadRequestException('No se recibió ningún archivo');
+    return {
+      nombre: file.originalname,
+      tipo: file.mimetype,
+      url: `/uploads/chat/${file.filename}`,
+      size: file.size.toString(),
+    };
   }
 
-  @UseGuards(JwtAuthGuard)
+  // ✅ Usa @CurrentUser() en lugar de body.idEmpleado
+  @Post('conversaciones')
+  async crearConversacion(
+    @Body() dto: CrearConversacionDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.crearConversacion(dto, user.id_empleado);
+  }
+
+  // ✅ Extrae usuario del token, ignora query params
   @Get('conversaciones')
-  conversaciones(@CurrentUser() user: any) {
-    return this.service.getConversaciones(Number(user.id));
+  async obtenerConversaciones(@CurrentUser() user: JwtPayload) {
+    return this.chatService.obtenerConversaciones(user.id_empleado);
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Post('conversaciones/start')
-  start(@CurrentUser() user: any, @Body() body: { userId: number }) {
-    return this.service.startConversation(Number(user.id), Number(body.userId));
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('grupos')
-  crearGrupo(
-    @CurrentUser() user: any,
-    @Body() body: { nombre: string; miembroIds: number[] },
-  ) {
-    return this.service.crearGrupo(
-      Number(user.id),
-      body.nombre,
-      body.miembroIds,
-    );
-  }
-
-  @UseGuards(JwtAuthGuard)
+  // ✅ Valida permiso por token, no por idEmpleado en URL/query
   @Get('conversaciones/:id/mensajes')
-  mensajes(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.service.getMensajes(Number(id), Number(user.id));
+  async obtenerMensajes(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('page') page = 1,
+    @Query('limit') limit = 50,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.obtenerMensajes(id, user.id_empleado, page, limit);
   }
 
-  @UseGuards(JwtAuthGuard)
+  // ✅ Sin idEmpleado en body
   @Post('mensajes')
-  crear(
-    @CurrentUser() user: any,
-    @Body() dto: CrearMensajeDto & { id_respuesta_a?: number },
+  async enviarMensajeRest(
+    @Body() dto: CrearMensajeDto,
+    @CurrentUser() user: JwtPayload,
   ) {
-    return this.service.crearMensaje(
-      Number(user.id),
-      dto.conversacionId,
-      dto.texto ?? '',
-      dto.adjuntos ?? [],
-      dto.id_respuesta_a,
+    return this.chatService.enviarMensaje(dto, user.id_empleado);
+  }
+
+  @Put('grupos/:id')
+  async editarGrupo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: EditarGrupoDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.editarGrupo(id, dto, user.id_empleado);
+  }
+
+  @Post('grupos/:id/miembros')
+  async agregarMiembros(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AgregarMiembrosDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.agregarMiembrosGrupo(id, dto, user.id_empleado);
+  }
+
+  @Delete('grupos/:id/miembros/:idMiembro')
+  async expulsarMiembro(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idMiembro', ParseIntPipe) idMiembro: number,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.expulsarMiembroGrupo(
+      id,
+      idMiembro,
+      user.id_empleado,
     );
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Patch('mensajes/:id')
-  editar(
-    @Param('id') id: string,
-    @CurrentUser() user: any,
-    @Body() dto: EditarMensajeDto,
+  @Post('grupos/:id/salir')
+  async salirDelGrupo(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: JwtPayload,
   ) {
-    return this.service.editarMensaje(Number(id), dto.texto, Number(user.id));
+    return this.chatService.salirDelGrupo(id, user.id_empleado);
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Patch('mensajes/:id/anular')
-  anular(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.service.anularMensaje(Number(id), Number(user.id));
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('mensajes/:id')
-  eliminar(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.service.eliminarMensaje(Number(id), Number(user.id));
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('mensajes/:id/fijar')
-  fijar(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.service.toggleFijarMensaje(Number(id), Number(user.id));
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('mensajes/:id/reaccionar')
-  reaccionar(
-    @Param('id') id: string,
-    @CurrentUser() user: any,
-    @Body() body: { emoji: string },
+  @Put('conversaciones/:id/fijar')
+  async configurarFijado(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ConfigurarChatDto,
+    @CurrentUser() user: JwtPayload,
   ) {
-    return this.service.reaccionarMensaje(
-      Number(id),
-      body.emoji,
-      Number(user.id),
+    return this.chatService.configurarFijado(id, user.id_empleado, dto.valor);
+  }
+
+  @Put('conversaciones/:id/notificaciones')
+  async configurarNotificaciones(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ConfigurarChatDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.configurarNotificaciones(
+      id,
+      user.id_empleado,
+      dto.valor,
     );
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Post('permiso-admin/:empleadoId')
-  permiso(
-    @Param('empleadoId') empleadoId: string,
-    @CurrentUser() user: any,
-    @Body() body: { activo: boolean },
+  // Estas rutas SÍ reciben ID externo porque son acciones de admin sobre OTROS usuarios
+  @Put('admin/permiso/:idEmpleado')
+  async cambiarPermisoChatAdmin(
+    @Param('idEmpleado', ParseIntPipe) idEmpleado: number,
+    @Body() dto: ConfigurarChatDto,
   ) {
-    return this.service.togglePermisoAdmin(
-      Number(empleadoId),
-      Number(user.id),
-      Boolean(body.activo),
-    );
+    return this.chatService.cambiarPermisoChatAdmin(idEmpleado, dto.valor);
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Post('adjuntos')
-  @UseInterceptors(FilesInterceptor('files', 10, { storage }))
-  subir(@UploadedFiles() files: any[]) {
-    return this.service.guardarAdjuntos(files);
+  @Post('admin/otorgar')
+  async otorgarPermisoAdmin(@Body() body: { id_empleado: number }) {
+    return this.chatService.otorgarPermisoAdmin(body.id_empleado);
+  }
+
+  @Post('admin/revocar')
+  async revocarPermisoAdmin(@Body() body: { id_empleado: number }) {
+    return this.chatService.revocarPermisoAdmin(body.id_empleado);
+  }
+
+  // ✅ Verifica al usuario autenticado actual, no necesita query param
+  @Get('admin/verificar')
+  async verificarAdmin(@CurrentUser() user: JwtPayload) {
+    const esAdmin = await this.chatService.esAdmin(user.id_empleado);
+    return { esAdmin };
+  }
+
+  @Get('usuarios')
+  async obtenerUsuariosChat() {
+    return this.chatService.obtenerUsuariosChat();
   }
 }
