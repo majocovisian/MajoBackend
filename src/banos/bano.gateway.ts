@@ -20,14 +20,15 @@ import { BanosService } from './banos.service';
   transports: ['websocket'],
 })
 export class BanoGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer() server: Server;
 
   constructor(
     private readonly jwtService: JwtService,
     @Inject(forwardRef(() => BanosService))
     private readonly banosService: BanosService,
-  ) { }
+  ) {}
 
   afterInit() {
     console.log('[WS Baños] Gateway /banos inicializado');

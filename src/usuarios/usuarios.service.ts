@@ -365,36 +365,51 @@ export class UsuariosService {
   async getAllEmpleadosParaReportes() {
     const employees = await this.prisma.usuario.findMany({
       where: {
-        usuario_detalle: {
-          rol: {
-            nombre: {
-              not: 'ADMIN',
-              notIn: ROLES_SUPERVISORES,
-            },
-          },
-        },
+        estado: ESTADOS_USUARIO.ACTIVO,
       },
-      include: {
+      select: {
+        id: true,
+        usuario: true,
+        estado: true,
+        ultimo_login: true,
+        creado_en: true,
+        permiso_chat_admin: true, // 🔥 ESTO ERA LO QUE FALTABA
+        es_admin_chat: true, // 🔥 Útil para el filtro de Admins
         usuario_detalle: {
-          select: { nombres: true, apellidos: true },
+          select: {
+            nombres: true,
+            apellidos: true,
+            url_foto_perfil: true,
+            rol: { select: { nombre: true } },
+            tipo_empleado: { select: { nombre: true } },
+          },
         },
       },
       orderBy: {
         usuario_detalle: { nombres: 'asc' },
       },
     });
+
     return employees.map((e) => ({
       id: Number(e.id),
       codigo: e.usuario,
+      nombres: e.usuario_detalle?.nombres || '',
+      apellidos: e.usuario_detalle?.apellidos || '',
       nombre:
         `${e.usuario_detalle?.nombres || ''} ${e.usuario_detalle?.apellidos || ''}`
           .trim()
           .toUpperCase(),
+      url_foto_perfil: e.usuario_detalle?.url_foto_perfil || DEFAULT_AVATAR_URL,
+      rol: e.usuario_detalle?.rol?.nombre || '',
+      tipo_empleado: e.usuario_detalle?.tipo_empleado?.nombre || '',
       puesto: '',
       campania: '',
       estado: e.estado || 'activo',
       productividad: 0,
+      ultimo_login: e.ultimo_login?.toISOString() || null,
       fechaRegistro: e.creado_en?.toISOString() || '',
+      permiso_chat_admin: e.permiso_chat_admin || false, // 🔥 DEVUELVE EL CAMPO
+      es_admin_chat: e.es_admin_chat || false, // 🔥 DEVUELVE EL CAMPO
     }));
   }
 }

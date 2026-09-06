@@ -1,6 +1,6 @@
-// src/app.module.ts
-import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
+import { Module, OnModuleInit } from '@nestjs/common';
+import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
+import { CronJob } from 'cron';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
@@ -34,6 +34,7 @@ import { CicloModule } from './catalogos/ciclo/ciclo.module';
 import { DistritoModule } from './catalogos/distrito/distrito.module';
 import { ChatModule } from './chat/chat.module';
 import { NoticiasModule } from './noticias/noticias.module';
+import { ChatService } from './chat/chat.service';
 
 @Module({
   imports: [
@@ -42,9 +43,7 @@ import { NoticiasModule } from './noticias/noticias.module';
       isGlobal: true,
       envFilePath: '.env',
     }),
-
     PrismaModule,
-
     AuthModule,
     UsuariosModule,
     CampanasModule,
@@ -78,4 +77,17 @@ import { NoticiasModule } from './noticias/noticias.module';
     NoticiasModule,
   ],
 })
-export class AppModule {}
+export class AppModule implements OnModuleInit {
+  constructor(
+    private schedulerRegistry: SchedulerRegistry,
+    private chatService: ChatService,
+  ) {}
+
+  onModuleInit() {
+    const job = new CronJob('0 3 * * *', async () => {
+      await this.chatService.borrarMensajesAntiguos();
+    });
+    this.schedulerRegistry.addCronJob('borrarMensajesAntiguos', job);
+    job.start();
+  }
+}

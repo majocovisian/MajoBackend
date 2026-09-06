@@ -1,21 +1,21 @@
 import {
-  IsArray,
-  IsInt,
-  IsOptional,
   IsString,
+  IsOptional,
+  IsInt,
+  IsArray,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
-export class AdjuntoDto {
+export class CrearAdjuntoDto {
   @IsString()
-  name!: string;
+  nombre: string;
 
   @IsString()
-  type!: string;
+  tipo: string;
 
   @IsString()
-  url!: string;
+  url: string;
 
   @IsOptional()
   @IsString()
@@ -25,20 +25,20 @@ export class AdjuntoDto {
 export class CrearMensajeDto {
   @Type(() => Number)
   @IsInt()
-  conversacionId!: number;
+  id_conversacion: number;
 
-  @IsOptional()
   @IsString()
+  @IsOptional()
   texto?: string;
 
-  @IsOptional()
   @Type(() => Number)
   @IsInt()
+  @IsOptional()
   id_respuesta_a?: number;
 
-  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => AdjuntoDto)
-  adjuntos?: AdjuntoDto[];
+  @Type(() => CrearAdjuntoDto)
+  @IsOptional()
+  adjuntos?: CrearAdjuntoDto[];
 }

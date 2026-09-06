@@ -18,7 +18,7 @@ export class BanosService {
     @Inject(forwardRef(() => BanoGateway))
     private readonly gateway: BanoGateway,
     private readonly estadisticasGateway: EstadisticasGateway,
-  ) { }
+  ) {}
 
   private configCache: { data: Record<string, number>; exp: number } | null =
     null;
@@ -217,12 +217,12 @@ export class BanosService {
       ocupado_por:
         b.bano_turno.length > 0
           ? {
-            id: b.bano_turno[0].id_empleado.toString(),
-            nombres: b.bano_turno[0].usuario.usuario_detalle?.nombres ?? '',
-            apellidos:
-              b.bano_turno[0].usuario.usuario_detalle?.apellidos ?? '',
-            hora_inicio: b.bano_turno[0].hora_inicio,
-          }
+              id: b.bano_turno[0].id_empleado.toString(),
+              nombres: b.bano_turno[0].usuario.usuario_detalle?.nombres ?? '',
+              apellidos:
+                b.bano_turno[0].usuario.usuario_detalle?.apellidos ?? '',
+              hora_inicio: b.bano_turno[0].hora_inicio,
+            }
           : null,
       bano_turno: undefined,
     }));
@@ -397,20 +397,18 @@ export class BanosService {
     let usadoTotalSegundos = 0;
     for (const t of turnosHoy) {
       const inicio = new Date(t.hora_inicio).getTime();
-      const fin = t.hora_fin
-        ? new Date(t.hora_fin).getTime()
-        : ahora.getTime();
+      const fin = t.hora_fin ? new Date(t.hora_fin).getTime() : ahora.getTime();
       usadoTotalSegundos += Math.max(0, Math.floor((fin - inicio) / 1000));
     }
 
     const turnoActivoSegundos = turnoActivo
       ? Math.max(
-        0,
-        Math.floor(
-          (ahora.getTime() - new Date(turnoActivo.hora_inicio).getTime()) /
-          1000,
-        ),
-      )
+          0,
+          Math.floor(
+            (ahora.getTime() - new Date(turnoActivo.hora_inicio).getTime()) /
+              1000,
+          ),
+        )
       : null;
 
     const limiteSegundos = limite * 60;

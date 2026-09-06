@@ -2,562 +2,926 @@ import {
   Injectable,
   ForbiddenException,
   NotFoundException,
+  BadRequestException,
+  Inject,
+  forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { ChatGateway } from './chat.gateway';
+import { CrearMensajeDto } from './dto/crear-mensaje.dto';
+import { CrearConversacionDto } from './dto/crear-conversacion.dto';
+import { ActualizarMensajeDto } from './dto/actualizar-mensaje.dto';
+import { EditarGrupoDto } from './dto/editar-grupo.dto';
+import { AgregarMiembrosDto } from './dto/agregar-miembros.dto';
 import { Cron, CronExpression } from '@nestjs/schedule';
-
-const BACKEND_URL = process.env.BACKEND_PUBLIC_URL ?? 'http://localhost:3000';
-
-// Helper para convertir rutas relativas a absolutas
-const toAbsolute = (p?: string | null) =>
-  p
-    ? p.startsWith('http')
-      ? p
-      : `${BACKEND_URL}${p.startsWith('/') ? '' : '/'}${p}`
-    : '';
-
-// Helper para formatear hora
-const fmtHora = (d: Date) =>
-  new Date(d).toLocaleTimeString('es-PE', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+import { ChatGateway } from './chat.gateway';
+import { serializarBigInt } from '../common/utils/bigint.util';
 
 @Injectable()
 export class ChatService {
   constructor(
     private prisma: PrismaService,
-    private gateway: ChatGateway,
-  ) { }
+    @Inject(forwardRef(() => ChatGateway))
+    private chatGateway: ChatGateway,
+  ) {}
 
-  // Limpieza automática de mensajes antiguos (7 días)
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
-  async limpiarMensajesAntiguos() {
-    const hace7Dias = new Date();
-    hace7Dias.setDate(hace7Dias.getDate() - 7);
-    await this.prisma.chat_mensaje.deleteMany({
-      where: { creado_en: { lt: hace7Dias } },
-    });
+  private toBigInt(value: number | string): bigint {
+    return BigInt(Number(value));
   }
 
-  private async getMiRol(userId: number): Promise<string> {
-    const user = await this.prisma.usuario_detalle.findUnique({
-      where: { id_empleado: BigInt(userId) },
-      include: { rol: true },
-    });
-    return user?.rol?.nombre ?? 'Empleado';
+  private normalizarUrlAdjunto(url: string): string {
+    if (!url) return url;
+    if (/^https?:\/\//i.test(url)) return url;
+    let limpio = url
+      .replace(/^\/?api\//i, '')
+      .replace(/^public\//i, '')
+      .replace(/\\/g, '/');
+    if (!limpio.startsWith('/')) limpio = '/' + limpio;
+    if (!limpio.startsWith('/uploads')) {
+      limpio =
+        '/uploads' + (limpio.startsWith('/chat') ? limpio : '/chat' + limpio);
+    }
+    return limpio;
   }
 
-  private async getParticipantesIds(conversacionId: bigint): Promise<number[]> {
-    const parts = await this.prisma.chat_participante.findMany({
-      where: { id_conversacion: conversacionId },
-      select: { id_empleado: true },
-    });
-    return parts.map((p) => Number(p.id_empleado));
-  }
+  async crearConversacion(dto: CrearConversacionDto, idCreador: number) {
+    if (!dto.participantes || dto.participantes.length === 0) {
+      throw new BadRequestException(
+        'Debes seleccionar al menos un participante',
+      );
+    }
 
-  private async ensureDirecta(me: bigint, otro: bigint) {
-    const mias = await this.prisma.chat_conversacion.findMany({
-      where: {
-        tipo: 'directo',
-        chat_participante: { some: { id_empleado: me } },
-      },
-      include: { chat_participante: true },
-    });
-    const found = mias.find((c) =>
-      c.chat_participante.some((p) => p.id_empleado === otro),
+    // Normalizar participantes: asegurar que el creador esté y eliminar duplicados
+    const participantesUnicos = Array.from(
+      new Set([idCreador, ...(dto.participantes || [])]),
     );
-    if (found) return found;
-    return this.prisma.chat_conversacion.create({
-      data: {
-        tipo: 'directo',
-        chat_participante: {
-          create: [{ id_empleado: me }, { id_empleado: otro }],
-        },
-      },
-      include: { chat_participante: true },
-    });
-  }
 
-  /**
-   * OBTENER CONTACTOS (DIRECTORIO)
-   * Lógica actualizada:
-   * - Admin: Ve a todos.
-   * - Supervisor: Ve a todos.
-   * - Empleado: Ve a todos MENOS Admins (salvo permiso).
-   */
-  async getContactos(userId: number) {
-    const [usuarios, permisos] = await Promise.all([
-      this.prisma.usuario.findMany({
-        where: { estado: 'activo' },
+    if (participantesUnicos.length < 2 && dto.tipo === 'directo') {
+      throw new BadRequestException(
+        'Un chat directo requiere al menos 2 participantes',
+      );
+    }
+
+    // LÓGICA ANTI-DUPLICADOS PARA CHATS DIRECTOS
+    if (dto.tipo === 'directo' && participantesUnicos.length === 2) {
+      const idsOrdenados = participantesUnicos
+        .map((id) => this.toBigInt(id))
+        .sort((a, b) => Number(a - b));
+
+      const posiblesChats = await this.prisma.chat_conversacion.findMany({
+        where: {
+          tipo: 'directo',
+          chat_participante: {
+            some: {
+              id_empleado: { in: idsOrdenados },
+              activo: true,
+            },
+          },
+        },
         include: {
-          usuario_detalle: { include: { rol: true, tipo_empleado: true } },
-          usuario_contacto: true,
+          chat_participante: {
+            where: { activo: true },
+            select: { id_empleado: true },
+          },
         },
-      }),
-      this.prisma.chat_permiso_admin.findMany(),
-    ]);
+      });
 
-    // Filtramos al propio usuario
-    const otros = usuarios.filter((u) => Number(u.id) !== userId);
+      const chatExistente = posiblesChats.find((chat) => {
+        const participantesChat = chat.chat_participante
+          .map((p) => Number(p.id_empleado))
+          .sort((a, b) => a - b);
 
-    // Obtenemos el rol del usuario actual
-    const miUsuario = usuarios.find((u) => Number(u.id) === userId);
-    const miRol = miUsuario?.usuario_detalle?.rol?.nombre ?? 'Empleado';
+        const participantesBusqueda = idsOrdenados
+          .map((id) => Number(id))
+          .sort((a, b) => a - b);
 
-    // Set de IDs que tienen permiso para hablar con admin
-    const permisoSet = new Set(permisos.map((p) => Number(p.id_empleado)));
+        return (
+          JSON.stringify(participantesChat) ===
+          JSON.stringify(participantesBusqueda)
+        );
+      });
 
-    // Función auxiliar para mapear usuario a formato de contacto frontend
-    const mapContacto = (u: any, canalSugerido: string) => ({
-      id: String(u.id),
-      userId: Number(u.id),
-      nombre:
-        `${u.usuario_detalle?.nombres ?? ''} ${u.usuario_detalle?.apellidos ?? ''}`.trim() ||
-        u.usuario,
-      avatar: toAbsolute(u.usuario_detalle?.url_foto_perfil),
-      tipo:
-        u.usuario_detalle?.rol?.nombre === 'Admin'
-          ? 'admin'
-          : u.usuario_detalle?.rol?.nombre === 'Supervisor'
-            ? 'supervisor'
-            : 'empleado', // Incluye Empleados y Practicantes
-      canal: canalSugerido,
-      cargo: u.usuario_detalle?.tipo_empleado?.nombre ?? undefined,
-      email:
-        u.usuario_contacto?.correo_personal ??
-        u.correo_empresarial ??
-        undefined,
-      puedeHablarConAdmin: permisoSet.has(Number(u.id)),
-      online: true, // En producción esto vendría del Gateway
-    });
-
-    const contactos: any[] = [];
-
-    // --- LÓGICA DE FILTRADO POR ROL ---
-
-    if (miRol === 'Admin') {
-      // 1. ADMIN: Ve a TODOS
-      for (const u of otros) {
-        contactos.push(mapContacto(u, 'administracion'));
-      }
-    } else if (miRol === 'Supervisor') {
-      // 2. SUPERVISOR: Ve a TODOS
-      for (const u of otros) {
-        const rolOtro = u.usuario_detalle?.rol?.nombre;
-        let canal = 'equipo';
-        if (rolOtro === 'Admin') canal = 'administracion';
-        else if (rolOtro === 'Supervisor') canal = 'supervision';
-
-        contactos.push(mapContacto(u, canal));
-      }
-    } else {
-      // 3. EMPLEADO / PRACTICANTE: Ve a todos MENOS Admins (salvo permiso)
-      for (const u of otros) {
-        const rolOtro = u.usuario_detalle?.rol?.nombre;
-
-        // Si el otro es Admin
-        if (rolOtro === 'Admin') {
-          // Solo agregar si YO (el empleado actual) tengo permiso
-          if (permisoSet.has(userId)) {
-            contactos.push(mapContacto(u, 'administracion'));
-          }
-          continue; // Saltar al siguiente
-        }
-
-        // Si es Supervisor, Empleado o Practicante -> Agregar siempre
-        let canal = 'equipo';
-        if (rolOtro === 'Supervisor') canal = 'supervision';
-
-        contactos.push(mapContacto(u, canal));
+      if (chatExistente) {
+        return this.prisma.chat_conversacion.findUnique({
+          where: { id: chatExistente.id },
+          include: {
+            chat_participante: {
+              include: {
+                usuario: {
+                  select: {
+                    id: true,
+                    usuario: true,
+                    ultimo_login: true,
+                    usuario_detalle: {
+                      select: {
+                        nombres: true,
+                        apellidos: true,
+                        url_foto_perfil: true,
+                        fecha_ingreso: true,
+                        rol: { select: { nombre: true } },
+                        tipo_empleado: { select: { nombre: true } },
+                      },
+                    },
+                    equipo_miembro: {
+                      select: { equipo: { select: { nombre: true } } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        });
       }
     }
 
-    return { miId: userId, contactos };
-  }
-
-  async getConversaciones(userId: number) {
-    const me = BigInt(userId);
-    const [partes, usuarios] = await Promise.all([
-      this.prisma.chat_participante.findMany({
-        where: { id_empleado: me },
-        include: {
-          chat_conversacion: {
-            include: {
-              chat_participante: true,
-              chat_mensaje: {
-                orderBy: { creado_en: 'desc' },
-                take: 1,
-                include: { chat_adjunto: true, chat_reaccion: true },
+    // CREAR NUEVO SI NO EXISTE O ES GRUPO
+    const resultado = await this.prisma.chat_conversacion.create({
+      data: {
+        tipo: dto.tipo,
+        nombre: dto.nombre,
+        url_avatar: dto.url_avatar,
+        chat_participante: {
+          create: participantesUnicos.map((idEmpleado, index) => ({
+            id_empleado: this.toBigInt(idEmpleado),
+            rol: dto.tipo === 'grupo' && index === 0 ? 'admin' : 'miembro',
+          })),
+        },
+      },
+      include: {
+        chat_participante: {
+          include: {
+            usuario: {
+              select: {
+                id: true,
+                usuario: true,
+                ultimo_login: true,
+                usuario_detalle: {
+                  select: {
+                    nombres: true,
+                    apellidos: true,
+                    url_foto_perfil: true,
+                    fecha_ingreso: true,
+                    rol: { select: { nombre: true } },
+                    tipo_empleado: { select: { nombre: true } },
+                  },
+                },
+                equipo_miembro: {
+                  select: { equipo: { select: { nombre: true } } },
+                },
               },
             },
           },
         },
-      }),
-      this.prisma.usuario.findMany({
-        include: { usuario_detalle: { include: { rol: true } } },
-      }),
-    ]);
-
-    const byId = new Map(usuarios.map((u) => [Number(u.id), u]));
-    const result: any[] = [];
-
-    for (const p of partes) {
-      const conv = p.chat_conversacion;
-      const ultimo = conv.chat_mensaje?.[0];
-
-      // Nota: Si quieres ver chats vacíos en la lista, comenta la siguiente línea
-      if (!ultimo) continue;
-
-      const otroId =
-        conv.tipo === 'directo'
-          ? conv.chat_participante.find((x) => x.id_empleado !== me)
-            ?.id_empleado
-          : undefined;
-
-      const otro = otroId ? byId.get(Number(otroId)) : undefined;
-      if (conv.tipo === 'directo' && !otro) continue;
-
-      const visto = await this.prisma.chat_visto.findFirst({
-        where: { id_conversacion: conv.id, id_empleado: me },
-      });
-
-      const unread = await this.prisma.chat_mensaje.count({
-        where: {
-          id_conversacion: conv.id,
-          id_remitente: { not: me },
-          ...(visto ? { creado_en: { gt: visto.visto_en } } : {}),
-        },
-      });
-
-      result.push({
-        id: String(conv.id),
-        conversacionId: String(conv.id),
-        userId: otroId ? Number(otroId) : undefined,
-        nombre:
-          conv.tipo === 'directo'
-            ? `${otro!.usuario_detalle?.nombres ?? ''} ${otro!.usuario_detalle?.apellidos ?? ''}`.trim() ||
-            otro!.usuario
-            : (conv.nombre ?? 'Canal'),
-        avatar:
-          conv.tipo === 'directo'
-            ? toAbsolute(otro!.usuario_detalle?.url_foto_perfil)
-            : '',
-        tipo:
-          conv.tipo === 'directo'
-            ? otro!.usuario_detalle?.rol?.nombre === 'Admin'
-              ? 'admin'
-              : otro!.usuario_detalle?.rol?.nombre === 'Supervisor'
-                ? 'supervisor'
-                : 'empleado'
-            : 'grupo',
-        equipo:
-          conv.tipo !== 'directo' ? (conv.nombre ?? undefined) : undefined,
-        canal: conv.tipo === 'directo' ? 'equipo' : 'supervisores',
-        unread,
-        lastMessage: ultimo.anulado ? '🚫 Mensaje anulado' : ultimo.texto,
-        online: true,
-      });
-    }
-    return result;
-  }
-
-  async startConversation(userId: number, otroId: number) {
-    const conv = await this.ensureDirecta(BigInt(userId), BigInt(otroId));
-    return { id: String(conv.id) };
-  }
-
-  private mapMensaje(m: any) {
-    return {
-      id: Number(m.id),
-      conversacionId: Number(m.id_conversacion),
-      remitenteId: Number(m.id_remitente),
-      texto: m.texto,
-      editado: m.editado,
-      anulado: m.anulado,
-      fijado: m.fijado,
-      hora: fmtHora(m.creado_en),
-      respuestaA: m.id_respuesta_a ? Number(m.id_respuesta_a) : null,
-      adjuntos: (m.chat_adjunto ?? []).map((a: any) => ({
-        id: String(a.id),
-        name: a.nombre,
-        type: a.tipo,
-        url: toAbsolute(a.url), // ✅ Ahora sí convierte a absoluta
-        size: a.size ?? '',
-      })),
-      reacciones: (m.chat_reaccion ?? []).reduce((acc: any, r: any) => {
-        acc[r.emoji] = (acc[r.emoji] || 0) + 1;
-        return acc;
-      }, {}),
-    };
-  }
-
-  async getMensajes(conversacionId: number, userId: number) {
-    const me = BigInt(userId);
-    const msgs = await this.prisma.chat_mensaje.findMany({
-      where: { id_conversacion: BigInt(conversacionId) },
-      orderBy: { creado_en: 'asc' },
-      include: { chat_adjunto: true, chat_reaccion: true, respuesta_a: true },
+      },
     });
-    await this.prisma.chat_visto.upsert({
+
+    // FIX VISUAL: Construir nombre si es chat directo y viene vacío
+    if (dto.tipo === 'directo' && !resultado.nombre) {
+      const otroParticipante = resultado.chat_participante.find(
+        (p) => Number(p.id_empleado) !== idCreador,
+      );
+
+      if (otroParticipante?.usuario?.usuario_detalle) {
+        const { nombres, apellidos } = otroParticipante.usuario.usuario_detalle;
+        resultado.nombre =
+          `${nombres || ''} ${apellidos || ''}`.trim() || 'Conversación';
+
+        await this.prisma.chat_conversacion.update({
+          where: { id: resultado.id },
+          data: { nombre: resultado.nombre },
+        });
+      } else {
+        resultado.nombre = 'Conversación';
+      }
+    }
+
+    return serializarBigInt(resultado);
+  }
+
+  async obtenerConversaciones(idEmpleado: number) {
+    const participaciones = await this.prisma.chat_participante.findMany({
       where: {
-        id_conversacion_id_empleado: {
-          id_conversacion: BigInt(conversacionId),
-          id_empleado: me,
+        id_empleado: this.toBigInt(idEmpleado),
+        activo: true,
+        eliminado_para_mi: false,
+      },
+      include: {
+        conversacion: {
+          include: {
+            chat_mensaje: {
+              orderBy: { creado_en: 'desc' },
+              take: 1,
+              include: {
+                remitente: {
+                  select: {
+                    id: true,
+                    usuario: true,
+                    usuario_detalle: {
+                      select: {
+                        nombres: true,
+                        apellidos: true,
+                        url_foto_perfil: true,
+                      },
+                    },
+                  },
+                },
+                adjuntos: true,
+              },
+            },
+            chat_participante: {
+              where: { activo: true },
+              include: {
+                usuario: {
+                  select: {
+                    id: true,
+                    es_admin_chat: true,
+                    usuario_detalle: {
+                      select: {
+                        nombres: true,
+                        apellidos: true,
+                        url_foto_perfil: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       },
-      update: { visto_en: new Date() },
-      create: { id_conversacion: BigInt(conversacionId), id_empleado: me },
-    });
-    return msgs.map((m) => this.mapMensaje(m));
-  }
-
-  async crearMensaje(
-    userId: number,
-    conversacionId: number,
-    texto: string,
-    adjuntos: any[],
-    idRespuestaA?: number,
-  ) {
-    const creado = await this.prisma.chat_mensaje.create({
-      data: {
-        id_conversacion: BigInt(conversacionId),
-        id_remitente: BigInt(userId),
-        texto: texto || 'Archivo adjunto',
-        id_respuesta_a: idRespuestaA ? BigInt(idRespuestaA) : null,
-      },
+      orderBy: [
+        { fijado: 'desc' },
+        { conversacion: { actualizado_en: 'desc' } },
+      ],
     });
 
-    if (adjuntos?.length) {
-      await this.prisma.chat_adjunto.createMany({
-        data: adjuntos.map((a) => ({
-          id_mensaje: creado.id,
-          nombre: a.name,
-          tipo: a.type ?? a.tipo ?? 'archivo',
-          url: a.url,
-          size: a.size ?? '',
-        })),
-      });
-    }
-
-    const completo = await this.prisma.chat_mensaje.findUnique({
-      where: { id: creado.id },
-      include: { chat_adjunto: true, chat_reaccion: true },
-    });
-
-    const mensaje = this.mapMensaje(completo);
-    const participantes = await this.getParticipantesIds(
-      BigInt(conversacionId),
+    const idsConversaciones = participaciones.map((p) =>
+      Number(p.conversacion.id),
     );
 
-    for (const pid of participantes) {
-      if (pid !== userId)
-        this.gateway.aUsuario(pid, 'chat:mensaje_nuevo', {
-          conversacionId: String(conversacionId),
-          mensaje,
-        });
-    }
-    return mensaje;
-  }
-
-  async editarMensaje(id: number, texto: string, userId: number) {
-    const m = await this.prisma.chat_mensaje.findUnique({
-      where: { id: BigInt(id) },
-    });
-    if (!m) throw new NotFoundException('Mensaje no encontrado');
-    if (Number(m.id_remitente) !== userId)
-      throw new ForbiddenException('No es tu mensaje');
-
-    const actualizado = await this.prisma.chat_mensaje.update({
-      where: { id: BigInt(id) },
-      data: { texto, editado: true, editado_en: new Date() },
-      include: { chat_adjunto: true, chat_reaccion: true },
-    });
-
-    const mensaje = this.mapMensaje(actualizado);
-    const participantes = await this.getParticipantesIds(m.id_conversacion);
-    this.gateway.aVarios(participantes, 'chat:mensaje_editado', mensaje);
-    return mensaje;
-  }
-
-  async anularMensaje(id: number, userId: number) {
-    const m = await this.prisma.chat_mensaje.findUnique({
-      where: { id: BigInt(id) },
-    });
-    if (!m) throw new NotFoundException('Mensaje no encontrado');
-    if (Number(m.id_remitente) !== userId)
-      throw new ForbiddenException('No es tu mensaje');
-
-    const actualizado = await this.prisma.chat_mensaje.update({
-      where: { id: BigInt(id) },
-      data: { anulado: true },
-      include: { chat_adjunto: true, chat_reaccion: true },
-    });
-
-    const mensaje = this.mapMensaje(actualizado);
-    const participantes = await this.getParticipantesIds(m.id_conversacion);
-    this.gateway.aVarios(participantes, 'chat:mensaje_anulado', mensaje);
-    return mensaje;
-  }
-
-  async eliminarMensaje(id: number, userId: number) {
-    const m = await this.prisma.chat_mensaje.findUnique({
-      where: { id: BigInt(id) },
-    });
-    if (!m) throw new NotFoundException('Mensaje no encontrado');
-    if (Number(m.id_remitente) !== userId)
-      throw new ForbiddenException('No es tu mensaje');
-
-    await this.prisma.chat_mensaje.delete({ where: { id: BigInt(id) } });
-    const participantes = await this.getParticipantesIds(m.id_conversacion);
-    this.gateway.aVarios(participantes, 'chat:mensaje_eliminado', {
-      id,
-      conversacionId: String(m.id_conversacion),
-    });
-    return { ok: true };
-  }
-
-  async toggleFijarMensaje(id: number, userId: number) {
-    const m = await this.prisma.chat_mensaje.findUnique({
-      where: { id: BigInt(id) },
-    });
-    if (!m) throw new NotFoundException('Mensaje no encontrado');
-
-    const miRol = await this.getMiRol(userId);
-    if (
-      miRol !== 'Admin' &&
-      miRol !== 'Supervisor' &&
-      Number(m.id_remitente) !== userId
-    ) {
-      throw new ForbiddenException('No tienes permiso para fijar este mensaje');
-    }
-
-    const actualizado = await this.prisma.chat_mensaje.update({
-      where: { id: BigInt(id) },
-      data: { fijado: !m.fijado },
-      include: { chat_adjunto: true, chat_reaccion: true },
-    });
-
-    const mensaje = this.mapMensaje(actualizado);
-    const participantes = await this.getParticipantesIds(m.id_conversacion);
-    this.gateway.aVarios(participantes, 'chat:mensaje_fijado', mensaje);
-    return mensaje;
-  }
-
-  async reaccionarMensaje(idMensaje: number, emoji: string, userId: number) {
-    const existente = await this.prisma.chat_reaccion.findFirst({
-      where: {
-        id_mensaje: BigInt(idMensaje),
-        id_empleado: BigInt(userId),
-        emoji,
-      },
-    });
-
-    const msg = await this.prisma.chat_mensaje.findUnique({
-      where: { id: BigInt(idMensaje) },
-    });
-    if (!msg) throw new NotFoundException('Mensaje no encontrado');
-
-    if (existente) {
-      await this.prisma.chat_reaccion.delete({ where: { id: existente.id } });
-      const participantes = await this.getParticipantesIds(msg.id_conversacion);
-      this.gateway.aVarios(participantes, 'chat:reaccion_eliminada', {
-        idMensaje,
-        emoji,
-        userId,
-      });
-      return { accion: 'eliminada' };
-    } else {
-      await this.prisma.chat_reaccion.create({
-        data: {
-          id_mensaje: BigInt(idMensaje),
-          id_empleado: BigInt(userId),
-          emoji,
+    let conteosNoLeidos: Record<number, number> = {};
+    if (idsConversaciones.length > 0) {
+      const mensajesNoLeidos = await this.prisma.chat_mensaje.findMany({
+        where: {
+          id_conversacion: {
+            in: idsConversaciones.map((id) => this.toBigInt(id)),
+          },
+          id_remitente: { not: this.toBigInt(idEmpleado) },
+          anulado: false,
+        },
+        select: {
+          id_conversacion: true,
+          id: true,
         },
       });
-      const participantes = await this.getParticipantesIds(msg.id_conversacion);
-      this.gateway.aVarios(participantes, 'chat:reaccion_agregada', {
-        idMensaje,
-        emoji,
-        userId,
+
+      const participantes = await this.prisma.chat_participante.findMany({
+        where: {
+          id_conversacion: {
+            in: idsConversaciones.map((id) => this.toBigInt(id)),
+          },
+          id_empleado: this.toBigInt(idEmpleado),
+        },
+        select: {
+          id_conversacion: true,
+          ultimo_mensaje_leido_id: true,
+        },
       });
-      return { accion: 'agregada' };
+
+      const leidoPorConv = new Map<number, number>();
+      for (const p of participantes) {
+        leidoPorConv.set(
+          Number(p.id_conversacion),
+          Number(p.ultimo_mensaje_leido_id || 0),
+        );
+      }
+
+      for (const m of mensajesNoLeidos) {
+        const convId = Number(m.id_conversacion);
+        const ultimoLeido = leidoPorConv.get(convId) || 0;
+        if (Number(m.id) > ultimoLeido) {
+          conteosNoLeidos[convId] = (conteosNoLeidos[convId] || 0) + 1;
+        }
+      }
     }
+
+    return participaciones.map((p) => {
+      const ultimoMensaje = p.conversacion.chat_mensaje[0];
+      const noLeidos = conteosNoLeidos[Number(p.conversacion.id)] || 0;
+      const otroParticipante = p.conversacion.chat_participante.find(
+        (part) => Number(part.id_empleado) !== idEmpleado,
+      );
+
+      // ✅ FIX: Lógica de prioridad para Nombre y Foto
+      let nombreMostrar = p.conversacion.nombre;
+      let fotoMostrar = null;
+
+      if (p.conversacion.tipo === 'directo') {
+        // Prioridad 1: Usar datos del remitente del último mensaje si existe
+        if (ultimoMensaje?.remitente?.usuario_detalle) {
+          const { nombres, apellidos, url_foto_perfil } =
+            ultimoMensaje.remitente.usuario_detalle;
+          nombreMostrar = `${nombres} ${apellidos}`.trim() || nombreMostrar;
+          fotoMostrar = url_foto_perfil;
+        }
+        // Prioridad 2: Si no hay mensajes aún, usar al otro participante
+        else if (otroParticipante?.usuario?.usuario_detalle) {
+          const { nombres, apellidos, url_foto_perfil } =
+            otroParticipante.usuario.usuario_detalle;
+          nombreMostrar = `${nombres} ${apellidos}`.trim() || 'Conversación';
+          fotoMostrar = url_foto_perfil;
+        }
+      } else {
+        // Para GRUPOS: mantener el nombre asignado y usar avatar del grupo
+        fotoMostrar = p.conversacion.url_avatar;
+      }
+
+      return {
+        id: Number(p.conversacion.id),
+        tipo: p.conversacion.tipo,
+        nombre: nombreMostrar,
+        url_foto: fotoMostrar,
+        url_avatar: p.conversacion.url_avatar,
+        fijado: p.fijado,
+        notificaciones_activas: p.notificaciones_activas,
+        ultimo_mensaje: serializarBigInt(ultimoMensaje),
+        no_leidos: noLeidos,
+        participantes: p.conversacion.chat_participante.map((part) =>
+          Number(part.id_empleado),
+        ),
+        ultimo_mensaje_leido_id: p.ultimo_mensaje_leido_id
+          ? Number(p.ultimo_mensaje_leido_id)
+          : null,
+      };
+    });
   }
 
-  async crearGrupo(userId: number, nombre: string, miembroIds: number[]) {
-    const miRol = await this.getMiRol(userId);
-    if (!['Admin', 'Supervisor'].includes(miRol)) {
-      throw new ForbiddenException(
-        'Solo administradores y supervisores pueden crear grupos',
+  async enviarMensaje(dto: CrearMensajeDto, idRemitente: number) {
+    if (!dto.texto && (!dto.adjuntos || dto.adjuntos.length === 0)) {
+      throw new BadRequestException(
+        'El mensaje debe tener texto o al menos un adjunto',
       );
     }
+    const idConv = this.toBigInt(dto.id_conversacion);
+    const idRem = this.toBigInt(idRemitente);
 
-    const grupo = await this.prisma.chat_conversacion.create({
+    const participante = await this.prisma.chat_participante.findFirst({
+      where: { id_conversacion: idConv, id_empleado: idRem },
+    });
+    if (!participante || !participante.activo) {
+      throw new ForbiddenException('No eres participante de esta conversación');
+    }
+
+    const mensaje = await this.prisma.chat_mensaje.create({
       data: {
-        tipo: 'grupo',
-        nombre,
-        chat_participante: {
-          create: [
-            { id_empleado: BigInt(userId), rol: 'admin_grupo' },
-            ...miembroIds.map((id) => ({
-              id_empleado: BigInt(id),
-              rol: 'miembro',
-            })),
-          ],
+        id_conversacion: idConv,
+        id_remitente: idRem,
+        texto: dto.texto,
+        id_respuesta_a: dto.id_respuesta_a
+          ? this.toBigInt(dto.id_respuesta_a)
+          : null,
+        adjuntos:
+          dto.adjuntos && dto.adjuntos.length > 0
+            ? {
+                create: dto.adjuntos.map((adj) => ({
+                  nombre: adj.nombre,
+                  tipo: adj.tipo,
+                  url: this.normalizarUrlAdjunto(adj.url),
+                  size: adj.size?.toString() || '0',
+                })),
+              }
+            : undefined,
+      },
+      include: {
+        remitente: {
+          select: {
+            id: true,
+            usuario: true,
+            ultimo_login: true,
+            usuario_detalle: {
+              select: {
+                nombres: true,
+                apellidos: true,
+                url_foto_perfil: true,
+                fecha_ingreso: true,
+                rol: { select: { nombre: true } },
+                tipo_empleado: { select: { nombre: true } },
+              },
+            },
+            equipo_miembro: {
+              select: { equipo: { select: { nombre: true } } },
+            },
+          },
+        },
+        adjuntos: true,
+        respuesta_a: {
+          include: {
+            remitente: {
+              select: {
+                id: true,
+                usuario_detalle: { select: { nombres: true, apellidos: true } },
+              },
+            },
+          },
         },
       },
-      include: { chat_participante: true },
     });
 
-    const todosIds = [userId, ...miembroIds];
-    this.gateway.aVarios(todosIds, 'chat:grupo_creado', {
-      id: grupo.id.toString(),
-      nombre,
+    await this.prisma.chat_conversacion.update({
+      where: { id: idConv },
+      data: { actualizado_en: new Date() },
     });
-    return { id: grupo.id.toString() };
+    await this.prisma.usuario.update({
+      where: { id: idRem },
+      data: { ultimo_login: new Date() },
+    });
+
+    return serializarBigInt(mensaje);
   }
 
-  async togglePermisoAdmin(
-    empleadoId: number,
-    supervisorId: number,
-    activo: boolean,
+  async obtenerMensajes(
+    idConversacion: number,
+    idEmpleado: number,
+    page: number | string = 1,
+    limit: number | string = 50,
   ) {
-    if (activo) {
-      await this.prisma.chat_permiso_admin.upsert({
-        where: { id_empleado: BigInt(empleadoId) },
-        update: { otorgado_por: BigInt(supervisorId) },
-        create: {
-          id_empleado: BigInt(empleadoId),
-          otorgado_por: BigInt(supervisorId),
+    const pageNum = Number(page);
+    const limitNum = Number(limit);
+    const idConv = this.toBigInt(idConversacion);
+    const idEmp = this.toBigInt(idEmpleado);
+
+    const participante = await this.prisma.chat_participante.findFirst({
+      where: { id_conversacion: idConv, id_empleado: idEmp },
+    });
+    if (!participante)
+      throw new ForbiddenException('No tienes acceso a esta conversación');
+
+    const mensajes = await this.prisma.chat_mensaje.findMany({
+      where: { id_conversacion: idConv, anulado: false },
+      orderBy: { creado_en: 'desc' },
+      skip: (pageNum - 1) * limitNum,
+      take: limitNum,
+      include: {
+        remitente: {
+          select: {
+            id: true,
+            usuario: true,
+            ultimo_login: true,
+            usuario_detalle: {
+              select: {
+                nombres: true,
+                apellidos: true,
+                url_foto_perfil: true,
+                fecha_ingreso: true,
+                rol: { select: { nombre: true } },
+                tipo_empleado: { select: { nombre: true } },
+              },
+            },
+            equipo_miembro: {
+              select: { equipo: { select: { nombre: true } } },
+            },
+          },
         },
-      });
-    } else {
-      await this.prisma.chat_permiso_admin.deleteMany({
-        where: { id_empleado: BigInt(empleadoId) },
+        adjuntos: true,
+        reacciones: true,
+        respuesta_a: {
+          include: {
+            remitente: {
+              select: {
+                id: true,
+                usuario_detalle: { select: { nombres: true, apellidos: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (mensajes.length > 0) {
+      await this.prisma.chat_participante.updateMany({
+        where: { id_conversacion: idConv, id_empleado: idEmp },
+        data: { ultimo_mensaje_leido_id: mensajes[0].id },
       });
     }
-    this.gateway.aUsuario(empleadoId, 'chat:permiso_admin', {
-      empleadoId,
-      activo,
-    });
-    return { ok: true, activo };
+
+    return serializarBigInt(mensajes.reverse());
   }
 
-  guardarAdjuntos(files: any[]) {
-    return (files ?? []).map((f) => ({
-      name: f.originalname,
-      url: `/uploads/chat/${f.filename}`,
-      size:
-        f.size < 1024 * 1024
-          ? `${Math.max(1, Math.round(f.size / 1024))} KB`
-          : `${(f.size / 1024 / 1024).toFixed(1)} MB`,
-      type: f.mimetype.startsWith('image/')
-        ? 'imagen'
-        : f.mimetype.startsWith('audio/')
-          ? 'audio'
-          : 'archivo',
+  async actualizarMensaje(
+    idMensaje: number,
+    dto: ActualizarMensajeDto,
+    idUsuario: number,
+  ) {
+    const idMsg = this.toBigInt(idMensaje);
+    const idUsr = this.toBigInt(idUsuario);
+
+    const mensaje = await this.prisma.chat_mensaje.findUnique({
+      where: { id: idMsg },
+    });
+    if (!mensaje) throw new ForbiddenException('Mensaje no encontrado');
+
+    const datosActualizacion: any = {};
+    if (dto.texto !== undefined) {
+      datosActualizacion.texto = dto.texto;
+      datosActualizacion.editado = true;
+      datosActualizacion.editado_en = new Date();
+    }
+    if (dto.anulado !== undefined) datosActualizacion.anulado = dto.anulado;
+    if (dto.fijado_en !== undefined) {
+      datosActualizacion.fijado_en = dto.fijado_en
+        ? new Date(dto.fijado_en)
+        : null;
+    }
+
+    const actualizado = await this.prisma.chat_mensaje.update({
+      where: { id: idMsg },
+      data: datosActualizacion,
+      include: {
+        remitente: {
+          select: {
+            id: true,
+            usuario: true,
+            usuario_detalle: {
+              select: { nombres: true, apellidos: true, url_foto_perfil: true },
+            },
+          },
+        },
+        adjuntos: true,
+        reacciones: true,
+      },
+    });
+
+    return serializarBigInt(actualizado);
+  }
+
+  async marcarComoLeido(
+    idConversacion: number,
+    idMensaje: number,
+    idEmpleado: number,
+  ) {
+    await this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: this.toBigInt(idConversacion),
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+      data: { ultimo_mensaje_leido_id: this.toBigInt(idMensaje) },
+    });
+  }
+
+  async esAdmin(idEmpleado: number): Promise<boolean> {
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: this.toBigInt(idEmpleado) },
+      select: { es_admin_chat: true },
+    });
+    return usuario?.es_admin_chat || false;
+  }
+
+  async otorgarPermisoAdmin(idEmpleado: number) {
+    return this.prisma.usuario.update({
+      where: { id: this.toBigInt(idEmpleado) },
+      data: { es_admin_chat: true },
+    });
+  }
+
+  async revocarPermisoAdmin(idEmpleado: number) {
+    return this.prisma.usuario.update({
+      where: { id: this.toBigInt(idEmpleado) },
+      data: { es_admin_chat: false },
+    });
+  }
+
+  async cambiarPermisoChatAdmin(idEmpleado: number, permitido: boolean) {
+    const resultado = await this.prisma.usuario.update({
+      where: { id: this.toBigInt(idEmpleado) },
+      data: {
+        permiso_chat_admin: permitido,
+        fecha_revocacion: permitido ? null : new Date(),
+      },
+    });
+    if (!permitido) {
+      await this.ocultarConversacionesConAdmin(idEmpleado);
+    }
+    this.chatGateway.emitirCambioPermiso(idEmpleado, permitido);
+    return resultado;
+  }
+
+  private async ocultarConversacionesConAdmin(idEmpleado: number) {
+    const idEmp = this.toBigInt(idEmpleado);
+    const participaciones = await this.prisma.chat_participante.findMany({
+      where: { id_empleado: idEmp, activo: true, eliminado_para_mi: false },
+      include: {
+        conversacion: {
+          include: {
+            chat_participante: {
+              where: { activo: true },
+              include: {
+                usuario: {
+                  select: {
+                    id: true,
+                    es_admin_chat: true,
+                    usuario_detalle: {
+                      select: { rol: { select: { nombre: true } } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const esAdminUsuario = (u: any) =>
+      u?.es_admin_chat ||
+      ['ADMIN', 'SUPERVISOR'].includes(
+        (u?.usuario_detalle?.rol?.nombre || '').toUpperCase(),
+      );
+
+    const idsConversacionesAdmin = participaciones
+      .filter((p) =>
+        p.conversacion.chat_participante.some(
+          (part) =>
+            Number(part.id_empleado) !== idEmpleado &&
+            esAdminUsuario(part.usuario),
+        ),
+      )
+      .map((p) => Number(p.conversacion.id));
+
+    if (idsConversacionesAdmin.length === 0) return;
+
+    await this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: {
+          in: idsConversacionesAdmin.map((id) => this.toBigInt(id)),
+        },
+        id_empleado: idEmp,
+      },
+      data: { eliminado_para_mi: true, fecha_eliminacion: new Date() },
+    });
+
+    idsConversacionesAdmin.forEach((idConv) => {
+      this.chatGateway.emitirConversacionOcultaParaEmpleado(idConv, idEmpleado);
+    });
+  }
+
+  async configurarFijado(
+    idConversacion: number,
+    idEmpleado: number,
+    fijado: boolean,
+  ) {
+    return this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: this.toBigInt(idConversacion),
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+      data: { fijado },
+    });
+  }
+
+  async configurarNotificaciones(
+    idConversacion: number,
+    idEmpleado: number,
+    activas: boolean,
+  ) {
+    return this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: this.toBigInt(idConversacion),
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+      data: { notificaciones_activas: activas },
+    });
+  }
+
+  async editarGrupo(
+    idConversacion: number,
+    dto: EditarGrupoDto,
+    idEmpleado: number,
+  ) {
+    const idConv = this.toBigInt(idConversacion);
+    const participante = await this.prisma.chat_participante.findFirst({
+      where: {
+        id_conversacion: idConv,
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+    });
+    if (!participante || participante.rol !== 'admin') {
+      throw new ForbiddenException('Solo el admin del grupo puede editarlo');
+    }
+    return this.prisma.chat_conversacion.update({
+      where: { id: idConv },
+      data: {
+        nombre: dto.nombre,
+        url_avatar: dto.url_avatar,
+        actualizado_en: new Date(),
+      },
+    });
+  }
+
+  async agregarMiembrosGrupo(
+    idConversacion: number,
+    dto: AgregarMiembrosDto,
+    idEmpleado: number,
+  ) {
+    const idConv = this.toBigInt(idConversacion);
+    const participante = await this.prisma.chat_participante.findFirst({
+      where: {
+        id_conversacion: idConv,
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+    });
+    if (!participante || participante.rol !== 'admin') {
+      throw new ForbiddenException(
+        'Solo el admin del grupo puede agregar miembros',
+      );
+    }
+    const nuevosMiembros = dto.participantes.map((id) => ({
+      id_conversacion: idConv,
+      id_empleado: this.toBigInt(id),
+      rol: 'miembro',
+    }));
+    await this.prisma.chat_participante.createMany({
+      data: nuevosMiembros,
+      skipDuplicates: true,
+    });
+    return { status: 'ok' };
+  }
+
+  async expulsarMiembroGrupo(
+    idConversacion: number,
+    idMiembro: number,
+    idEmpleado: number,
+  ) {
+    const idConv = this.toBigInt(idConversacion);
+    const participante = await this.prisma.chat_participante.findFirst({
+      where: {
+        id_conversacion: idConv,
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+    });
+    if (!participante || participante.rol !== 'admin') {
+      throw new ForbiddenException(
+        'Solo el admin del grupo puede expulsar miembros',
+      );
+    }
+    await this.prisma.chat_participante.updateMany({
+      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
+      data: { activo: false },
+    });
+    return { status: 'ok' };
+  }
+
+  async salirDelGrupo(idConversacion: number, idEmpleado: number) {
+    await this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: this.toBigInt(idConversacion),
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+      data: { activo: false },
+    });
+    return { status: 'ok' };
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_2AM)
+  async borrarMensajesAntiguos() {
+    const sieteDiasAtras = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const mensajesAEliminar = await this.prisma.chat_mensaje.findMany({
+      where: {
+        creado_en: { lt: sieteDiasAtras },
+        fijado_en: null,
+      },
+      select: { id: true },
+    });
+    if (mensajesAEliminar.length === 0) return 0;
+    const idsAEliminar = mensajesAEliminar.map((m) => m.id);
+    await this.prisma.chat_mensaje.updateMany({
+      where: { id_respuesta_a: { in: idsAEliminar } },
+      data: { respuesta_original_eliminada: true },
+    });
+    const resultado = await this.prisma.chat_mensaje.deleteMany({
+      where: { id: { in: idsAEliminar } },
+    });
+    console.log(
+      `[Cron Job] Se eliminaron ${resultado.count} mensajes antiguos.`,
+    );
+    return resultado.count;
+  }
+
+  async eliminarConversacionParaMi(idConversacion: number, idEmpleado: number) {
+    await this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: this.toBigInt(idConversacion),
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+      data: { eliminado_para_mi: true, fecha_eliminacion: new Date() },
+    });
+  }
+
+  async eliminarConversacionParaTodos(
+    idConversacion: number,
+    idEmpleado: number,
+  ) {
+    const esAdmin = await this.esAdmin(idEmpleado);
+    if (!esAdmin)
+      throw new ForbiddenException(
+        'Solo los admins pueden eliminar la conversación para todos',
+      );
+    await this.prisma.chat_conversacion.delete({
+      where: { id: this.toBigInt(idConversacion) },
+    });
+  }
+
+  async agregarReaccion(idMensaje: number, idEmpleado: number, emoji: string) {
+    const reaccion = await this.prisma.chat_reaccion.upsert({
+      where: {
+        id_mensaje_id_empleado_emoji: {
+          id_mensaje: this.toBigInt(idMensaje),
+          id_empleado: this.toBigInt(idEmpleado),
+          emoji: emoji,
+        },
+      },
+      update: {},
+      create: {
+        id_mensaje: this.toBigInt(idMensaje),
+        id_empleado: this.toBigInt(idEmpleado),
+        emoji: emoji,
+      },
+    });
+    return serializarBigInt(reaccion);
+  }
+
+  async quitarReaccion(idMensaje: number, idEmpleado: number, emoji: string) {
+    await this.prisma.chat_reaccion.deleteMany({
+      where: {
+        id_mensaje: this.toBigInt(idMensaje),
+        id_empleado: this.toBigInt(idEmpleado),
+        emoji: emoji,
+      },
+    });
+  }
+
+  async obtenerUsuariosConectados() {
+    const cincoMinutosAtras = new Date(Date.now() - 5 * 60 * 1000);
+    return this.prisma.usuario.findMany({
+      where: { estado: 'activo', ultimo_login: { gte: cincoMinutosAtras } },
+      select: {
+        id: true,
+        usuario: true,
+        ultimo_login: true,
+        usuario_detalle: {
+          select: {
+            nombres: true,
+            apellidos: true,
+            url_foto_perfil: true,
+            fecha_ingreso: true,
+            rol: { select: { nombre: true } },
+            tipo_empleado: { select: { nombre: true } },
+          },
+        },
+        equipo_miembro: { select: { equipo: { select: { nombre: true } } } },
+      },
+    });
+  }
+
+  async obtenerUsuariosChat() {
+    const usuarios = await this.prisma.usuario.findMany({
+      where: { estado: 'activo' },
+      select: {
+        id: true,
+        usuario: true,
+        estado: true,
+        ultimo_login: true,
+        creado_en: true,
+        permiso_chat_admin: true,
+        es_admin_chat: true,
+        usuario_detalle: {
+          select: {
+            nombres: true,
+            apellidos: true,
+            url_foto_perfil: true,
+            rol: { select: { nombre: true } },
+            tipo_empleado: { select: { nombre: true } },
+          },
+        },
+      },
+      orderBy: { usuario_detalle: { nombres: 'asc' } },
+    });
+    return usuarios.map((u) => ({
+      id: Number(u.id),
+      codigo: u.usuario,
+      nombres: u.usuario_detalle?.nombres || '',
+      apellidos: u.usuario_detalle?.apellidos || '',
+      nombre:
+        `${u.usuario_detalle?.nombres || ''} ${u.usuario_detalle?.apellidos || ''}`
+          .trim()
+          .toUpperCase(),
+      url_foto_perfil:
+        u.usuario_detalle?.url_foto_perfil ||
+        '/uploads/images/perfildefault.png',
+      rol: u.usuario_detalle?.rol?.nombre || '',
+      tipo_empleado: u.usuario_detalle?.tipo_empleado?.nombre || '',
+      estado: u.estado || 'activo',
+      permiso_chat_admin: u.permiso_chat_admin || false,
+      es_admin_chat: u.es_admin_chat || false,
+      ultimo_login: u.ultimo_login?.toISOString() || null,
     }));
   }
 }
