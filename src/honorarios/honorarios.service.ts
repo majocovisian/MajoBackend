@@ -5,10 +5,13 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { HonorariosGateway } from './honorarios.gateway';
-import { unlinkSync, existsSync } from 'fs';
+import { unlinkSync, existsSync, statSync } from 'fs';
 import { join } from 'path';
 import AdmZip from 'adm-zip';
 import { readFileSync } from 'fs';
+
+const MAX_ARCHIVE_FILES = 500;
+const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 
 const MESES_NOMBRES = [
   'ENERO',
@@ -216,11 +219,17 @@ export class HonorariosService {
     if (ids.length > 0) {
       recibos = await this.prisma.recibos_honorarios.findMany({
         where: { id: { in: ids.map(BigInt) } },
+        take: MAX_ARCHIVE_FILES + 1,
       });
     } else {
       recibos = await this.prisma.recibos_honorarios.findMany({
         where: { mes, anio },
+        take: MAX_ARCHIVE_FILES + 1,
       });
+    }
+
+    if (recibos.length > MAX_ARCHIVE_FILES) {
+      throw new BadRequestException('La descarga supera el máximo de archivos permitido');
     }
 
     if (recibos.length === 0) {
@@ -230,11 +239,16 @@ export class HonorariosService {
     const zip = new AdmZip();
     let filesAdded = 0;
 
+    let totalBytes = 0;
     for (const recibo of recibos) {
       if (!recibo.ruta_archivo) continue;
 
       const filePath = join(process.cwd(), recibo.ruta_archivo);
       if (existsSync(filePath)) {
+        totalBytes += statSync(filePath).size;
+        if (totalBytes > MAX_ARCHIVE_BYTES) {
+          throw new BadRequestException('La descarga supera el tamaño máximo permitido');
+        }
         const fileName = recibo.nombre_original || `recibo_${recibo.id}.pdf`;
         const fileContent = readFileSync(filePath);
         zip.addFile(fileName, fileContent);

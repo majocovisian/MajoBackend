@@ -6,6 +6,9 @@ import AdmZip from 'adm-zip';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 
+const MAX_ARCHIVE_FILES = 500;
+const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
+
 @Injectable()
 export class DocumentosService {
   constructor(private readonly prisma: PrismaService) { }
@@ -86,7 +89,20 @@ export class DocumentosService {
     const documentos = await this.prisma.documentos.findMany({
       where,
       orderBy: { fecha_subida: 'desc' },
+      take: MAX_ARCHIVE_FILES + 1,
     });
+    if (documentos.length > MAX_ARCHIVE_FILES) {
+      throw new BadRequestException('La descarga supera el máximo de archivos permitido');
+    }
+
+    const totalBytes = documentos.reduce(
+      (total, documento) => total + Number(documento.peso_bytes ?? 0),
+      0,
+    );
+    if (totalBytes > MAX_ARCHIVE_BYTES) {
+      throw new BadRequestException('La descarga supera el tamaño máximo permitido');
+    }
+
     const zip = new AdmZip();
     documentos.forEach((documento) => {
       const ruta = join(process.cwd(), documento.ruta_archivo.replace(/^\/uploads\/?/, ''));

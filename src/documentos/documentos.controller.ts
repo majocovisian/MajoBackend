@@ -65,6 +65,7 @@ export class DocumentosController {
         cb(null, `${Date.now()}-${safeName}`);
       },
     }),
+    limits: { fileSize: 10 * 1024 * 1024 },
   }))
   @Post()
   crear(@CurrentUser() user: JwtPayload, @Body() dto: CrearDocumentoDto, @UploadedFile() archivo?: Express.Multer.File) {

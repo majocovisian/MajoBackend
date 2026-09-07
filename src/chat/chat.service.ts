@@ -615,8 +615,11 @@ export class ChatService {
     page: number | string = 1,
     limit: number | string = 50,
   ) {
-    const pageNum = Number(page);
-    const limitNum = Number(limit);
+    const pageNum = Math.max(1, Number.isFinite(Number(page)) ? Number(page) : 1);
+    const limitNum = Math.min(
+      100,
+      Math.max(1, Number.isFinite(Number(limit)) ? Number(limit) : 50),
+    );
     const idConv = this.toBigInt(idConversacion);
     const idEmp = this.toBigInt(idEmpleado);
 
@@ -1022,6 +1025,8 @@ export class ChatService {
         fijado_en: null,
       },
       select: { id: true },
+      take: 5000,
+      orderBy: { id: 'asc' },
     });
     if (mensajesAEliminar.length === 0) return 0;
     const idsAEliminar = mensajesAEliminar.map((m) => m.id);
