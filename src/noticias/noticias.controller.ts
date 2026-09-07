@@ -1,4 +1,14 @@
-import { Controller, Get, Post, Patch, Put, Delete, Body, Param, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Put,
+  Delete,
+  Body,
+  Param,
+  UseGuards,
+} from '@nestjs/common';
 import { NoticiasService } from './noticias.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CrearNoticiaDto } from './dto/crear-noticia.dto';
@@ -15,9 +25,11 @@ interface UserPayload {
 
 @Controller('noticias')
 export class NoticiasController {
-  constructor(private readonly noticiasService: NoticiasService) {}
+  constructor(private readonly noticiasService: NoticiasService) { }
 
+  // ==========================================
   // --- NOTICIAS ---
+  // ==========================================
 
   @Get()
   async getNoticias() {
@@ -52,7 +64,37 @@ export class NoticiasController {
     return this.noticiasService.eliminarNoticia(id, user.rol);
   }
 
+  // ==========================================
+  // --- NOTIFICACIONES ---
+  // ==========================================
+
+  @UseGuards(JwtAuthGuard)
+  @Get('notificaciones')
+  async getNotificaciones(@CurrentUser() user: UserPayload) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.getNotificaciones(usuarioId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('notificaciones/no-leidas')
+  async getNotificacionesNoLeidas(@CurrentUser() user: UserPayload) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.getNotificacionesNoLeidas(usuarioId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('notificaciones/:id/leida')
+  async marcarNotificacionLeida(
+    @Param('id') id: string,
+    @CurrentUser() user: UserPayload,
+  ) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.marcarNotificacionLeida(id, usuarioId);
+  }
+
+  // ==========================================
   // --- CUMPLEAÑOS ---
+  // ==========================================
 
   @Get('cumpleanos')
   @Public()
@@ -60,7 +102,9 @@ export class NoticiasController {
     return this.noticiasService.findCumpleanos();
   }
 
+  // ==========================================
   // --- CHISTES ---
+  // ==========================================
 
   @Get('chistes')
   getChistes(@CurrentUser() user?: UserPayload) {
@@ -87,20 +131,10 @@ export class NoticiasController {
     return this.noticiasService.cambiarEstadoChiste(id, estado, user.rol);
   }
 
-  @Patch('chistes/:id/reaccion')
-  async reaccionarChiste(
-    @Param('id') id: string,
-    @Body('tipo') tipo: 'likes' | 'dislikes',
-  ) {
-    return this.noticiasService.reaccionarChiste(id, tipo);
-  }
-
   // IMPORTANTE: Definir la ruta específica ANTES de la parametrizada (:id)
   @UseGuards(JwtAuthGuard)
   @Delete('chistes/todos/borrar')
-  async eliminarTodosLosChistes(
-    @CurrentUser() user: UserPayload,
-  ) {
+  async eliminarTodosLosChistes(@CurrentUser() user: UserPayload) {
     return this.noticiasService.eliminarTodosLosChistes(user.rol);
   }
 

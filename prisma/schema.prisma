@@ -103,20 +103,6 @@ model carrera {
   usuario_practicante usuario_practicante[]
 }
 
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model chiste_reaccion {
-  id             BigInt    @id @default(autoincrement())
-  id_chiste      BigInt
-  id_empleado    BigInt
-  tipo           String    @db.VarChar(10)
-  creado_en      DateTime? @default(now()) @db.Timestamp(6)
-  actualizado_en DateTime? @default(now()) @db.Timestamp(6)
-  chiste         chiste    @relation(fields: [id_chiste], references: [id], onUpdate: NoAction, map: "fk_reaccion_chiste")
-  usuario        usuario   @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_reaccion_empleado")
-
-  @@unique([id_chiste, id_empleado], map: "unique_chiste_empleado")
-}
-
 model comision_historial {
   id              BigInt         @id @default(autoincrement())
   id_venta        BigInt
@@ -626,7 +612,6 @@ model usuario {
   chat_reaccion                                      chat_reaccion[]
   chat_visto                                         chat_visto[]
   chiste                                             chiste[]
-  chiste_reaccion                                    chiste_reaccion[]
   comision_historial                                 comision_historial[]
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
@@ -662,6 +647,7 @@ model usuario {
   @@index([estado], map: "idx_usuario_estado")
   @@index([usuario], map: "idx_usuario_usuario")
   @@index([es_admin_chat], map: "idx_usuario_es_admin_chat")
+  notificacions notificacion[] @relation(map: "fk_notificacion_usuario")
 }
 
 model usuario_banco {
@@ -953,7 +939,21 @@ model chiste {
   dislikes        Int               @default(0)
   createdAt       DateTime          @default(now())
   usuarioDetalle  usuario_detalle   @relation(fields: [id_empleado], references: [id_empleado])
-  chisteReaccions chiste_reaccion[]
   usuario         usuario?          @relation(fields: [usuarioId], references: [id])
   usuarioId       BigInt?
+}
+
+model notificacion {
+  id            BigInt   @id @default(autoincrement())
+  id_empleado   BigInt
+  titulo        String   @db.VarChar(255)
+  descripcion   String?  @db.Text
+  href          String?  @db.VarChar(500)
+  leida         Boolean  @default(false)
+  creado_en     DateTime @default(now()) @db.Timestamp(6)
+  
+  usuario       usuario  @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_notificacion_usuario")
+  
+  @@index([id_empleado], map: "idx_notificacion_empleado")
+  @@index([leida], map: "idx_notificacion_leida")
 }
