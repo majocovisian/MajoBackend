@@ -7,7 +7,7 @@ import { PracticanteService } from './practicante.service';
 @Controller('practicante')
 @UseGuards(JwtAuthGuard)
 export class PracticanteController {
-  constructor(private readonly service: PracticanteService) { }
+  constructor(private readonly service: PracticanteService) {}
 
   private idDe(user: JwtPayload): bigint {
     return BigInt((user as any).id_empleado ?? (user as any).id);
@@ -24,20 +24,18 @@ export class PracticanteController {
   }
 
   @Post('pausa')
-  pausa(
-    @CurrentUser() user: JwtPayload,
-    @Body() body?: { tipo?: string },
-  ) {
-    // ✅✅ Guarda el TIPO de pausa: break | almuerzo | bano
-    const tipo = ['break', 'almuerzo', 'bano'].includes(body?.tipo ?? '')
-      ? (body!.tipo as 'break' | 'almuerzo' | 'bano')
-      : 'pausa';
+  pausa(@CurrentUser() user: JwtPayload, @Body() body?: { tipo?: string }) {
+    const tipo = ['break', 'almuerzo', 'bano', 'parar_horas'].includes(
+      body?.tipo ?? '',
+    )
+      ? (body!.tipo as any)
+      : 'parar_horas';
     return this.service.parar(this.idDe(user), tipo);
   }
 
-  @Post('parar-horas')
-  pararHoras(@CurrentUser() user: JwtPayload) {
-    return this.service.parar(this.idDe(user), 'parar_horas');
+  @Post('reanudar') // ✅ NUEVO ENDPOINT
+  reanudar(@CurrentUser() user: JwtPayload) {
+    return this.service.reanudar(this.idDe(user));
   }
 
   @Post('finalizar-dia')
@@ -46,7 +44,10 @@ export class PracticanteController {
   }
 
   @Get('estadisticas')
-  estadisticas(@CurrentUser() user: JwtPayload, @Query('periodo') periodo?: string) {
+  estadisticas(
+    @CurrentUser() user: JwtPayload,
+    @Query('periodo') periodo?: string,
+  ) {
     return this.service.estadisticas(this.idDe(user), periodo);
   }
 }

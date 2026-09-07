@@ -10,7 +10,7 @@ import * as ExcelJS from 'exceljs';
 
 @Injectable()
 export class ReportesService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(private readonly prisma: PrismaService) {}
 
   private formatTime(date: Date): string {
     const h = String(date.getUTCHours()).padStart(2, '0');
@@ -582,7 +582,7 @@ export class ReportesService {
     return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   }
 
-    private async crearExcelPracticantes(
+  private async crearExcelPracticantes(
     detalle: any[],
     resumen: any[],
     nombreArchivo: string,
@@ -593,7 +593,11 @@ export class ReportesService {
     const estilo = (ws: ExcelJS.Worksheet, cols: any[]) => {
       ws.columns = cols;
       ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
-      ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+      ws.getRow(1).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF1E3A8A' },
+      };
       ws.getRow(1).alignment = { vertical: 'middle', horizontal: 'center' };
     };
     const bordear = (ws: ExcelJS.Worksheet) => {
@@ -647,9 +651,21 @@ export class ReportesService {
     detalle.forEach((r) => {
       const row = wsDet.addRow(r);
       if (r.estado === 'AUSENCIA') {
-        row.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF3E0' } }; });
+        row.eachCell((c) => {
+          c.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFFFF3E0' },
+          };
+        });
       } else if (r.estado === 'ASISTIÓ') {
-        row.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F5E9' } }; });
+        row.eachCell((c) => {
+          c.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFE8F5E9' },
+          };
+        });
       }
     });
     bordear(wsDet);
@@ -658,7 +674,7 @@ export class ReportesService {
     return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   }
 
-  // ✅✅ BLOQUE F: Reporte practicantes (optimizado: 2 queries, todo lo demás en memoria)
+  // ✅✅ BLOQUE F: Reporte practicantes (Refactorizado para practicante_asistencia_diaria)
   async generarReportePracticantes(dto: ReportePracticantesDto) {
     const inicioMes = new Date(Date.UTC(dto.anio, dto.mes - 1, 1, 0, 0, 0));
     const finMes = new Date(Date.UTC(dto.anio, dto.mes, 0, 23, 59, 59, 999));
@@ -667,10 +683,16 @@ export class ReportesService {
     const nombreArchivo = `REPORTE_PRACTICANTES_${String(dto.mes).padStart(2, '0')}_${dto.anio}.xlsx`;
 
     const idsPedidos = (dto.empleadosIds ?? [])
-      .map((id) => { try { return BigInt(id); } catch { return null; } })
+      .map((id) => {
+        try {
+          return BigInt(id);
+        } catch {
+          return null;
+        }
+      })
       .filter((x): x is bigint => x !== null);
 
-    // Query 1: practicantes
+    // Query 1: Obtener practicantes
     const practicantes = await this.prisma.usuario.findMany({
       where: {
         usuario_detalle: { rol: { nombre: 'Practicante' } },
@@ -690,63 +712,88 @@ export class ReportesService {
       };
     }
 
-    // Query 2: sesiones del mes
-    const sesiones = await this.prisma.practicante_sesion.findMany({
-      where: {
-        id_empleado: { in: practicantes.map((p) => p.id) },
-        fecha: { gte: inicioMes, lte: finMes },
-      },
-      select: {
-        id_empleado: true, fecha: true, inicio: true, fin: true,
-        minutos: true, abierta: true, origen_cierre: true,
-      },
-      orderBy: [{ id_empleado: 'asc' }, { inicio: 'asc' }],
-    });
+    // ✅ Query 2: NUEVA TABLA - Ya trae minutos trabajados y pausas calculadas
+    const asistencias =
+      await this.prisma.practicante_asistencia_diaria.findMany({
+        where: {
+          id_empleado: { in: practicantes.map((p) => p.id) },
+          fecha: { gte: inicioMes, lte: finMes },
+        },
+        select: {
+          id_empleado: true,
+          fecha: true,
+          hora_entrada: true,
+          hora_salida: true,
+          minutos_trabajados: true,
+          inicio_break: true,
+          fin_break: true,
+          inicio_almuerzo: true,
+          fin_almuerzo: true,
+          tiempo_bano_seg: true,
+          estado: true,
+        },
+        orderBy: [{ id_empleado: 'asc' }, { fecha: 'asc' }],
+      });
 
-    // Agrupa empleado|día en memoria
-    const porDia = new Map<string, any[]>();
-    for (const s of sesiones) {
-      const key = `${s.id_empleado}|${this.pFechaKey(new Date(s.fecha))}`;
-      const arr = porDia.get(key);
-      if (arr) arr.push(s); else porDia.set(key, [s]);
+    // Mapa rápido empleado|fecha para acceso O(1)
+    const mapaAsistencia = new Map<string, any>();
+    for (const a of asistencias) {
+      const key = `${a.id_empleado}|${this.pFechaKey(a.fecha)}`;
+      mapaAsistencia.set(key, a);
     }
 
-    const ahora = new Date();
     const detalle: any[] = [];
     const resumen: any[] = [];
 
     for (const p of practicantes) {
       const nombre =
-        `${p.usuario_detalle?.nombres ?? ''} ${p.usuario_detalle?.apellidos ?? ''}`.trim().toUpperCase();
+        `${p.usuario_detalle?.nombres ?? ''} ${p.usuario_detalle?.apellidos ?? ''}`
+          .trim()
+          .toUpperCase();
 
-      let tTrab = 0, tBrk = 0, tAlm = 0, tBano = 0, asistencias = 0, ausencias = 0;
+      let tTrab = 0,
+        tBrk = 0,
+        tAlm = 0,
+        tBano = 0,
+        asistenciasCount = 0,
+        ausencias = 0;
       const filas: any[] = [];
 
       for (let dia = 1; dia <= diasMes; dia++) {
         const fechaKey = `${dto.anio}-${String(dto.mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-        const ss = porDia.get(`${p.id}|${fechaKey}`) ?? [];
+        const reg = mapaAsistencia.get(`${p.id}|${fechaKey}`);
 
-        let entrada = 'F', salida = 'F', trab = 0, brk = 0, alm = 0, bano = 0;
+        let entrada = 'F',
+          salida = 'F',
+          trab = 0,
+          brk = 0,
+          alm = 0,
+          bano = 0;
         let estado = 'AUSENCIA';
 
-        if (ss.length) {
-          asistencias++;
-          estado = 'ASISTIÓ';
-          entrada = this.formatTime(ss[0].inicio);
-          const ultima = ss[ss.length - 1];
-          salida = ultima.abierta ? 'EN CURSO' : this.formatTime(ultima.fin);
+        if (reg) {
+          asistenciasCount++;
+          estado =
+            reg.estado === 'finalizado' || reg.hora_salida
+              ? 'ASISTIÓ'
+              : 'EN CURSO';
 
-          for (const s of ss) {
-            trab += s.abierta ? this.pMinEntre(new Date(s.inicio), ahora) : (s.minutos ?? 0);
-          }
-          // Pausas = tiempo entre el fin de una sesión y el inicio de la siguiente
-          for (let i = 0; i < ss.length - 1; i++) {
-            const pausa = this.pMinEntre(new Date(ss[i].fin), new Date(ss[i + 1].inicio));
-            const tipo = String(ss[i].origen_cierre ?? '').toLowerCase();
-            if (tipo === 'break') brk += pausa;
-            else if (tipo === 'almuerzo') alm += pausa;
-            else if (tipo === 'bano') bano += pausa;
-          }
+          entrada = reg.hora_entrada ? this.formatTime(reg.hora_entrada) : 'F';
+          salida = reg.hora_salida
+            ? this.formatTime(reg.hora_salida)
+            : 'EN CURSO';
+
+          // ✅ Datos ya vienen calculados desde el backend
+          trab = reg.minutos_trabajados ?? 0;
+          brk =
+            reg.inicio_break && reg.fin_break
+              ? this.pMinEntre(reg.inicio_break, reg.fin_break)
+              : 0;
+          alm =
+            reg.inicio_almuerzo && reg.fin_almuerzo
+              ? this.pMinEntre(reg.inicio_almuerzo, reg.fin_almuerzo)
+              : 0;
+          bano = reg.tiempo_bano_seg ?? 0;
         } else if (fechaKey === hoyKey) {
           estado = 'HOY';
         } else if (fechaKey > hoyKey || !this.pEsLaborable(fechaKey)) {
@@ -755,7 +802,10 @@ export class ReportesService {
           ausencias++;
         }
 
-        tTrab += trab; tBrk += brk; tAlm += alm; tBano += bano;
+        tTrab += trab;
+        tBrk += brk;
+        tAlm += alm;
+        tBano += bano;
         filas.push({ fechaKey, entrada, salida, brk, alm, bano, trab, estado });
       }
 
@@ -771,33 +821,36 @@ export class ReportesService {
           salida: f.salida,
           break: this.pFmtHoras(f.brk),
           almuerzo: this.pFmtHoras(f.alm),
-          bano: this.pFmtHoras(f.bano),
+          bano: this.pFmtHoras(Math.floor(f.bano / 60)), // Convertir segundos a minutos para el reporte
           trabajado: this.pFmtHoras(f.trab),
           debidas: this.pFmtHoras(debidas),
           extras: this.pFmtHoras(extras),
-          asistencias,
+          asistencias: asistenciasCount,
           ausencias,
         });
       }
 
       resumen.push({
         empleado: nombre,
-        asistencias,
+        asistencias: asistenciasCount,
         ausencias,
         total: this.pFmtHoras(tTrab),
         debidas: this.pFmtHoras(debidas),
         extras: this.pFmtHoras(extras),
         break: this.pFmtHoras(tBrk),
         almuerzo: this.pFmtHoras(tAlm),
-        bano: this.pFmtHoras(tBano),
+        bano: this.pFmtHoras(Math.floor(tBano / 60)),
       });
     }
 
     return {
-      buffer: await this.crearExcelPracticantes(detalle, resumen, nombreArchivo, dto),
+      buffer: await this.crearExcelPracticantes(
+        detalle,
+        resumen,
+        nombreArchivo,
+        dto,
+      ),
       nombreArchivo,
     };
   }
-
-  
 }

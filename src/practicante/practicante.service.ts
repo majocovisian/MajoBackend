@@ -2,24 +2,45 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 const CUOTA_SEMANA_MIN = 2400; // 40h
-const CUOTA_MES_MIN = 9600;    // 160h
+const CUOTA_MES_MIN = 9600; // 160h
+const LIMITE_BANO_SEG = 1200; // 20 min
 
 @Injectable()
 export class PracticanteService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(private readonly prisma: PrismaService) {}
 
-  /* ─────────── Tiempo (Perú) ─────────── */
+  /* ────────── Tiempo (Perú) ─────────── */
   private ahoraPeru(): Date {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Lima',
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
     }).formatToParts(new Date());
+
     const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '0';
     const h = get('hour') === '24' ? '0' : get('hour');
-    return new Date(Date.UTC(+get('year'), +get('month') - 1, +get('day'), +h, +get('minute'), +get('second')));
+
+    return new Date(
+      Date.UTC(
+        +get('year'),
+        +get('month') - 1,
+        +get('day'),
+        +h,
+        +get('minute'),
+        +get('second'),
+      ),
+    );
   }
-  private key(d: Date): string { return d.toISOString().slice(0, 10); }
+
+  private key(d: Date): string {
+    return d.toISOString().slice(0, 10);
+  }
+
   private lunesDe(d: Date): Date {
     const x = new Date(d);
     const day = x.getUTCDay() || 7;
@@ -27,168 +48,117 @@ export class PracticanteService {
     x.setUTCHours(0, 0, 0, 0);
     return x;
   }
-  private minEntre(a: Date, b: Date): number {
-    return Math.max(0, Math.floor((b.getTime() - a.getTime()) / 60000));
-  }
+
   private segEntre(a: Date, b: Date): number {
     return Math.max(0, Math.floor((b.getTime() - a.getTime()) / 1000));
   }
-  private minutosDe(s: any, now: Date): number {
-    return s.abierta ? this.minEntre(new Date(s.inicio), now) : (s.minutos ?? 0);
-  }
 
-  /* ─────────── Auto-cierre de sesiones olvidadas (escritura RARA) ─────────── */
-  private async cerrarOlvidadas(sesiones: any[], hoyKey: string) {
-    for (const s of sesiones) {
-      if (!s.abierta || this.key(new Date(s.inicio)) >= hoyKey) continue;
-      const inicio = new Date(s.inicio);
-      const fin = new Date(inicio);
-      fin.setUTCHours(23, 59, 59, 0);
-      const m = this.minEntre(inicio, fin);
-      await this.prisma.practicante_sesion.update({
-        where: { id: s.id },
-        data: { abierta: false, fin, minutos: m, origen_cierre: 'auto' },
-      });
-      s.abierta = false; s.fin = fin; s.minutos = m; s.origen_cierre = 'auto';
-    }
-  }
+  /* ────────── CÁLCULO DE MINUTOS TRABAJADOS ─────────── */
+  private calcularMinutos(registro: any, now: Date): number {
+    if (!registro.hora_entrada) return 0;
 
-  /* ─────────── Cierres lazy semanal/mensual ─────────── */
-  private async cerrarPeriodos(idEmpleado: bigint, sesiones: any[], now: Date) {
-    const lunesActual = this.lunesDe(now);
+    const entrada = new Date(registro.hora_entrada);
+    const salida = registro.hora_salida ? new Date(registro.hora_salida) : now;
 
-    const porSemana = new Map<string, number>();
-    for (const s of sesiones) {
-      const k = this.key(this.lunesDe(new Date(s.inicio)));
-      porSemana.set(k, (porSemana.get(k) ?? 0) + this.minutosDe(s, now));
+    let totalSeg = this.segEntre(entrada, salida);
+
+    // Restar break
+    if (registro.inicio_break && registro.fin_break) {
+      totalSeg -= this.segEntre(
+        new Date(registro.inicio_break),
+        new Date(registro.fin_break),
+      );
     }
 
-    const cerradas = await this.prisma.practicante_resumen_semanal.findMany({
-      where: { id_empleado: idEmpleado },
-      select: { semana_inicio: true },
+    // Restar almuerzo
+    if (registro.inicio_almuerzo && registro.fin_almuerzo) {
+      totalSeg -= this.segEntre(
+        new Date(registro.inicio_almuerzo),
+        new Date(registro.fin_almuerzo),
+      );
+    }
+
+    // Restar baño acumulado
+    totalSeg -= registro.tiempo_bano_seg || 0;
+
+    return Math.max(0, Math.floor(totalSeg / 60));
+  }
+
+  /* ────────── OBTENER REGISTRO DE HOY ─────────── */
+  private async obtenerHoy(idEmpleado: bigint, hoyKey: string) {
+    return this.prisma.practicante_asistencia_diaria.findUnique({
+      where: {
+        id_empleado_fecha: {
+          id_empleado: idEmpleado,
+          fecha: new Date(hoyKey),
+        },
+      },
     });
-    const cerradasSet = new Set(cerradas.map((c) => this.key(new Date(c.semana_inicio))));
-
-    if (sesiones.length) {
-      const primero = this.lunesDe(new Date(sesiones[0].inicio));
-      for (const d = new Date(primero); d < lunesActual; d.setUTCDate(d.getUTCDate() + 7)) {
-        const k = this.key(d);
-        if (cerradasSet.has(k)) continue;
-        const trabajados = porSemana.get(k) ?? 0;
-        await this.prisma.practicante_resumen_semanal.create({
-          data: {
-            id_empleado: idEmpleado,
-            semana_inicio: d,
-            trabajados_min: trabajados,
-            debidos_min: Math.max(0, CUOTA_SEMANA_MIN - trabajados),
-            cerrado: true,
-          },
-        });
-      }
-    }
-
-    if (now.getUTCDate() >= 8) {
-      const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-      const pAnio = prev.getUTCFullYear();
-      const pMes = prev.getUTCMonth() + 1;
-      const existe = await this.prisma.practicante_resumen_mensual.findFirst({
-        where: { id_empleado: idEmpleado, anio: pAnio, mes: pMes },
-        select: { id: true },
-      });
-      if (!existe) {
-        let trabajados = 0, debidos = 0;
-        for (const [k, m] of porSemana) {
-          const lunes = new Date(k);
-          if (lunes.getUTCFullYear() === pAnio && lunes.getUTCMonth() + 1 === pMes) {
-            trabajados += m;
-            debidos += Math.max(0, CUOTA_SEMANA_MIN - m);
-          }
-        }
-        await this.prisma.practicante_resumen_mensual.create({
-          data: {
-            id_empleado: idEmpleado,
-            anio: pAnio,
-            mes: pMes,
-            trabajados_min: trabajados,
-            debidos_min: debidos,
-            extras_min: Math.max(0, trabajados - CUOTA_MES_MIN),
-            cerrado: true,
-          },
-        });
-      }
-    }
   }
 
-  /* ─────────── ESTADO ─────────── */
+  /* ────────── ESTADO ─────────── */
   async estado(idEmpleado: bigint) {
     const now = this.ahoraPeru();
     const hoyKey = this.key(now);
-
-    const sesiones = await this.prisma.practicante_sesion.findMany({
-      where: { id_empleado: idEmpleado },
-      select: { id: true, fecha: true, minutos: true, abierta: true, inicio: true, fin: true, origen_cierre: true },
-      orderBy: { inicio: 'asc' },
-    });
-
-    await this.cerrarOlvidadas(sesiones, hoyKey);
-    await this.cerrarPeriodos(idEmpleado, sesiones, now);
-
     const lunes = this.lunesDe(now);
     const mesKey = hoyKey.slice(0, 7);
-    let minutosHoy = 0, minutosSemana = 0, minutosMes = 0;
-    for (const s of sesiones) {
-      const fkey = this.key(new Date(s.inicio));
-      const m = this.minutosDe(s, now);
-      if (fkey === hoyKey) minutosHoy += m;
-      if (new Date(s.inicio) >= lunes) minutosSemana += m;
-      if (fkey.startsWith(mesKey)) minutosMes += m;
-    }
 
-    const sesionesHoy = sesiones.filter(
-      (s) => this.key(new Date(s.inicio)) === hoyKey,
-    );
-    const hayAbierta = sesionesHoy.some((s) => s.abierta);
-    const diaFinalizadoHoy = sesionesHoy.some(
-      (s) => s.origen_cierre === 'finalizar_dia',
-    );
-    const ultimaCerrada = sesionesHoy
-      .filter((s) => !s.abierta && s.fin)
-      .sort((a, b) => new Date(b.fin!).getTime() - new Date(a.fin!).getTime())[0];
+    // Registro de hoy
+    const hoy = await this.obtenerHoy(idEmpleado, hoyKey);
+    const minutosHoy = hoy ? this.calcularMinutos(hoy, now) : 0;
 
+    // Minutos semana (últimos 7 días incluyendo hoy)
+    const semanaRows = await this.prisma.practicante_asistencia_diaria.findMany(
+      {
+        where: {
+          id_empleado: idEmpleado,
+          fecha: { gte: lunes, lte: new Date(hoyKey) },
+        },
+        select: { minutos_trabajados: true, fecha: true },
+      },
+    );
+
+    const minutosSemana =
+      semanaRows.reduce((sum, r) => sum + (r.minutos_trabajados || 0), 0) +
+      (hoy?.estado !== 'finalizado' ? minutosHoy : 0);
+
+    // Minutos mes
+    const mesRows = await this.prisma.practicante_asistencia_diaria.findMany({
+      where: {
+        id_empleado: idEmpleado,
+        fecha: {
+          gte: new Date(`${mesKey}-01`),
+          lte: new Date(hoyKey),
+        },
+      },
+      select: { minutos_trabajados: true },
+    });
+
+    const minutosMes =
+      mesRows.reduce((sum, r) => sum + (r.minutos_trabajados || 0), 0) +
+      (hoy?.estado !== 'finalizado' ? minutosHoy : 0);
+
+    // Detección de pausa activa
     let pausaActiva: 'break' | 'almuerzo' | 'bano' | null = null;
-    if (
-      !hayAbierta &&
-      !diaFinalizadoHoy &&
-      ultimaCerrada &&
-      ['break', 'almuerzo', 'bano'].includes(String(ultimaCerrada.origen_cierre))
-    ) {
-      pausaActiva = ultimaCerrada.origen_cierre as any;
-    }
-    const pausaInicio =
-      pausaActiva && ultimaCerrada?.fin
-        ? new Date(ultimaCerrada.fin).toISOString()
-        : null;
+    let pausaInicio: string | null = null;
 
-    const breakUsado = sesionesHoy.some((s) => s.origen_cierre === 'break');
-    const almuerzoUsado = sesionesHoy.some((s) => s.origen_cierre === 'almuerzo');
-
-    const ordenadasHoy = [...sesionesHoy].sort(
-      (a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime(),
-    );
-    let banoUsadoSeg = 0;
-    for (let i = 0; i < ordenadasHoy.length - 1; i++) {
-      if (String(ordenadasHoy[i].origen_cierre) === 'bano' && ordenadasHoy[i].fin) {
-        banoUsadoSeg += this.segEntre(
-          new Date(ordenadasHoy[i].fin!),
-          new Date(ordenadasHoy[i + 1].inicio),
-        );
+    if (hoy?.estado === 'pausado') {
+      if (hoy.inicio_break && !hoy.fin_break) {
+        pausaActiva = 'break';
+        pausaInicio = hoy.inicio_break.toISOString();
+      } else if (hoy.inicio_almuerzo && !hoy.fin_almuerzo) {
+        pausaActiva = 'almuerzo';
+        pausaInicio = hoy.inicio_almuerzo.toISOString();
+      } else if (hoy.ultimo_bano_ini && !hoy.ultimo_bano_fin) {
+        pausaActiva = 'bano';
+        pausaInicio = hoy.ultimo_bano_ini.toISOString();
       }
     }
 
     return {
-      sesionAbierta: sesiones.some((s) => s.abierta && this.key(new Date(s.inicio)) === hoyKey),
-      diaFinalizado: sesiones.some((s) => this.key(new Date(s.inicio)) === hoyKey && s.origen_cierre === 'finalizar_dia'),
-      inicioSesionAbierta: (sesiones.find((s) => s.abierta)?.inicio ?? null),
+      sesionAbierta: !!hoy?.hora_entrada && hoy.estado !== 'finalizado',
+      diaFinalizado: hoy?.estado === 'finalizado',
+      inicioSesionAbierta: hoy?.hora_entrada?.toISOString() ?? null,
       minutosHoy,
       minutosSemana,
       debidasSemana: Math.max(0, CUOTA_SEMANA_MIN - minutosSemana),
@@ -196,110 +166,235 @@ export class PracticanteService {
       debidasMes: Math.max(0, CUOTA_MES_MIN - minutosMes),
       extrasMes: Math.max(0, minutosMes - CUOTA_MES_MIN),
       pausaActiva,
-      breakUsado,
-      almuerzoUsado,
       pausaInicio,
-      banoUsadoSeg,
+      breakUsado: !!hoy?.inicio_break,
+      almuerzoUsado: !!hoy?.inicio_almuerzo,
+      banoUsadoSeg: hoy?.tiempo_bano_seg || 0,
     };
   }
 
-  /* ─────────── ACCIONES ─────────── */
+  /* ────────── ENTRADA ────────── */
   async entrada(idEmpleado: bigint) {
     const now = this.ahoraPeru();
     const hoyKey = this.key(now);
+    const fechaHoy = new Date(hoyKey);
 
-    const abierta = await this.prisma.practicante_sesion.findFirst({
-      where: { id_empleado: idEmpleado, abierta: true },
-      orderBy: { inicio: 'desc' },
-    });
-    if (abierta) {
-      if (this.key(new Date(abierta.inicio)) === hoyKey)
-        throw new BadRequestException('Ya tienes una sesión activa');
-      const inicio = new Date(abierta.inicio);
-      const fin = new Date(inicio); fin.setUTCHours(23, 59, 59, 0);
-      await this.prisma.practicante_sesion.update({
-        where: { id: abierta.id },
-        data: { abierta: false, fin, minutos: this.minEntre(inicio, fin), origen_cierre: 'auto' },
-      });
+    const hoy = await this.obtenerHoy(idEmpleado, hoyKey);
+
+    // Validaciones
+    if (hoy?.hora_entrada && hoy.estado !== 'finalizado') {
+      throw new BadRequestException('Ya tienes una sesión activa');
+    }
+    if (hoy?.estado === 'finalizado') {
+      throw new BadRequestException('El día ya fue finalizado');
     }
 
-    const finalizado = await this.prisma.practicante_sesion.findFirst({
-      where: { id_empleado: idEmpleado, fecha: new Date(hoyKey), origen_cierre: 'finalizar_dia' },
-      select: { id: true },
-    });
-    if (finalizado) throw new BadRequestException('El día ya fue finalizado');
-
-    return this.prisma.practicante_sesion.create({
-      data: { id_empleado: idEmpleado, fecha: new Date(hoyKey), inicio: now, abierta: true },
+    // Upsert: crear o actualizar registro de hoy
+    return this.prisma.practicante_asistencia_diaria.upsert({
+      where: {
+        id_empleado_fecha: { id_empleado: idEmpleado, fecha: fechaHoy },
+      },
+      update: {
+        hora_entrada: now,
+        estado: 'activo',
+        actualizado_en: now,
+      },
+      create: {
+        id_empleado: idEmpleado,
+        fecha: fechaHoy,
+        hora_entrada: now,
+        estado: 'activo',
+      },
     });
   }
 
+  /* ────────── PAUSAS ─────────── */
   async parar(
     idEmpleado: bigint,
-    origen: 'pausa' | 'parar_horas' | 'break' | 'almuerzo' | 'bano',
+    origen: 'break' | 'almuerzo' | 'bano' | 'parar_horas',
   ) {
     const now = this.ahoraPeru();
-    const abierta = await this.prisma.practicante_sesion.findFirst({
-      where: { id_empleado: idEmpleado, abierta: true },
-      orderBy: { inicio: 'desc' },
-    });
-    if (!abierta) throw new BadRequestException('No hay una sesión activa para pausar');
-    return this.prisma.practicante_sesion.update({
-      where: { id: abierta.id },
-      data: { abierta: false, fin: now, minutos: this.minEntre(new Date(abierta.inicio), now), origen_cierre: origen },
+    const hoyKey = this.key(now);
+    const hoy = await this.obtenerHoy(idEmpleado, hoyKey);
+
+    if (!hoy?.hora_entrada) {
+      throw new BadRequestException('No hay una sesión activa para pausar');
+    }
+    if (hoy.estado === 'finalizado') {
+      throw new BadRequestException('El día ya fue finalizado');
+    }
+    if (hoy.estado === 'pausado') {
+      throw new BadRequestException('Ya estás en una pausa');
+    }
+
+    const updateData: any = { estado: 'pausado', actualizado_en: now };
+
+    switch (origen) {
+      case 'break':
+        if (hoy.inicio_break)
+          throw new BadRequestException('Break ya usado hoy');
+        updateData.inicio_break = now;
+        break;
+
+      case 'almuerzo':
+        if (hoy.inicio_almuerzo)
+          throw new BadRequestException('Almuerzo ya usado hoy');
+        updateData.inicio_almuerzo = now;
+        break;
+
+      case 'bano':
+        updateData.ultimo_bano_ini = now;
+        break;
+
+      case 'parar_horas':
+        // No marca fin, solo cambia estado
+        break;
+    }
+
+    return this.prisma.practicante_asistencia_diaria.update({
+      where: {
+        id_empleado_fecha: {
+          id_empleado: idEmpleado,
+          fecha: new Date(hoyKey),
+        },
+      },
+      data: updateData,
     });
   }
 
+  /* ────────── REANUDAR ─────────── */
+  async reanudar(idEmpleado: bigint) {
+    const now = this.ahoraPeru();
+    const hoyKey = this.key(now);
+    const hoy = await this.obtenerHoy(idEmpleado, hoyKey);
+
+    if (!hoy || hoy.estado !== 'pausado') {
+      throw new BadRequestException('No hay pausa activa para reanudar');
+    }
+
+    const updateData: any = { estado: 'activo', actualizado_en: now };
+
+    // Cerrar la pausa correspondiente
+    if (hoy.inicio_break && !hoy.fin_break) {
+      updateData.fin_break = now;
+    } else if (hoy.inicio_almuerzo && !hoy.fin_almuerzo) {
+      updateData.fin_almuerzo = now;
+    } else if (hoy.ultimo_bano_ini && !hoy.ultimo_bano_fin) {
+      updateData.ultimo_bano_fin = now;
+      // Acumular tiempo de baño
+      const duracionBano = this.segEntre(new Date(hoy.ultimo_bano_ini), now);
+      updateData.tiempo_bano_seg = {
+        increment: duracionBano,
+      };
+    }
+
+    // Recalcular minutos trabajados hasta ahora
+    const updated = await this.prisma.practicante_asistencia_diaria.update({
+      where: {
+        id_empleado_fecha: {
+          id_empleado: idEmpleado,
+          fecha: new Date(hoyKey),
+        },
+      },
+      data: updateData,
+    });
+
+    // Actualizar minutos trabajados con datos frescos
+    const mins = this.calcularMinutos(updated, now);
+    return this.prisma.practicante_asistencia_diaria.update({
+      where: {
+        id_empleado_fecha: {
+          id_empleado: idEmpleado,
+          fecha: new Date(hoyKey),
+        },
+      },
+      data: { minutos_trabajados: mins },
+    });
+  }
+
+  /* ────────── FINALIZAR DÍA ─────────── */
   async finalizarDia(idEmpleado: bigint) {
     const now = this.ahoraPeru();
-    const hoy = new Date(this.key(now));
-    const sesionesHoy = await this.prisma.practicante_sesion.findMany({
-      where: { id_empleado: idEmpleado, fecha: hoy },
-    });
-    if (sesionesHoy.some((s) => s.origen_cierre === 'finalizar_dia'))
+    const hoyKey = this.key(now);
+    const hoy = await this.obtenerHoy(idEmpleado, hoyKey);
+
+    if (hoy?.estado === 'finalizado') {
       throw new BadRequestException('El día ya fue finalizado');
-    const abierta = sesionesHoy.find((s) => s.abierta);
-    if (abierta) {
-      await this.prisma.practicante_sesion.update({
-        where: { id: abierta.id },
-        data: { abierta: false, fin: now, minutos: this.minEntre(new Date(abierta.inicio), now), origen_cierre: 'finalizar_dia' },
-      });
-    } else {
-      await this.prisma.practicante_sesion.create({
-        data: { id_empleado: idEmpleado, fecha: hoy, inicio: now, fin: now, minutos: 0, abierta: false, origen_cierre: 'finalizar_dia' },
-      });
     }
-    return { ok: true };
+    if (!hoy?.hora_entrada) {
+      throw new BadRequestException('No has marcado entrada hoy');
+    }
+
+    // Si está en pausa, cerrar automáticamente
+    const updateData: any = {
+      hora_salida: now,
+      estado: 'finalizado',
+      actualizado_en: now,
+    };
+
+    if (hoy.estado === 'pausado') {
+      if (hoy.inicio_break && !hoy.fin_break) updateData.fin_break = now;
+      if (hoy.inicio_almuerzo && !hoy.fin_almuerzo)
+        updateData.fin_almuerzo = now;
+      if (hoy.ultimo_bano_ini && !hoy.ultimo_bano_fin) {
+        updateData.ultimo_bano_fin = now;
+        const duracionBano = this.segEntre(new Date(hoy.ultimo_bano_ini), now);
+        updateData.tiempo_bano_seg = { increment: duracionBano };
+      }
+    }
+
+    const updated = await this.prisma.practicante_asistencia_diaria.update({
+      where: {
+        id_empleado_fecha: {
+          id_empleado: idEmpleado,
+          fecha: new Date(hoyKey),
+        },
+      },
+      data: updateData,
+    });
+
+    // Calcular minutos finales
+    const mins = this.calcularMinutos(updated, now);
+    return this.prisma.practicante_asistencia_diaria.update({
+      where: {
+        id_empleado_fecha: {
+          id_empleado: idEmpleado,
+          fecha: new Date(hoyKey),
+        },
+      },
+      data: { minutos_trabajados: mins },
+    });
   }
 
-  // ✅✅ BLOQUE E: estadísticas del practicante
+  /* ────────── ESTADÍSTICAS ────────── */
   async estadisticas(idEmpleado: bigint, periodo?: string) {
     const now = this.ahoraPeru();
     const hoyKey = this.key(now);
-    const [anio, mes] = (periodo || hoyKey.slice(0, 7)).split('-').map((n) => +n);
+    const [anio, mes] = (periodo || hoyKey.slice(0, 7))
+      .split('-')
+      .map((n) => +n);
     const mesKey = `${anio}-${String(mes).padStart(2, '0')}`;
+
     const inicioMes = new Date(Date.UTC(anio, mes - 1, 1));
     const finMes = new Date(Date.UTC(anio, mes, 0));
-    const esMesActual = hoyKey.startsWith(mesKey);
 
-    const live = esMesActual ? await this.estado(idEmpleado) : null;
-
-    // ✅✅ CORRECCIÓN: select ahora incluye fin y origen_cierre para el cálculo de exceso de baño
-    const sesiones = await this.prisma.practicante_sesion.findMany({
-      where: { id_empleado: idEmpleado, fecha: { gte: inicioMes, lte: finMes } },
-      select: { fecha: true, minutos: true, abierta: true, inicio: true, fin: true, origen_cierre: true },
+    // Obtener todos los registros del mes
+    const registros = await this.prisma.practicante_asistencia_diaria.findMany({
+      where: {
+        id_empleado: idEmpleado,
+        fecha: { gte: inicioMes, lte: finMes },
+      },
+      orderBy: { fecha: 'asc' },
     });
 
+    // Agrupar por día
     const minPorDia = new Map<string, number>();
-    for (const s of sesiones) {
-      const k = this.key(new Date(s.fecha));
-      const m =
-        s.abierta && k === hoyKey
-          ? this.minEntre(new Date(s.inicio), now)
-          : (s.minutos ?? 0);
-      minPorDia.set(k, (minPorDia.get(k) ?? 0) + m);
+    for (const r of registros) {
+      const k = this.key(r.fecha);
+      minPorDia.set(k, r.minutos_trabajados || 0);
     }
 
+    // Justificaciones (manteniendo lógica anterior)
     const fechasJustificadas = new Set<string>();
     try {
       const jus = await (this.prisma as any).justificacion.findMany({
@@ -310,67 +405,45 @@ export class PracticanteService {
         const f = j.fecha ?? j.creado_en;
         if (f) fechasJustificadas.add(this.key(new Date(f)));
       }
-    } catch { /* defensivo */ }
-
-    let justificaciones = 0;
-    for (const f of fechasJustificadas) if (f.startsWith(mesKey)) justificaciones++;
-
-    // ✅ Exceso de baño: ahora sí tenemos fin y origen_cierre
-
-    const ordenadas = [...sesiones].sort(
-      (a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime(),
-    );
-
-    // ✅ Exceso de baño por día, en segundos → minutos redondeados hacia arriba
-    const banoSegPorDia = new Map<string, number>();
-    for (let i = 0; i < ordenadas.length - 1; i++) {
-      if (String(ordenadas[i].origen_cierre) === 'bano' && ordenadas[i].fin) {
-        const k = this.key(new Date(ordenadas[i].inicio));
-        const pausaSeg = this.segEntre(
-          new Date(ordenadas[i].fin!),
-          new Date(ordenadas[i + 1].inicio),
-        );
-        banoSegPorDia.set(k, (banoSegPorDia.get(k) ?? 0) + pausaSeg);
-      }
-    }
-    let excesoBanoMin = 0;
-    for (const s of banoSegPorDia.values()) {
-      excesoBanoMin += Math.ceil(Math.max(0, s - 1200) / 60); // 1200s = 20 min
+    } catch {
+      /* defensivo */
     }
 
+    // Calendario mensual
     const calendario: { fecha: string; estado: string; minutos: number }[] = [];
     let faltas = 0;
     const diasMes = finMes.getUTCDate();
+
     for (let d = 1; d <= diasMes; d++) {
       const fecha = `${mesKey}-${String(d).padStart(2, '0')}`;
       const diaSemana = new Date(Date.UTC(anio, mes - 1, d)).getUTCDay();
       const minutos = minPorDia.get(fecha) ?? 0;
+
       let estado = 'libre';
       if (minutos > 0) estado = 'asistio';
       else if (fechasJustificadas.has(fecha)) estado = 'justificado';
-      else if (fecha < hoyKey && diaSemana >= 1 && diaSemana <= 5) { estado = 'falto'; faltas++; }
-      else if (fecha === hoyKey) estado = 'hoy';
+      else if (fecha < hoyKey && diaSemana >= 1 && diaSemana <= 5) {
+        estado = 'falto';
+        faltas++;
+      } else if (fecha === hoyKey) estado = 'hoy';
       else if (fecha > hoyKey) estado = 'futuro';
+
       calendario.push({ fecha, estado, minutos });
     }
 
-    const semanas = await this.prisma.practicante_resumen_semanal.findMany({
-      where: { id_empleado: idEmpleado, semana_inicio: { gte: inicioMes, lte: finMes } },
-      select: { semana_inicio: true, debidos_min: true },
-    });
-    const lunesActualKey = this.key(this.lunesDe(now));
-    let horasDebidasMin = esMesActual && live ? live.debidasSemana : 0;
-    for (const s of semanas) {
-      if (this.key(new Date(s.semana_inicio)) !== lunesActualKey) horasDebidasMin += s.debidos_min;
-    }
-
-    const resumenMensual = await this.prisma.practicante_resumen_mensual.findFirst({
-      where: { id_empleado: idEmpleado, anio, mes },
-      select: { extras_min: true },
-    });
-    const horasLaboradasMin = [...minPorDia.values()].reduce((a, b) => a + b, 0);
-    const horasDeMasMin =
-      resumenMensual?.extras_min ?? (esMesActual && live ? live.extrasMes : Math.max(0, horasLaboradasMin - 9600));
+    // Totales
+    const horasLaboradasMin = [...minPorDia.values()].reduce(
+      (a, b) => a + b,
+      0,
+    );
+    const excesoBanoMin = Math.max(
+      0,
+      Math.ceil(
+        (registros.reduce((s, r) => s + (r.tiempo_bano_seg || 0), 0) -
+          LIMITE_BANO_SEG * diasMes) /
+          60,
+      ),
+    );
 
     return {
       periodo: mesKey,
@@ -379,10 +452,10 @@ export class PracticanteService {
         faltas,
         ausencias: faltas,
         horasLaboradasMin,
-        horasDebidasMin,
-        justificaciones,
+        horasDebidasMin: Math.max(0, CUOTA_MES_MIN - horasLaboradasMin),
+        justificaciones: fechasJustificadas.size,
         excesoBanoMin,
-        horasDeMasMin,
+        horasDeMasMin: Math.max(0, horasLaboradasMin - CUOTA_MES_MIN),
       },
       calendario,
     };
