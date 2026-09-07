@@ -18,42 +18,34 @@ export class EstadisticasService {
 
   // 🔥 MÉTODO UNIFICADO: Obtiene IDs de empleados bajo supervisión (equipos directos + fusionados)
   private async getEmpleadosBajoSupervision(supervisorId: bigint): Promise<bigint[]> {
-    // 1. Equipos directos del supervisor
     const equiposDirectos = await this.prisma.equipo.findMany({
       where: { supervisor_id: supervisorId },
       select: { id: true },
     });
     const equipoIds = equiposDirectos.map((e) => e.id);
 
-    // 2. Grupos fusionados donde participa el supervisor
     const gruposFusionados = await this.prisma.grupo_fusionado_equipo.findMany({
       where: { supervisor_id: supervisorId },
       select: { id_equipo: true },
     });
     const equiposDeGrupos = gruposFusionados.map((g) => g.id_equipo);
 
-    // 3. Unión de todos los equipos (directos + fusionados) sin duplicados
     const todosLosEquipoIds = [...new Set([...equipoIds, ...equiposDeGrupos])];
-
     if (todosLosEquipoIds.length === 0) return [];
 
-    // 4. Obtener miembros en TIEMPO REAL desde equipo_miembro
     const miembros = await this.prisma.equipo_miembro.findMany({
       where: { id_equipo: { in: todosLosEquipoIds } },
       select: { id_empleado: true },
     });
 
-    // 5. Devolver IDs únicos
     return [...new Set(miembros.map((m) => m.id_empleado))];
   }
 
-  private configCache: { data: Record<string, number>; exp: number } | null =
-    null;
+  private configCache: { data: Record<string, number>; exp: number } | null = null;
 
   async getConfig(): Promise<Record<string, number>> {
     const now = Date.now();
-    if (this.configCache && this.configCache.exp > now)
-      return this.configCache.data;
+    if (this.configCache && this.configCache.exp > now) return this.configCache.data;
     const rows = await this.prisma.configuracion.findMany();
     const data: Record<string, number> = {};
     for (const r of rows) {
@@ -72,8 +64,7 @@ export class EstadisticasService {
     if (obj === null || obj === undefined) return obj;
     if (typeof obj === 'bigint') return obj.toString();
     if (obj instanceof Date) return obj.toISOString();
-    if (Array.isArray(obj))
-      return obj.map((item) => this.serializeBigInt(item));
+    if (Array.isArray(obj)) return obj.map((item) => this.serializeBigInt(item));
     if (typeof obj === 'object') {
       return Object.keys(obj).reduce((acc, key) => {
         acc[key] = this.serializeBigInt(obj[key]);
@@ -229,8 +220,7 @@ export class EstadisticasService {
     if (regla?.es_laborable && regla.hora_entrada && regla.hora_salida) {
       const ent = horaDe(regla.hora_entrada);
       let sal = horaDe(regla.hora_salida);
-      if (feriado?.es_medio_dia && feriado.hora_limite)
-        sal = horaDe(feriado.hora_limite);
+      if (feriado?.es_medio_dia && feriado.hora_limite) sal = horaDe(feriado.hora_limite);
       const entDate = new Date(fecha);
       entDate.setUTCHours(ent.h, ent.m, 0, 0);
       salidaEsperada = new Date(fecha);
@@ -246,22 +236,16 @@ export class EstadisticasService {
     let durAlmuerzo = 0;
     if (registro?.entrada && registro?.salida) {
       const total = Math.floor(
-        (new Date(registro.salida).getTime() -
-          new Date(registro.entrada).getTime()) /
-        60000,
+        (new Date(registro.salida).getTime() - new Date(registro.entrada).getTime()) / 60000,
       );
       if (registro.inicio_break && registro.fin_break) {
         durBreak = Math.floor(
-          (new Date(registro.fin_break).getTime() -
-            new Date(registro.inicio_break).getTime()) /
-          60000,
+          (new Date(registro.fin_break).getTime() - new Date(registro.inicio_break).getTime()) / 60000,
         );
       }
       if (registro.inicio_almuerzo && registro.fin_almuerzo) {
         durAlmuerzo = Math.floor(
-          (new Date(registro.fin_almuerzo).getTime() -
-            new Date(registro.inicio_almuerzo).getTime()) /
-          60000,
+          (new Date(registro.fin_almuerzo).getTime() - new Date(registro.inicio_almuerzo).getTime()) / 60000,
         );
       }
       minutosTrabajados = Math.max(0, total - durBreak - durAlmuerzo);
@@ -274,17 +258,12 @@ export class EstadisticasService {
       else if (salidaEsperada) {
         horasExtras = Math.max(
           0,
-          Math.floor(
-            (new Date(registro.salida).getTime() - salidaEsperada.getTime()) /
-            60000,
-          ),
+          Math.floor((new Date(registro.salida).getTime() - salidaEsperada.getTime()) / 60000),
         );
       }
     }
 
-    const horasFaltantes = esDiaHE
-      ? 0
-      : Math.max(0, minutosEsperados - minutosTrabajados);
+    const horasFaltantes = esDiaHE ? 0 : Math.max(0, minutosEsperados - minutosTrabajados);
 
     return {
       minutos_esperados: minutosEsperados,
@@ -312,14 +291,7 @@ export class EstadisticasService {
     }).formatToParts(new Date());
     const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '0';
     return new Date(
-      Date.UTC(
-        +get('year'),
-        +get('month') - 1,
-        +get('day'),
-        +get('hour'),
-        +get('minute'),
-        +get('second'),
-      ),
+      Date.UTC(+get('year'), +get('month') - 1, +get('day'), +get('hour'), +get('minute'), +get('second')),
     );
   }
 
@@ -331,10 +303,8 @@ export class EstadisticasService {
     rolRaw: string,
   ) {
     const rol = this.normalizeRol(rolRaw);
-    if (mes < 1 || mes > 12)
-      throw new BadRequestException('Mes fuera de rango (1-12)');
-    if (anio < 2020 || anio > 2050)
-      throw new BadRequestException('Año fuera de rango');
+    if (mes < 1 || mes > 12) throw new BadRequestException('Mes fuera de rango (1-12)');
+    if (anio < 2020 || anio > 2050) throw new BadRequestException('Año fuera de rango');
     await this.validarAccesoEmpleado(idEmpleado, usuarioId, rol);
 
     const config = await this.getConfig();
@@ -342,78 +312,56 @@ export class EstadisticasService {
     const fechaInicio = new Date(Date.UTC(anio, mes - 1, 1, 0, 0, 0));
     const fechaFin = new Date(Date.UTC(anio, mes - 1, diasDelMes, 23, 59, 59));
 
-    const [
-      usuario,
-      registros,
-      reportes,
-      banos,
-      justificaciones,
-      feriadosMap,
-      horarioVigente,
-    ] = await Promise.all([
-      this.prisma.usuario_detalle.findUnique({
-        where: { id_empleado: idEmpleado },
-        select: {
-          id_empleado: true,
-          nombres: true,
-          apellidos: true,
-          rol: { select: { nombre: true } },
-          tipo_empleado: { select: { nombre: true } },
-        },
-      }),
-      this.prisma.horario_registro.findMany({
-        where: {
-          id_empleado: idEmpleado,
-          OR: [
-            { fecha: { gte: fechaInicio, lte: fechaFin } },
-            { fecha: null, entrada: { gte: fechaInicio, lte: fechaFin } },
-          ],
-        },
-        select: {
-          id: true,
-          fecha: true,
-          entrada: true,
-          salida: true,
-          inicio_break: true,
-          fin_break: true,
-          inicio_almuerzo: true,
-          fin_almuerzo: true,
-          id_horario: true,
-        },
-      }),
-      this.prisma.reporte_diario_empleado.findMany({
-        where: {
-          id_empleado: idEmpleado,
-          fecha: { gte: fechaInicio, lte: fechaFin },
-        },
-      }),
-      this.prisma.bano_diario.findMany({
-        where: {
-          id_empleado: idEmpleado,
-          fecha: { gte: fechaInicio, lte: fechaFin },
-        },
-        select: { fecha: true, tiempo_total: true, exceso: true },
-      }),
-      this.prisma.justificacion.findMany({
-        where: {
-          id_empleado: idEmpleado,
-          fecha_inicio: { lte: fechaFin },
-          fecha_fin: { gte: fechaInicio },
-          estado: { in: ['aprobado', 'pendiente', 'rechazado'] },
-        },
-        select: {
-          estado: true,
-          tipo_justificacion: true,
-          motivo: true,
-          comentario_admin: true,
-          fecha_inicio: true,
-          fecha_fin: true,
-          justificacion_dia: { select: { fecha: true } },
-        },
-      }),
-      this.getFeriadoMap(anio, mes, idEmpleado),
-      this.obtenerHorarioVigente(idEmpleado, fechaInicio),
-    ]);
+    const [usuario, registros, reportes, banos, justificaciones, feriadosMap, horarioVigente] =
+      await Promise.all([
+        this.prisma.usuario_detalle.findUnique({
+          where: { id_empleado: idEmpleado },
+          select: {
+            id_empleado: true,
+            nombres: true,
+            apellidos: true,
+            rol: { select: { nombre: true } },
+            tipo_empleado: { select: { nombre: true } },
+          },
+        }),
+        this.prisma.horario_registro.findMany({
+          where: {
+            id_empleado: idEmpleado,
+            OR: [
+              { fecha: { gte: fechaInicio, lte: fechaFin } },
+              { fecha: null, entrada: { gte: fechaInicio, lte: fechaFin } },
+            ],
+          },
+          select: {
+            id: true, fecha: true, entrada: true, salida: true,
+            inicio_break: true, fin_break: true,
+            inicio_almuerzo: true, fin_almuerzo: true,
+            id_horario: true,
+          },
+        }),
+        this.prisma.reporte_diario_empleado.findMany({
+          where: { id_empleado: idEmpleado, fecha: { gte: fechaInicio, lte: fechaFin } },
+        }),
+        this.prisma.bano_diario.findMany({
+          where: { id_empleado: idEmpleado, fecha: { gte: fechaInicio, lte: fechaFin } },
+          select: { fecha: true, tiempo_total: true, exceso: true },
+        }),
+        this.prisma.justificacion.findMany({
+          where: {
+            id_empleado: idEmpleado,
+            fecha_inicio: { lte: fechaFin },
+            fecha_fin: { gte: fechaInicio },
+            estado: { in: ['aprobado', 'pendiente', 'rechazado'] },
+          },
+          select: {
+            estado: true, tipo_justificacion: true, motivo: true, comentario_admin: true,
+            fecha_inicio: true, fecha_fin: true,
+            justificacion_dia: { select: { fecha: true } },
+          },
+        }),
+        this.getFeriadoMap(anio, mes, idEmpleado),
+        this.obtenerHorarioVigente(idEmpleado, fechaInicio),
+      ]);
 
     if (!usuario) throw new NotFoundException('Empleado no encontrado');
 
@@ -451,37 +399,27 @@ export class EstadisticasService {
         const k = this.aFechaKey(jd.fecha);
         if (k)
           justificacionPorDia.set(k, {
-            estado: j.estado,
-            tipo: j.tipo_justificacion,
-            motivo: j.motivo,
+            estado: j.estado, tipo: j.tipo_justificacion, motivo: j.motivo,
             comentario_admin: j.comentario_admin,
-            fecha_inicio: j.fecha_inicio,
-            fecha_fin: j.fecha_fin,
+            fecha_inicio: j.fecha_inicio, fecha_fin: j.fecha_fin,
           });
       }
     }
 
     const reglaVigentePorDia = new Map<number, any>();
     if (horarioVigente) {
-      for (const hd of horarioVigente.horario_dias)
-        reglaVigentePorDia.set(hd.dia_semana, hd);
+      for (const hd of horarioVigente.horario_dias) reglaVigentePorDia.set(hd.dia_semana, hd);
     }
 
-    const totalDiasJustificados = Array.from(
-      justificacionPorDia.values(),
-    ).filter((j: any) => j.estado === 'aprobado').length;
+    const totalDiasJustificados = Array.from(justificacionPorDia.values()).filter(
+      (j: any) => j.estado === 'aprobado',
+    ).length;
+
     const kpis = {
-      asistencias: 0,
-      puntual: 0,
-      tardanza: 0,
-      falta: 0,
-      feriados: 0,
+      asistencias: 0, puntual: 0, tardanza: 0, falta: 0, feriados: 0,
       justificaciones: totalDiasJustificados,
-      tiempoTardanzaMinutos: 0,
-      tiempoBanoMinutos: 0,
-      tiempoLaborableMinutos: 0,
-      tiempoExtrasMinutos: 0,
-      tiempoFaltantesMinutos: 0,
+      tiempoTardanzaMinutos: 0, tiempoBanoMinutos: 0,
+      tiempoLaborableMinutos: 0, tiempoExtrasMinutos: 0, tiempoFaltantesMinutos: 0,
     };
 
     const dias: Record<string, any> = {};
@@ -510,9 +448,7 @@ export class EstadisticasService {
         ? horariosSnap.get(String(registro.id_horario))
         : null;
       const regla = horarioDelRegistro
-        ? horarioDelRegistro.horario_dias?.find(
-          (hd: any) => hd.dia_semana === diaSemana,
-        )
+        ? horarioDelRegistro.horario_dias?.find((hd: any) => hd.dia_semana === diaSemana)
         : reglaVigentePorDia.get(diaSemana);
 
       let esLaborable = regla ? !!regla.es_laborable : false;
@@ -520,24 +456,16 @@ export class EstadisticasService {
       if (feriado?.tipo === 'jornada_parcial') esLaborable = true;
 
       let metricas = this.calcularMetricasDia({
-        fecha: fechaDia,
-        registro,
-        regla: regla ?? null,
-        feriado,
-        config,
+        fecha: fechaDia, registro, regla: regla ?? null, feriado, config,
       });
 
       if (reporte) {
         metricas = {
           ...metricas,
-          tardanza_minutos:
-            reporte.tardanza_minutos ?? metricas.tardanza_minutos,
-          minutos_trabajados:
-            reporte.horas_laborales_minutos ?? metricas.minutos_trabajados,
-          horas_extras_minutos:
-            reporte.horas_extras_minutos ?? metricas.horas_extras_minutos,
-          horas_faltantes_minutos:
-            reporte.horas_faltantes_minutos ?? metricas.horas_faltantes_minutos,
+          tardanza_minutos: reporte.tardanza_minutos ?? metricas.tardanza_minutos,
+          minutos_trabajados: reporte.horas_laborales_minutos ?? metricas.minutos_trabajados,
+          horas_extras_minutos: reporte.horas_extras_minutos ?? metricas.horas_extras_minutos,
+          horas_faltantes_minutos: reporte.horas_faltantes_minutos ?? metricas.horas_faltantes_minutos,
           exceso_break: reporte.exceso_break ?? metricas.exceso_break,
           exceso_almuerzo: reporte.exceso_almuerzo ?? metricas.exceso_almuerzo,
         };
@@ -545,14 +473,8 @@ export class EstadisticasService {
 
       const excesoBano = bano?.exceso || 0;
       let estado:
-        | 'libre'
-        | 'puntual'
-        | 'tardanza'
-        | 'falta'
-        | 'justificado'
-        | 'pendiente'
-        | 'feriado'
-        | 'no_laborable' = 'libre';
+        | 'libre' | 'puntual' | 'tardanza' | 'falta'
+        | 'justificado' | 'pendiente' | 'feriado' | 'no_laborable' = 'libre';
 
       if (registro) {
         kpis.asistencias++;
@@ -586,29 +508,14 @@ export class EstadisticasService {
       if (bano) kpis.tiempoBanoMinutos += excesoBano;
 
       dias[keyDia] = {
-        dia,
-        estado,
-        esFuturo,
-        semanaISO: weekNum,
+        dia, estado, esFuturo, semanaISO: weekNum,
         registroId: registro?.id ? registro.id.toString() : null,
-        entrada: registro?.entrada
-          ? new Date(registro.entrada).toISOString()
-          : null,
-        inicio_break: registro?.inicio_break
-          ? new Date(registro.inicio_break).toISOString()
-          : null,
-        fin_break: registro?.fin_break
-          ? new Date(registro.fin_break).toISOString()
-          : null,
-        inicio_almuerzo: registro?.inicio_almuerzo
-          ? new Date(registro.inicio_almuerzo).toISOString()
-          : null,
-        fin_almuerzo: registro?.fin_almuerzo
-          ? new Date(registro.fin_almuerzo).toISOString()
-          : null,
-        salida: registro?.salida
-          ? new Date(registro.salida).toISOString()
-          : null,
+        entrada: registro?.entrada ? new Date(registro.entrada).toISOString() : null,
+        inicio_break: registro?.inicio_break ? new Date(registro.inicio_break).toISOString() : null,
+        fin_break: registro?.fin_break ? new Date(registro.fin_break).toISOString() : null,
+        inicio_almuerzo: registro?.inicio_almuerzo ? new Date(registro.inicio_almuerzo).toISOString() : null,
+        fin_almuerzo: registro?.fin_almuerzo ? new Date(registro.fin_almuerzo).toISOString() : null,
+        salida: registro?.salida ? new Date(registro.salida).toISOString() : null,
         tardanza_minutos: metricas.tardanza_minutos,
         horas_laborales_minutos: metricas.minutos_trabajados,
         horas_extras_minutos: metricas.horas_extras_minutos,
@@ -620,11 +527,8 @@ export class EstadisticasService {
         esLaborable,
         feriado: feriado
           ? {
-            id: feriado.id.toString(),
-            nombre: feriado.nombre,
-            tipo: feriado.tipo,
-            es_medio_dia: !!feriado.es_medio_dia,
-            horas_extras_aplica: !!feriado.horas_extras_aplica,
+            id: feriado.id.toString(), nombre: feriado.nombre, tipo: feriado.tipo,
+            es_medio_dia: !!feriado.es_medio_dia, horas_extras_aplica: !!feriado.horas_extras_aplica,
           }
           : null,
         justificacionDetalle: infoJustificacion || null,
@@ -633,82 +537,38 @@ export class EstadisticasService {
     return { usuario, dias, kpis };
   }
 
-  async getResumenPorRuta(
-    anio: number,
-    mes: number,
-    idEmpleado: bigint,
-    usuarioId: bigint,
-    rolRaw: string,
-  ) {
-    const core = await this.construirResumenMensual(
-      anio,
-      mes,
-      idEmpleado,
-      usuarioId,
-      rolRaw,
-    );
-    return this.serializeBigInt({
-      usuario: core.usuario,
-      dias: core.dias,
-      kpisMensual: core.kpis,
-    });
+  async getResumenPorRuta(anio: number, mes: number, idEmpleado: bigint, usuarioId: bigint, rolRaw: string) {
+    const core = await this.construirResumenMensual(anio, mes, idEmpleado, usuarioId, rolRaw);
+    return this.serializeBigInt({ usuario: core.usuario, dias: core.dias, kpisMensual: core.kpis });
   }
 
-  async getResumenMensual(
-    filtros: FiltrosEstadisticasDto,
-    usuarioIdRaw: string | bigint,
-    rolRaw: string,
-  ) {
+  async getResumenMensual(filtros: FiltrosEstadisticasDto, usuarioIdRaw: string | bigint, rolRaw: string) {
     const usuarioId = BigInt(usuarioIdRaw);
     const { mes, anio, empleadoId } = filtros;
-    if (!empleadoId)
-      throw new BadRequestException('Debe seleccionar un empleado');
+    if (!empleadoId) throw new BadRequestException('Debe seleccionar un empleado');
     try {
-      const core = await this.construirResumenMensual(
-        anio,
-        mes,
-        BigInt(empleadoId),
-        usuarioId,
-        rolRaw,
-      );
+      const core = await this.construirResumenMensual(anio, mes, BigInt(empleadoId), usuarioId, rolRaw);
       const diasCalendario = Object.values(core.dias)
         .sort((a: any, b: any) => a.dia - b.dia)
         .map((d: any) => ({
-          dia: d.dia,
-          estado: d.estado,
-          registroId: d.registroId,
-          entrada: d.entrada,
-          inicioBreak: d.inicio_break,
-          finBreak: d.fin_break,
-          inicioAlmuerzo: d.inicio_almuerzo,
-          finAlmuerzo: d.fin_almuerzo,
-          salida: d.salida,
-          minutosTardanza: d.tardanza_minutos,
-          feriado: d.feriado,
-          justificacionDetalle: d.justificacionDetalle,
+          dia: d.dia, estado: d.estado, registroId: d.registroId,
+          entrada: d.entrada, inicioBreak: d.inicio_break, finBreak: d.fin_break,
+          inicioAlmuerzo: d.inicio_almuerzo, finAlmuerzo: d.fin_almuerzo,
+          salida: d.salida, minutosTardanza: d.tardanza_minutos,
+          feriado: d.feriado, justificacionDetalle: d.justificacionDetalle,
         }));
       return { kpis: core.kpis, diasCalendario };
     } catch (error) {
-      if (
-        error instanceof ForbiddenException ||
-        error instanceof NotFoundException ||
-        error instanceof BadRequestException
-      )
+      if (error instanceof ForbiddenException || error instanceof NotFoundException || error instanceof BadRequestException)
         throw error;
       console.error('[EstadisticasService] Error en getResumenMensual:', error);
       throw new BadRequestException('Error interno al calcular estadísticas');
     }
   }
 
-  async getDetalleDia(
-    idEmpleado: bigint,
-    fechaKey: string,
-    usuarioId: bigint,
-    rolRaw: string,
-  ) {
+  async getDetalleDia(idEmpleado: bigint, fechaKey: string, usuarioId: bigint, rolRaw: string) {
     const rol = this.normalizeRol(rolRaw);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaKey))
-      throw new BadRequestException('Fecha inválida, use YYYY-MM-DD');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaKey)) throw new BadRequestException('Fecha inválida, use YYYY-MM-DD');
     await this.validarAccesoEmpleado(idEmpleado, usuarioId, rol);
 
     const config = await this.getConfig();
@@ -716,56 +576,27 @@ export class EstadisticasService {
     const diaSiguiente = new Date(fecha.getTime() + 24 * 60 * 60 * 1000);
     const diaSemana = this.diaSemanaDe(fecha);
 
-    const [registro, bano, feriadoEsp, feriadoGlo, horarioVig] =
-      await Promise.all([
-        this.prisma.horario_registro.findFirst({
-          where: {
-            id_empleado: idEmpleado,
-            OR: [
-              { fecha },
-              { fecha: null, entrada: { gte: fecha, lt: diaSiguiente } },
-            ],
-          },
-        }),
-        this.prisma.bano_diario.findFirst({
-          where: { id_empleado: idEmpleado, fecha },
-        }),
-        this.prisma.feriado.findFirst({
-          where: {
-            aplica_todos: false,
-            id_empleado: idEmpleado,
-            fecha: { lte: fecha },
-            OR: [
-              { fecha_fin: null, fecha: { gte: fecha } },
-              { fecha_fin: { gte: fecha } },
-            ],
-          },
-        }),
-        this.prisma.feriado.findFirst({
-          where: {
-            aplica_todos: true,
-            fecha: { lte: fecha },
-            OR: [
-              { fecha_fin: null, fecha: { gte: fecha } },
-              { fecha_fin: { gte: fecha } },
-            ],
-          },
-        }),
-        this.obtenerHorarioVigente(idEmpleado, fecha),
-      ]);
+    const [registro, bano, feriadoEsp, feriadoGlo, horarioVig] = await Promise.all([
+      this.prisma.horario_registro.findFirst({
+        where: { id_empleado: idEmpleado, OR: [{ fecha }, { fecha: null, entrada: { gte: fecha, lt: diaSiguiente } }] },
+      }),
+      this.prisma.bano_diario.findFirst({ where: { id_empleado: idEmpleado, fecha } }),
+      this.prisma.feriado.findFirst({
+        where: { aplica_todos: false, id_empleado: idEmpleado, fecha: { lte: fecha }, OR: [{ fecha_fin: null, fecha: { gte: fecha } }, { fecha_fin: { gte: fecha } }] },
+      }),
+      this.prisma.feriado.findFirst({
+        where: { aplica_todos: true, fecha: { lte: fecha }, OR: [{ fecha_fin: null, fecha: { gte: fecha } }, { fecha_fin: { gte: fecha } }] },
+      }),
+      this.obtenerHorarioVigente(idEmpleado, fecha),
+    ]);
 
     const feriado = feriadoEsp ?? feriadoGlo ?? null;
     let horario: any = null;
     if (registro?.id_horario) {
-      horario = await this.prisma.horario.findUnique({
-        where: { id: BigInt(registro.id_horario) },
-        include: { horario_dias: true },
-      });
+      horario = await this.prisma.horario.findUnique({ where: { id: BigInt(registro.id_horario) }, include: { horario_dias: true } });
     }
     if (!horario) horario = horarioVig;
-    const regla = horario?.horario_dias?.find(
-      (hd: any) => hd.dia_semana === diaSemana,
-    );
+    const regla = horario?.horario_dias?.find((hd: any) => hd.dia_semana === diaSemana);
 
     const horaDe = (d: any) => {
       const x = new Date(d);
@@ -776,39 +607,23 @@ export class EstadisticasService {
     if (regla?.es_laborable && regla.hora_entrada && regla.hora_salida) {
       const ent = horaDe(regla.hora_entrada);
       let sal = horaDe(regla.hora_salida);
-      if (feriado?.es_medio_dia && feriado.hora_limite)
-        sal = horaDe(feriado.hora_limite);
+      if (feriado?.es_medio_dia && feriado.hora_limite) sal = horaDe(feriado.hora_limite);
       const entDate = new Date(fecha);
       entDate.setUTCHours(ent.h, ent.m, 0, 0);
       salEsperada = new Date(fecha);
       salEsperada.setUTCHours(sal.h, sal.m, 0, 0);
-      minutosEsperados = Math.max(
-        0,
-        Math.floor((salEsperada.getTime() - entDate.getTime()) / 60000),
-      );
+      minutosEsperados = Math.max(0, Math.floor((salEsperada.getTime() - entDate.getTime()) / 60000));
     }
 
     let minutosTrabajados = 0;
     let durBreak = 0;
     let durAlmuerzo = 0;
     if (registro?.entrada && registro?.salida) {
-      const total = Math.floor(
-        (new Date(registro.salida).getTime() -
-          new Date(registro.entrada).getTime()) /
-        60000,
-      );
+      const total = Math.floor((new Date(registro.salida).getTime() - new Date(registro.entrada).getTime()) / 60000);
       if (registro.inicio_break && registro.fin_break)
-        durBreak = Math.floor(
-          (new Date(registro.fin_break).getTime() -
-            new Date(registro.inicio_break).getTime()) /
-          60000,
-        );
+        durBreak = Math.floor((new Date(registro.fin_break).getTime() - new Date(registro.inicio_break).getTime()) / 60000);
       if (registro.inicio_almuerzo && registro.fin_almuerzo)
-        durAlmuerzo = Math.floor(
-          (new Date(registro.fin_almuerzo).getTime() -
-            new Date(registro.inicio_almuerzo).getTime()) /
-          60000,
-        );
+        durAlmuerzo = Math.floor((new Date(registro.fin_almuerzo).getTime() - new Date(registro.inicio_almuerzo).getTime()) / 60000);
       minutosTrabajados = Math.max(0, total - durBreak - durAlmuerzo);
     }
 
@@ -820,214 +635,109 @@ export class EstadisticasService {
     const horasExtras = esDiaHE
       ? minutosTrabajados
       : registro?.salida && salEsperada
-        ? Math.max(
-          0,
-          Math.floor(
-            (new Date(registro.salida).getTime() - salEsperada.getTime()) /
-            60000,
-          ),
-        )
+        ? Math.max(0, Math.floor((new Date(registro.salida).getTime() - salEsperada.getTime()) / 60000))
         : 0;
-    const horasFaltantes = esDiaHE
-      ? 0
-      : Math.max(0, minutosEsperados - minutosTrabajados);
+    const horasFaltantes = esDiaHE ? 0 : Math.max(0, minutosEsperados - minutosTrabajados);
 
     return this.serializeBigInt({
-      fecha: fechaKey,
-      empleado: idEmpleado.toString(),
-      diaSemana,
+      fecha: fechaKey, empleado: idEmpleado.toString(), diaSemana,
       esLaborable: regla ? !!regla.es_laborable : false,
       feriado: feriado
         ? {
-          id: feriado.id.toString(),
-          nombre: feriado.nombre,
-          tipo: feriado.tipo,
+          id: feriado.id.toString(), nombre: feriado.nombre, tipo: feriado.tipo,
           es_medio_dia: !!feriado.es_medio_dia,
-          hora_limite: feriado.hora_limite
-            ? feriado.hora_limite.toISOString().slice(11, 16)
-            : null,
+          hora_limite: feriado.hora_limite ? feriado.hora_limite.toISOString().slice(11, 16) : null,
           horas_extras_aplica: !!feriado.horas_extras_aplica,
         }
         : null,
-      horario: horario
-        ? { id: horario.id.toString(), nombre: horario.nombre }
-        : null,
+      horario: horario ? { id: horario.id.toString(), nombre: horario.nombre } : null,
       registro: registro ? this.serializeBigInt(registro) : null,
       bano: bano ? this.serializeBigInt(bano) : null,
       metricas: {
-        minutos_esperados: minutosEsperados,
-        minutos_trabajados: minutosTrabajados,
-        tardanza_minutos: tardanza,
-        break_minutos: durBreak,
-        exceso_break: Math.max(
-          0,
-          durBreak - (config['break_limite_minutos'] ?? 15),
-        ),
+        minutos_esperados: minutosEsperados, minutos_trabajados: minutosTrabajados,
+        tardanza_minutos: tardanza, break_minutos: durBreak,
+        exceso_break: Math.max(0, durBreak - (config['break_limite_minutos'] ?? 15)),
         almuerzo_minutos: durAlmuerzo,
-        exceso_almuerzo: Math.max(
-          0,
-          durAlmuerzo - (config['almuerzo_limite_minutos'] ?? 45),
-        ),
+        exceso_almuerzo: Math.max(0, durAlmuerzo - (config['almuerzo_limite_minutos'] ?? 45)),
         exceso_bano: bano?.exceso || 0,
-        horas_extras_minutos: horasExtras,
-        horas_faltantes_minutos: horasFaltantes,
+        horas_extras_minutos: horasExtras, horas_faltantes_minutos: horasFaltantes,
       },
     });
   }
 
-  async actualizarRegistro(
-    registroId: string,
-    dto: ActualizarRegistroDto,
-    usuarioIdRaw: string | bigint,
-    rolRaw: string,
-  ) {
+  async actualizarRegistro(registroId: string, dto: ActualizarRegistroDto, usuarioIdRaw: string | bigint, rolRaw: string) {
     const usuarioId = BigInt(usuarioIdRaw);
     const rol = this.normalizeRol(rolRaw);
     const idBigInt = BigInt(registroId);
     try {
       const config = await this.getConfig();
-      const registro = await this.prisma.horario_registro.findUnique({
-        where: { id: idBigInt },
-      });
+      const registro = await this.prisma.horario_registro.findUnique({ where: { id: idBigInt } });
       if (!registro) throw new NotFoundException('Registro no encontrado');
 
       if (rol === 'supervisor') {
         const keysPermitidas = ['entrada', 'observacion'];
-        const keysEnviadas = Object.keys(dto).filter(
-          (k) => (dto as any)[k] !== undefined,
-        );
-        const tieneProhibidos = keysEnviadas.some(
-          (k) => !keysPermitidas.includes(k),
-        );
-        if (tieneProhibidos)
-          throw new ForbiddenException(
-            'Supervisores solo pueden editar la hora de entrada',
-          );
+        const keysEnviadas = Object.keys(dto).filter((k) => (dto as any)[k] !== undefined);
+        const tieneProhibidos = keysEnviadas.some((k) => !keysPermitidas.includes(k));
+        if (tieneProhibidos) throw new ForbiddenException('Supervisores solo pueden editar la hora de entrada');
         await this.validarAccesoEmpleado(registro.id_empleado, usuarioId, rol);
       }
 
       const {
-        tardanza_minutos,
-        horas_laborales_minutos,
-        horas_extras_minutos,
-        horas_faltantes_minutos,
-        exceso_break,
-        exceso_almuerzo,
-        exceso_bano,
-        justificado,
-        es_feriado,
-        es_no_laborable,
-        id_feriado,
-        estado: estadoDto,
-        observacion,
-        entrada,
-        salida,
-        inicio_break,
-        fin_break,
-        inicio_almuerzo,
-        fin_almuerzo,
+        tardanza_minutos, horas_laborales_minutos, horas_extras_minutos, horas_faltantes_minutos,
+        exceso_break, exceso_almuerzo, exceso_bano, justificado, es_feriado, es_no_laborable,
+        id_feriado, estado: estadoDto, observacion,
+        entrada, salida, inicio_break, fin_break, inicio_almuerzo, fin_almuerzo,
       } = dto as any;
       const datosActualizar: any = {};
-      if (entrada !== undefined)
-        datosActualizar.entrada = this.aDateTime(entrada);
+      if (entrada !== undefined) datosActualizar.entrada = this.aDateTime(entrada);
       if (salida !== undefined) datosActualizar.salida = this.aDateTime(salida);
-      if (inicio_break !== undefined)
-        datosActualizar.inicio_break = this.aDateTime(inicio_break);
-      if (fin_break !== undefined)
-        datosActualizar.fin_break = this.aDateTime(fin_break);
-      if (inicio_almuerzo !== undefined)
-        datosActualizar.inicio_almuerzo = this.aDateTime(inicio_almuerzo);
-      if (fin_almuerzo !== undefined)
-        datosActualizar.fin_almuerzo = this.aDateTime(fin_almuerzo);
+      if (inicio_break !== undefined) datosActualizar.inicio_break = this.aDateTime(inicio_break);
+      if (fin_break !== undefined) datosActualizar.fin_break = this.aDateTime(fin_break);
+      if (inicio_almuerzo !== undefined) datosActualizar.inicio_almuerzo = this.aDateTime(inicio_almuerzo);
+      if (fin_almuerzo !== undefined) datosActualizar.fin_almuerzo = this.aDateTime(fin_almuerzo);
       if (observacion !== undefined) datosActualizar.observacion = observacion;
 
       const efectivo: any = {
-        entrada: registro.entrada,
-        salida: registro.salida,
-        inicio_break: registro.inicio_break,
-        fin_break: registro.fin_break,
-        inicio_almuerzo: registro.inicio_almuerzo,
-        fin_almuerzo: registro.fin_almuerzo,
+        entrada: registro.entrada, salida: registro.salida,
+        inicio_break: registro.inicio_break, fin_break: registro.fin_break,
+        inicio_almuerzo: registro.inicio_almuerzo, fin_almuerzo: registro.fin_almuerzo,
       };
       if (entrada !== undefined) efectivo.entrada = this.aDateTime(entrada);
       if (salida !== undefined) efectivo.salida = this.aDateTime(salida);
-      if (inicio_break !== undefined)
-        efectivo.inicio_break = this.aDateTime(inicio_break);
-      if (fin_break !== undefined)
-        efectivo.fin_break = this.aDateTime(fin_break);
-      if (inicio_almuerzo !== undefined)
-        efectivo.inicio_almuerzo = this.aDateTime(inicio_almuerzo);
-      if (fin_almuerzo !== undefined)
-        efectivo.fin_almuerzo = this.aDateTime(fin_almuerzo);
+      if (inicio_break !== undefined) efectivo.inicio_break = this.aDateTime(inicio_break);
+      if (fin_break !== undefined) efectivo.fin_break = this.aDateTime(fin_break);
+      if (inicio_almuerzo !== undefined) efectivo.inicio_almuerzo = this.aDateTime(inicio_almuerzo);
+      if (fin_almuerzo !== undefined) efectivo.fin_almuerzo = this.aDateTime(fin_almuerzo);
 
       const fechaDia = registro.fecha
         ? new Date(registro.fecha)
-        : new Date(
-          `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
-        );
+        : new Date(`${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`);
       const diaSemana = this.diaSemanaDe(fechaDia);
       let regla: any = null;
       if (registro.id_horario) {
-        const snap = await this.prisma.horario.findUnique({
-          where: { id: BigInt(registro.id_horario) },
-          include: { horario_dias: true },
-        });
-        regla =
-          snap?.horario_dias?.find((hd) => hd.dia_semana === diaSemana) ?? null;
+        const snap = await this.prisma.horario.findUnique({ where: { id: BigInt(registro.id_horario) }, include: { horario_dias: true } });
+        regla = snap?.horario_dias?.find((hd) => hd.dia_semana === diaSemana) ?? null;
       }
       if (!regla) {
         const asignacion = await this.prisma.empleado_horario.findFirst({
-          where: {
-            id_empleado: registro.id_empleado,
-            fecha_inicio: { lte: fechaDia },
-            OR: [{ fecha_fin: null }, { fecha_fin: { gte: fechaDia } }],
-          },
+          where: { id_empleado: registro.id_empleado, fecha_inicio: { lte: fechaDia }, OR: [{ fecha_fin: null }, { fecha_fin: { gte: fechaDia } }] },
           include: { horario: { include: { horario_dias: true } } },
           orderBy: { fecha_inicio: 'desc' },
         });
-        regla =
-          asignacion?.horario.horario_dias?.find(
-            (hd) => hd.dia_semana === diaSemana,
-          ) ?? null;
+        regla = asignacion?.horario.horario_dias?.find((hd) => hd.dia_semana === diaSemana) ?? null;
       }
 
       const [feriadoEsp, feriadoGlo] = await Promise.all([
         this.prisma.feriado.findFirst({
-          where: {
-            aplica_todos: false,
-            id_empleado: registro.id_empleado,
-            fecha: { lte: fechaDia },
-            OR: [
-              { fecha_fin: null, fecha: { gte: fechaDia } },
-              { fecha_fin: { gte: fechaDia } },
-            ],
-          },
+          where: { aplica_todos: false, id_empleado: registro.id_empleado, fecha: { lte: fechaDia }, OR: [{ fecha_fin: null, fecha: { gte: fechaDia } }, { fecha_fin: { gte: fechaDia } }] },
         }),
         this.prisma.feriado.findFirst({
-          where: {
-            aplica_todos: true,
-            fecha: { lte: fechaDia },
-            OR: [
-              { fecha_fin: null, fecha: { gte: fechaDia } },
-              { fecha_fin: { gte: fechaDia } },
-            ],
-          },
+          where: { aplica_todos: true, fecha: { lte: fechaDia }, OR: [{ fecha_fin: null, fecha: { gte: fechaDia } }, { fecha_fin: { gte: fechaDia } }] },
         }),
       ]);
       const feriado = feriadoEsp ?? feriadoGlo ?? null;
-      const metricas = this.calcularMetricasDia({
-        fecha: fechaDia,
-        registro: efectivo,
-        regla,
-        feriado,
-        config,
-      });
-      const nuevoEstado =
-        estadoDto !== undefined
-          ? estadoDto
-          : metricas.tardanza_minutos > 0
-            ? 'tardanza'
-            : 'puntual';
+      const metricas = this.calcularMetricasDia({ fecha: fechaDia, registro: efectivo, regla, feriado, config });
+      const nuevoEstado = estadoDto !== undefined ? estadoDto : metricas.tardanza_minutos > 0 ? 'tardanza' : 'puntual';
       datosActualizar.estado = nuevoEstado;
 
       const reporteUpdate: any = {
@@ -1038,48 +748,25 @@ export class EstadisticasService {
         exceso_break: metricas.exceso_break,
         exceso_almuerzo: metricas.exceso_almuerzo,
       };
-      if (tardanza_minutos !== undefined)
-        reporteUpdate.tardanza_minutos = tardanza_minutos;
-      if (horas_laborales_minutos !== undefined)
-        reporteUpdate.horas_laborales_minutos = horas_laborales_minutos;
-      if (horas_extras_minutos !== undefined)
-        reporteUpdate.horas_extras_minutos = horas_extras_minutos;
-      if (horas_faltantes_minutos !== undefined)
-        reporteUpdate.horas_faltantes_minutos = horas_faltantes_minutos;
+      if (tardanza_minutos !== undefined) reporteUpdate.tardanza_minutos = tardanza_minutos;
+      if (horas_laborales_minutos !== undefined) reporteUpdate.horas_laborales_minutos = horas_laborales_minutos;
+      if (horas_extras_minutos !== undefined) reporteUpdate.horas_extras_minutos = horas_extras_minutos;
+      if (horas_faltantes_minutos !== undefined) reporteUpdate.horas_faltantes_minutos = horas_faltantes_minutos;
       if (exceso_break !== undefined) reporteUpdate.exceso_break = exceso_break;
-      if (exceso_almuerzo !== undefined)
-        reporteUpdate.exceso_almuerzo = exceso_almuerzo;
+      if (exceso_almuerzo !== undefined) reporteUpdate.exceso_almuerzo = exceso_almuerzo;
       if (exceso_bano !== undefined) reporteUpdate.exceso_bano = exceso_bano;
       if (justificado !== undefined) reporteUpdate.justificado = justificado;
       if (es_feriado !== undefined) reporteUpdate.es_feriado = es_feriado;
-      if (es_no_laborable !== undefined)
-        reporteUpdate.es_no_laborable = es_no_laborable;
-      if (id_feriado !== undefined)
-        reporteUpdate.id_feriado = id_feriado ? BigInt(id_feriado) : null;
+      if (es_no_laborable !== undefined) reporteUpdate.es_no_laborable = es_no_laborable;
+      if (id_feriado !== undefined) reporteUpdate.id_feriado = id_feriado ? BigInt(id_feriado) : null;
 
-      const fechaEfectiva =
-        registro.fecha ??
-        new Date(
-          `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
-        );
+      const fechaEfectiva = registro.fecha ?? new Date(`${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`);
       const resultado = await this.prisma.$transaction(async (tx) => {
-        const registroActualizado = await tx.horario_registro.update({
-          where: { id: idBigInt },
-          data: datosActualizar,
-        });
+        const registroActualizado = await tx.horario_registro.update({ where: { id: idBigInt }, data: datosActualizar });
         await tx.reporte_diario_empleado.upsert({
-          where: {
-            id_empleado_fecha: {
-              id_empleado: registro.id_empleado,
-              fecha: fechaEfectiva,
-            },
-          },
+          where: { id_empleado_fecha: { id_empleado: registro.id_empleado, fecha: fechaEfectiva } },
           update: reporteUpdate,
-          create: {
-            id_empleado: registro.id_empleado,
-            fecha: fechaEfectiva,
-            ...reporteUpdate,
-          },
+          create: { id_empleado: registro.id_empleado, fecha: fechaEfectiva, ...reporteUpdate },
         });
         return registroActualizado;
       });
@@ -1095,42 +782,23 @@ export class EstadisticasService {
       }
       return this.serializeBigInt(resultado);
     } catch (error) {
-      if (
-        error instanceof ForbiddenException ||
-        error instanceof NotFoundException
-      )
-        throw error;
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       console.error('[EstadisticasService] Error en actualizarRegistro:', msg);
       throw new BadRequestException(`Error al actualizar: ${msg}`);
     }
   }
 
-  async eliminarRegistro(
-    registroId: string,
-    usuarioIdRaw: string | bigint,
-    rolRaw: string,
-  ) {
+  async eliminarRegistro(registroId: string, usuarioIdRaw: string | bigint, rolRaw: string) {
     const rol = this.normalizeRol(rolRaw);
-    if (rol !== 'admin')
-      throw new ForbiddenException(
-        'Solo el administrador puede eliminar registros',
-      );
+    if (rol !== 'admin') throw new ForbiddenException('Solo el administrador puede eliminar registros');
     const idBigInt = BigInt(registroId);
-    const registro = await this.prisma.horario_registro.findUnique({
-      where: { id: idBigInt },
-    });
+    const registro = await this.prisma.horario_registro.findUnique({ where: { id: idBigInt } });
     if (!registro) throw new NotFoundException('Registro no encontrado');
-    const fechaEfectiva =
-      registro.fecha ??
-      new Date(
-        `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
-      );
+    const fechaEfectiva = registro.fecha ?? new Date(`${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`);
     await this.prisma.$transaction([
       this.prisma.horario_registro.delete({ where: { id: idBigInt } }),
-      this.prisma.reporte_diario_empleado.deleteMany({
-        where: { id_empleado: registro.id_empleado, fecha: fechaEfectiva },
-      }),
+      this.prisma.reporte_diario_empleado.deleteMany({ where: { id_empleado: registro.id_empleado, fecha: fechaEfectiva } }),
     ]);
     this.gateway.notificarRegistroEliminado({
       id: registroId,
@@ -1140,30 +808,20 @@ export class EstadisticasService {
     return { ok: true };
   }
 
-  async getEmpleadosParaFiltro(
-    usuarioIdRaw: string | bigint,
-    rolRaw: string,
-    estadoRaw?: string,
-  ) {
+  async getEmpleadosParaFiltro(usuarioIdRaw: string | bigint, rolRaw: string, estadoRaw?: string) {
     const rol = this.normalizeRol(rolRaw);
     const estado = (estadoRaw || 'activo').toLowerCase().trim();
     const estadoAplicado = rol === 'admin' ? estado : 'activo';
-    const whereEstado: any =
-      estadoAplicado === 'todos' ? {} : { usuario: { estado: estadoAplicado } };
+    const whereEstado: any = estadoAplicado === 'todos' ? {} : { usuario: { estado: estadoAplicado } };
     const ROLES_PERMITIDOS = ['Supervisor', 'Empleado', 'Practicante'];
     try {
       if (['admin', 'empleado', 'supervisor'].includes(rol)) {
         const data = await this.prisma.usuario_detalle.findMany({
           where: { ...whereEstado, rol: { nombre: { in: ROLES_PERMITIDOS } } },
           select: {
-            id_empleado: true,
-            nombres: true,
-            apellidos: true,
-            url_foto_perfil: true,
-            rol: { select: { nombre: true } },
-            tipo_empleado: { select: { nombre: true } },
-            campana: { select: { nombre: true } },
-            usuario: { select: { estado: true } },
+            id_empleado: true, nombres: true, apellidos: true, url_foto_perfil: true,
+            rol: { select: { nombre: true } }, tipo_empleado: { select: { nombre: true } },
+            campana: { select: { nombre: true } }, usuario: { select: { estado: true } },
           },
           orderBy: { apellidos: 'asc' },
         });
@@ -1172,68 +830,40 @@ export class EstadisticasService {
       throw new ForbiddenException('No tiene permisos para ver esta lista');
     } catch (error) {
       if (error instanceof ForbiddenException) throw error;
-      console.error(
-        '[EstadisticasService] Error en getEmpleadosParaFiltro:',
-        error,
-      );
+      console.error('[EstadisticasService] Error en getEmpleadosParaFiltro:', error);
       throw new BadRequestException('Error interno al cargar empleados');
     }
   }
 
-  async getResumenMensualEmpleado(
-    idEmpleado: bigint,
-    mesStr: string | undefined,
-    usuarioId: bigint,
-    rolRaw: string,
-  ) {
+  async getResumenMensualEmpleado(idEmpleado: bigint, mesStr: string | undefined, usuarioId: bigint, rolRaw: string) {
     let anio: number;
     let mes: number;
     if (mesStr) {
-      if (!/^\d{4}-\d{2}$/.test(mesStr))
-        throw new BadRequestException('Mes inválido, use YYYY-MM');
+      if (!/^\d{4}-\d{2}$/.test(mesStr)) throw new BadRequestException('Mes inválido, use YYYY-MM');
       [anio, mes] = mesStr.split('-').map(Number);
     } else {
       const hoy = this.ahoraPeru();
       anio = hoy.getUTCFullYear();
       mes = hoy.getUTCMonth() + 1;
     }
-    const core = await this.construirResumenMensual(
-      anio,
-      mes,
-      idEmpleado,
-      usuarioId,
-      rolRaw,
-    );
+    const core = await this.construirResumenMensual(anio, mes, idEmpleado, usuarioId, rolRaw);
     const k = core.kpis;
     return {
       mes: `${anio}-${String(mes).padStart(2, '0')}`,
-      asistencia_total: k.asistencias,
-      puntuales: k.puntual,
-      tardanzas: k.tardanza,
-      faltas: k.falta,
-      horas_laborales_minutos: k.tiempoLaborableMinutos,
-      horas_extras_minutos: k.tiempoExtrasMinutos,
-      exceso_bano_minutos: k.tiempoBanoMinutos,
-      tardanza_minutos: k.tiempoTardanzaMinutos,
+      asistencia_total: k.asistencias, puntuales: k.puntual, tardanzas: k.tardanza, faltas: k.falta,
+      horas_laborales_minutos: k.tiempoLaborableMinutos, horas_extras_minutos: k.tiempoExtrasMinutos,
+      exceso_bano_minutos: k.tiempoBanoMinutos, tardanza_minutos: k.tiempoTardanzaMinutos,
     };
   }
 
-  async getRankingAsistencia(
-    usuarioId: bigint,
-    rolRaw: string,
-    mesStr?: string,
-  ) {
+  async getRankingAsistencia(usuarioId: bigint, rolRaw: string, mesStr?: string) {
     const rol = this.normalizeRol(rolRaw);
-    if (!['admin', 'supervisor', 'empleado'].includes(rol)) {
-      throw new ForbiddenException('No autorizado');
-    }
+    if (!['admin', 'supervisor', 'empleado'].includes(rol)) throw new ForbiddenException('No autorizado');
 
     let anio: number;
     let mes: number;
     if (mesStr) {
-      if (!/^\d{4}-\d{2}$/.test(mesStr)) {
-        throw new BadRequestException('Mes inválido, use YYYY-MM');
-      }
+      if (!/^\d{4}-\d{2}$/.test(mesStr)) throw new BadRequestException('Mes inválido, use YYYY-MM');
       [anio, mes] = mesStr.split('-').map(Number);
     } else {
       const hoy = this.ahoraPeru();
@@ -1251,14 +881,9 @@ export class EstadisticasService {
     const empleados = await this.prisma.usuario_detalle.findMany({
       where: scopeWhere,
       select: {
-        id_empleado: true,
-        nombres: true,
-        apellidos: true,
-        url_foto_perfil: true,
-        rol: { select: { nombre: true } },
-        tipo_empleado: { select: { nombre: true } },
-        campana: { select: { nombre: true } },
-        horario: { include: { horario_dias: true } },
+        id_empleado: true, nombres: true, apellidos: true, url_foto_perfil: true,
+        rol: { select: { nombre: true } }, tipo_empleado: { select: { nombre: true } },
+        campana: { select: { nombre: true } }, horario: { include: { horario_dias: true } },
       },
       orderBy: { apellidos: 'asc' },
     });
@@ -1311,7 +936,6 @@ export class EstadisticasService {
         const reglaDia = horario?.horario_dias?.find(
           (item: any) => item.dia_semana === diaSemana && item.es_laborable,
         );
-
         if (!reglaDia) continue;
 
         diasLaborables += 1;
@@ -1324,9 +948,7 @@ export class EstadisticasService {
         }
 
         const registro = [...registrosDelDia].sort(
-          (a, b) =>
-            new Date(a.entrada ?? 0).getTime() -
-            new Date(b.entrada ?? 0).getTime(),
+          (a, b) => new Date(a.entrada ?? 0).getTime() - new Date(b.entrada ?? 0).getTime(),
         )[0];
 
         if (!registro?.entrada || !reglaDia?.hora_entrada) {
@@ -1343,45 +965,24 @@ export class EstadisticasService {
         else totalPuntuales += 1;
       }
 
-      const porcentajeAsistencia =
-        diasLaborables > 0
-          ? Number(
-            (((totalPuntuales + totalTardanzas) / diasLaborables) * 100).toFixed(
-              2,
-            ),
-          )
-          : 0;
+      const porcentajeAsistencia = diasLaborables > 0
+        ? Number((((totalPuntuales + totalTardanzas) / diasLaborables) * 100).toFixed(2))
+        : 0;
 
       const nombre = `${empleado.nombres} ${empleado.apellidos}`.trim() || 'Empleado';
       const cargo = empleado.rol?.nombre || 'Empleado';
       const area = empleado.tipo_empleado?.nombre || empleado.campana?.nombre || 'General';
 
       return {
-        idEmpleado: Number(empleado.id_empleado),
-        nombre,
-        cargo,
-        area,
+        idEmpleado: Number(empleado.id_empleado), nombre, cargo, area,
         foto: empleado.url_foto_perfil || null,
         user: {
-          id: Number(empleado.id_empleado),
-          name: nombre,
-          role: cargo,
-          department: area,
-          photo: empleado.url_foto_perfil || null,
+          id: Number(empleado.id_empleado), name: nombre, role: cargo,
+          department: area, photo: empleado.url_foto_perfil || null,
         },
-        totalPuntuales,
-        totalTardanzas,
-        totalFaltas,
-        diasLaborables,
-        porcentajeAsistencia,
+        totalPuntuales, totalTardanzas, totalFaltas, diasLaborables, porcentajeAsistencia,
         attendance: {
-          stats: {
-            puntuales: totalPuntuales,
-            tardanzas: totalTardanzas,
-            faltas: totalFaltas,
-            diasLaborables,
-            porcentajeAsistencia,
-          },
+          stats: { puntuales: totalPuntuales, tardanzas: totalTardanzas, faltas: totalFaltas, diasLaborables, porcentajeAsistencia },
         },
         detalle: `${totalPuntuales} PUNTUALES • ${totalTardanzas} TARDANZAS • ${totalFaltas} FALTAS`,
       };
@@ -1389,26 +990,18 @@ export class EstadisticasService {
 
     return this.serializeBigInt(
       ranking.sort(
-        (a, b) =>
-          b.porcentajeAsistencia - a.porcentajeAsistencia ||
-          b.totalPuntuales - a.totalPuntuales,
+        (a, b) => b.porcentajeAsistencia - a.porcentajeAsistencia || b.totalPuntuales - a.totalPuntuales,
       ),
     );
   }
 
-  // --- Método corregido para aceptar 3 parámetros y filtrar de forma segura según el rol ---
-  async getPanelAdmin(
-    usuarioId: bigint,
-    rolRaw: string,
-    periodo: 'diario' | 'semanal' | 'mensual',
-  ) {
+  // --- MÉTODO PRINCIPAL DEL PANEL ADMIN ---
+  async getPanelAdmin(usuarioId: bigint, rolRaw: string, periodo: 'diario' | 'semanal' | 'mensual') {
     const rol = this.normalizeRol(rolRaw);
     const hoy = this.ahoraPeru();
     const ROLES = ['Supervisor', 'Empleado', 'Practicante'];
-    const inicioDia = (d: Date) =>
-      new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-    const finDia = (d: Date) =>
-      new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59));
+    const inicioDia = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    const finDia = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59));
 
     let scopeWhere: any = {
       usuario: { estado: 'activo' },
@@ -1424,10 +1017,8 @@ export class EstadisticasService {
       if (equipoIds.length === 0) {
         return this.serializeBigInt({
           kpisHoy: { empleadosActivos: 0, asistenciaPorcentaje: 0, tardanzas: 0, ausentes: 0 },
-          serie: [],
-          registrosRecientes: [],
-          top5Mes: [],
-          desgloseHoy: { temprano: 0, tardanza: 0, falta: 0 },
+          serie: [], registrosRecientes: [], top5Mes: [],
+          desgloseHoy: { temprano: 0, tardanza: 0, falta: 0, descanso: 0 },
         });
       }
       scopeWhere.usuario.equipo_miembro = { some: { id_equipo: { in: equipoIds } } };
@@ -1443,7 +1034,7 @@ export class EstadisticasService {
     const activosSet = new Set(activos.map((a) => a.id_empleado.toString()));
     const idsEmpleadosActivos = activos.map((a) => a.id_empleado);
 
-    // ✅③ MISMA referencia que construirResumenMensual: inicio de MES
+    // ✅ MISMA referencia que construirResumenMensual: inicio de MES
     const inicioMesRef = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1));
     const asignaciones = await this.prisma.empleado_horario.findMany({
       where: {
@@ -1460,11 +1051,7 @@ export class EstadisticasService {
         horarioVigentePorEmpleado.set(a.id_empleado.toString(), a.horario);
     }
 
-    const reglaPara = (
-      reg: { id_empleado: bigint; id_horario: bigint | null },
-      fecha: Date,
-      snaps: Map<string, any>,
-    ) => {
+    const reglaPara = (reg: { id_empleado: bigint; id_horario: bigint | null }, fecha: Date, snaps: Map<string, any>) => {
       const diaSemana = this.diaSemanaDe(fecha);
       const snap = reg.id_horario ? snaps.get(reg.id_horario.toString()) : null;
       const reglaSnap = snap?.horario_dias?.find((d: any) => d.dia_semana === diaSemana);
@@ -1483,12 +1070,9 @@ export class EstadisticasService {
     const mesFin = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 0, 23, 59, 59));
     const inicioReportes = inicioSerie < mesInicio ? inicioSerie : mesInicio;
 
-    // ✅① Fuente prioritaria del panel empleado: reporte_diario_empleado
+    // ✅ Fuente prioritaria del panel empleado: reporte_diario_empleado
     const reportes = await this.prisma.reporte_diario_empleado.findMany({
-      where: {
-        id_empleado: { in: idsEmpleadosActivos },
-        fecha: { gte: inicioReportes, lte: hoyFin },
-      },
+      where: { id_empleado: { in: idsEmpleadosActivos }, fecha: { gte: inicioReportes, lte: hoyFin } },
       select: { id_empleado: true, fecha: true, tardanza_minutos: true },
     });
     const reporteMap = new Map<string, number | null>();
@@ -1500,11 +1084,9 @@ export class EstadisticasService {
     // ✅ Clasificador IDÉNTICO al del empleado: reporte ?? recálculo con regla
     const tardanzaMinutosDe = (reg: any, snaps: Map<string, any>): number => {
       if (!reg.entrada) return 0;
-      const k = reg.fecha
-        ? this.aFechaKey(reg.fecha)
-        : this.aFechaKey(new Date(reg.entrada));
+      const k = reg.fecha ? this.aFechaKey(reg.fecha) : this.aFechaKey(new Date(reg.entrada));
       const rep = k ? reporteMap.get(`${reg.id_empleado.toString()}|${k}`) : undefined;
-      if (rep !== undefined && rep !== null) return rep; // ← misma prioridad que el empleado
+      if (rep !== undefined && rep !== null) return rep;
       const regla = reglaPara(reg, new Date(reg.entrada), snaps);
       if (!regla?.es_laborable || !regla.hora_entrada) return 0;
       return this.calcularMinutosTardanza(
@@ -1532,23 +1114,26 @@ export class EstadisticasService {
     const conEntradaHoy = registrosHoy.filter((r) => r.entrada);
     const personasHoy = new Set(conEntradaHoy.map((r) => r.id_empleado.toString())).size;
     const tardanzaHoy = new Set(
-      conEntradaHoy
-        .filter((r) => tardanzaMinutosDe(r, snapsHoy) > 0)
-        .map((r) => r.id_empleado.toString()),
+      conEntradaHoy.filter((r) => tardanzaMinutosDe(r, snapsHoy) > 0).map((r) => r.id_empleado.toString()),
     ).size;
     const tempranoHoy = Math.max(0, personasHoy - tardanzaHoy);
 
     const diaSemanaHoy = this.diaSemanaDe(hoy);
     const marcaronHoy = new Set(registrosHoy.map((r) => r.id_empleado.toString()));
     let ausentesHoy = 0;
-    const descansoHoy = Math.max(0, empleadosActivos - personasHoy - ausentesHoy);
+
+    // ✅✅ FIX CRÍTICO: calcular ausentes PRIMERO, luego descanso
     for (const idStr of activosSet) {
       const horario = horarioVigentePorEmpleado.get(idStr);
       const regla = horario?.horario_dias?.find((d: any) => d.dia_semana === diaSemanaHoy);
       if (regla?.es_laborable && !marcaronHoy.has(idStr)) ausentesHoy++;
     }
-    const asistenciaPorcentaje =
-      empleadosActivos > 0 ? Math.round((personasHoy / empleadosActivos) * 100) : 0;
+
+    // ✅✅ Descanso = activos − marcaron − ausentes (sin doble conteo)
+    //    Invariante: temprano + tardanza + falta + descanso === empleadosActivos
+    const descansoHoy = Math.max(0, empleadosActivos - personasHoy - ausentesHoy);
+
+    const asistenciaPorcentaje = empleadosActivos > 0 ? Math.round((personasHoy / empleadosActivos) * 100) : 0;
 
     // ── SERIE (1 sola query para todo el rango) ──
     const todosLosRegistros = await this.prisma.horario_registro.findMany({
@@ -1600,9 +1185,7 @@ export class EstadisticasService {
       if (fechaKey !== hoyKey) {
         for (const idStr of activosSet) {
           const horario = horarioVigentePorEmpleado.get(idStr);
-          const regla = horario?.horario_dias?.find(
-            (d: any) => d.dia_semana === this.diaSemanaDe(fecha),
-          );
+          const regla = horario?.horario_dias?.find((d: any) => d.dia_semana === this.diaSemanaDe(fecha));
           if (regla?.es_laborable && !marcaron.has(idStr)) falta++;
         }
       }
@@ -1612,9 +1195,7 @@ export class EstadisticasService {
           periodo === 'mensual'
             ? String(fecha.getUTCDate())
             : fecha.toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' }),
-        temprano,
-        tardanza,
-        falta,
+        temprano, tardanza, falta,
       });
     }
 
@@ -1622,7 +1203,7 @@ export class EstadisticasService {
     const recientes = registrosHoy.slice(0, 10);
     const detalles = await this.prisma.usuario_detalle.findMany({
       where: { id_empleado: { in: [...new Set(recientes.map((r) => r.id_empleado))] } },
-      select: { id_empleado: true, nombres: true, apellidos: true, url_foto_perfil: true, },
+      select: { id_empleado: true, nombres: true, apellidos: true, url_foto_perfil: true },
     });
     const detallePorId = new Map(detalles.map((d) => [d.id_empleado.toString(), d]));
     const registrosRecientes = recientes.map((r) => {
@@ -1687,19 +1268,18 @@ export class EstadisticasService {
       serie,
       registrosRecientes,
       top5Mes,
-      desgloseHoy: { temprano: tempranoHoy, tardanza: tardanzaHoy, falta: ausentesHoy, descanso: descansoHoy, },
+      desgloseHoy: {
+        temprano: tempranoHoy,
+        tardanza: tardanzaHoy,
+        falta: ausentesHoy,
+        descanso: descansoHoy,  // ✅ ahora con valor correcto
+      },
     });
   }
 
-  async getReporteDia(
-    usuarioId: bigint,
-    rolRaw: string,
-    modo: 'recientes' | 'todos',
-    searchTerm?: string,
-  ) {
+  async getReporteDia(usuarioId: bigint, rolRaw: string, modo: 'recientes' | 'todos', searchTerm?: string) {
     const rol = this.normalizeRol(rolRaw);
-    if (!['admin', 'supervisor', 'empleado'].includes(rol))
-      throw new ForbiddenException('No autorizado');
+    if (!['admin', 'supervisor', 'empleado'].includes(rol)) throw new ForbiddenException('No autorizado');
     const config = await this.getConfig();
     const tolerancia = config['tolerancia_tardanza_minutos'] ?? 10;
     const limiteBano = config['bano_maximo_minutos'] ?? 20;
@@ -1707,45 +1287,26 @@ export class EstadisticasService {
 
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Lima',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
       hourCycle: 'h23',
     }).formatToParts(new Date());
     const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '0';
-    const hoy = new Date(
-      Date.UTC(+get('year'), +get('month') - 1, +get('day')),
-    );
-    const hoyFin = new Date(
-      Date.UTC(+get('year'), +get('month') - 1, +get('day'), 23, 59, 59),
-    );
-    const ahoraWall = new Date(
-      Date.UTC(
-        +get('year'),
-        +get('month') - 1,
-        +get('day'),
-        +get('hour'),
-        +get('minute'),
-        +get('second'),
-      ),
-    );
+    const hoy = new Date(Date.UTC(+get('year'), +get('month') - 1, +get('day')));
+    const hoyFin = new Date(Date.UTC(+get('year'), +get('month') - 1, +get('day'), 23, 59, 59));
+    const ahoraWall = new Date(Date.UTC(+get('year'), +get('month') - 1, +get('day'), +get('hour'), +get('minute'), +get('second')));
 
     const scopeWhere: any = {
       usuario: { estado: 'activo' },
       rol: { nombre: { in: ROLES } },
     };
     if (rol === 'supervisor') {
-      // 1. Equipos directos del supervisor
       const equiposDirectos = await this.prisma.equipo.findMany({
         where: { supervisor_id: usuarioId },
         select: { id: true },
       });
       const equipoIdsDirectos = equiposDirectos.map((e) => e.id);
 
-      // 2. 🔥 FIX CRÍTICO: Buscar los IDs de los grupos donde participa este supervisor
       const gruposDelSupervisor = await this.prisma.grupo_fusionado_equipo.findMany({
         where: { supervisor_id: usuarioId },
         select: { id_grupo: true },
@@ -1754,7 +1315,6 @@ export class EstadisticasService {
 
       let equiposDeGrupos: bigint[] = [];
       if (idsGrupos.length > 0) {
-        // 3. 🔥 FIX CRÍTICO: Obtener TODOS los equipos de esos grupos (incluyendo los del OTRO supervisor)
         const todosLosEquiposDeEsosGrupos = await this.prisma.grupo_fusionado_equipo.findMany({
           where: { id_grupo: { in: idsGrupos } },
           select: { id_equipo: true },
@@ -1762,14 +1322,7 @@ export class EstadisticasService {
         equiposDeGrupos = todosLosEquiposDeEsosGrupos.map((g) => g.id_equipo);
       }
 
-      // 4. Unión de todos los equipos (directos + fusionados)
       const todosLosEquipoIds = [...new Set([...equipoIdsDirectos, ...equiposDeGrupos])];
-
-      console.log('🔥 DEBUG REPORTE DIA CORREGIDO:');
-      console.log('  - Equipos directos:', equipoIdsDirectos.length);
-      console.log('  - Equipos en grupos fusionados (TODOS):', equiposDeGrupos.length);
-      console.log('  - TOTAL de IDs de equipos:', todosLosEquipoIds.length);
-
       if (todosLosEquipoIds.length === 0) {
         return this.serializeBigInt({
           kpis: { total: 0, asistieron: 0, puntuales: 0, tardanzas: 0, ausentes: 0 },
@@ -1777,14 +1330,11 @@ export class EstadisticasService {
         });
       }
 
-      // 5. Obtener IDs de empleados de TODOS esos equipos
       const miembros = await this.prisma.equipo_miembro.findMany({
         where: { id_equipo: { in: todosLosEquipoIds } },
         select: { id_empleado: true },
       });
       const empleadosIds = [...new Set(miembros.map((m) => m.id_empleado))];
-
-      console.log('  - TOTAL de IDs de empleados únicos encontrados:', empleadosIds.length);
 
       if (empleadosIds.length === 0) {
         return this.serializeBigInt({
@@ -1793,7 +1343,6 @@ export class EstadisticasService {
         });
       }
 
-      // 6. Filtrar empleados activos que estén en esos IDs
       scopeWhere.id_empleado = { in: empleadosIds };
       scopeWhere.usuario = { estado: 'activo' };
     }
@@ -1801,11 +1350,8 @@ export class EstadisticasService {
     const empleados = await this.prisma.usuario_detalle.findMany({
       where: scopeWhere,
       select: {
-        id_empleado: true,
-        nombres: true,
-        apellidos: true,
-        rol: { select: { nombre: true } },
-        tipo_empleado: { select: { nombre: true } },
+        id_empleado: true, nombres: true, apellidos: true,
+        rol: { select: { nombre: true } }, tipo_empleado: { select: { nombre: true } },
       },
       orderBy: [{ apellidos: 'asc' }, { nombres: 'asc' }],
     });
@@ -1820,14 +1366,8 @@ export class EstadisticasService {
           ],
         },
         select: {
-          id: true,
-          id_empleado: true,
-          entrada: true,
-          salida: true,
-          inicio_break: true,
-          fin_break: true,
-          inicio_almuerzo: true,
-          fin_almuerzo: true,
+          id: true, id_empleado: true, entrada: true, salida: true,
+          inicio_break: true, fin_break: true, inicio_almuerzo: true, fin_almuerzo: true,
           id_horario: true,
         },
       }),
@@ -1839,9 +1379,7 @@ export class EstadisticasService {
         },
         include: { horario: { include: { horario_dias: true } } },
       }),
-      this.prisma.bano_diario.findMany({
-        where: { id_empleado: { in: idsEmpleados }, fecha: hoy },
-      }),
+      this.prisma.bano_diario.findMany({ where: { id_empleado: { in: idsEmpleados }, fecha: hoy } }),
       this.prisma.bano_turno.findMany({
         where: { id_empleado: { in: idsEmpleados }, hora_fin: null },
         select: { id_empleado: true, hora_inicio: true },
@@ -1849,30 +1387,21 @@ export class EstadisticasService {
     ]);
 
     const idsHorario = [
-      ...new Set(
-        registros
-          .map((r) => r.id_horario)
-          .filter((x): x is bigint => x !== null),
-      ),
+      ...new Set(registros.map((r) => r.id_horario).filter((x): x is bigint => x !== null)),
     ];
     const snaps = await this.getHorariosPorIds(idsHorario);
     const vigenteMap = new Map<string, any>();
     for (const v of vigentes) {
-      if (!vigenteMap.has(v.id_empleado.toString()))
-        vigenteMap.set(v.id_empleado.toString(), v.horario);
+      if (!vigenteMap.has(v.id_empleado.toString())) vigenteMap.set(v.id_empleado.toString(), v.horario);
     }
     const regPorEmpleado = new Map<string, any>();
     for (const r of registros) {
-      if (!regPorEmpleado.has(r.id_empleado.toString()))
-        regPorEmpleado.set(r.id_empleado.toString(), r);
+      if (!regPorEmpleado.has(r.id_empleado.toString())) regPorEmpleado.set(r.id_empleado.toString(), r);
     }
     const banoMap = new Map(banos.map((b) => [b.id_empleado.toString(), b]));
-    const turnoActivoMap = new Map(
-      turnosActivos.map((t) => [t.id_empleado.toString(), t]),
-    );
+    const turnoActivoMap = new Map(turnosActivos.map((t) => [t.id_empleado.toString(), t]));
     const diaSemana = this.diaSemanaDe(hoy);
-    const hm = (d: Date | null) =>
-      d ? new Date(d).toISOString().slice(11, 16) : null;
+    const hm = (d: Date | null) => d ? new Date(d).toISOString().slice(11, 16) : null;
 
     const filas = empleados.map((emp) => {
       const idStr = emp.id_empleado.toString();
@@ -1881,22 +1410,13 @@ export class EstadisticasService {
       const turnoActivo = turnoActivoMap.get(idStr) ?? null;
       let regla: any = null;
       if (reg?.id_horario) {
-        regla =
-          snaps
-            .get(reg.id_horario.toString())
-            ?.horario_dias?.find((d: any) => d.dia_semana === diaSemana) ??
-          null;
+        regla = snaps.get(reg.id_horario.toString())?.horario_dias?.find((d: any) => d.dia_semana === diaSemana) ?? null;
       }
       if (!regla) {
-        regla =
-          vigenteMap
-            .get(idStr)
-            ?.horario_dias?.find((d: any) => d.dia_semana === diaSemana) ??
-          null;
+        regla = vigenteMap.get(idStr)?.horario_dias?.find((d: any) => d.dia_semana === diaSemana) ?? null;
       }
       let tardanza = 0;
-      let estado: 'puntual' | 'tardanza' | 'ausente' | 'sin_marcar' =
-        'sin_marcar';
+      let estado: 'puntual' | 'tardanza' | 'ausente' | 'sin_marcar' = 'sin_marcar';
       if (reg?.entrada) {
         estado = 'puntual';
         if (regla?.hora_entrada) {
@@ -1927,18 +1447,9 @@ export class EstadisticasService {
         banoUsadoMin: bano?.tiempo_total ?? 0,
         banoActivo: !!turnoActivo,
         banoActivoSeg: turnoActivo
-          ? Math.max(
-            0,
-            Math.floor(
-              (ahoraWall.getTime() -
-                new Date(turnoActivo.hora_inicio).getTime()) /
-              1000,
-            ),
-          )
+          ? Math.max(0, Math.floor((ahoraWall.getTime() - new Date(turnoActivo.hora_inicio).getTime()) / 1000))
           : 0,
-        horaEntradaISO: reg?.entrada
-          ? new Date(reg.entrada).toISOString()
-          : null,
+        horaEntradaISO: reg?.entrada ? new Date(reg.entrada).toISOString() : null,
       };
     });
 
@@ -1963,14 +1474,12 @@ export class EstadisticasService {
         .filter((f) => f.horaEntradaISO)
         .sort((a, b) => b.horaEntradaISO!.localeCompare(a.horaEntradaISO!));
     return this.serializeBigInt({
-      kpis,
-      registros: resultado,
+      kpis, registros: resultado,
       empleados: empleados.map((e) => ({
         id: e.id_empleado.toString(),
         nombre: `${e.nombres} ${e.apellidos}`.trim(),
       })),
-      modo,
-      fecha: this.aFechaKey(hoy),
+      modo, fecha: this.aFechaKey(hoy),
     });
   }
 }
