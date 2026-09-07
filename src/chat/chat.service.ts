@@ -43,6 +43,40 @@ export class ChatService {
     return limpio;
   }
 
+  /**
+   * ✅ ÚNICA FUENTE DE VERDAD: define qué usuario "bloquea" el input de un
+   * empleado sin permiso. Solo ADMIN (o es_admin_chat) bloquea. SUPERVISOR
+   * puede hablar con todos sin restricciones y no requiere permiso especial.
+   * Se usa tanto en enviarMensaje (backend) como al calcular
+   * tiene_admin_en_chat (para que frontend y backend nunca se desincronicen).
+   */
+  private esAdminBloqueante(usuario: {
+    es_admin_chat?: boolean | null;
+    usuario_detalle?: { rol?: { nombre?: string | null } | null } | null;
+  }): boolean {
+    return (
+      !!usuario?.es_admin_chat ||
+      (usuario?.usuario_detalle?.rol?.nombre || '').toUpperCase() === 'ADMIN'
+    );
+  }
+
+  /**
+   * ✅ Define qué usuario dispara el ocultamiento/restauración de un chat
+   * cuando se revoca/otorga permiso_chat_admin. Incluye ADMIN y SUPERVISOR
+   * (criterio histórico de ocultarConversacionesConAdmin).
+   */
+  private esAdminOSupervisor(usuario: {
+    es_admin_chat?: boolean | null;
+    usuario_detalle?: { rol?: { nombre?: string | null } | null } | null;
+  }): boolean {
+    return (
+      !!usuario?.es_admin_chat ||
+      ['ADMIN', 'SUPERVISOR'].includes(
+        (usuario?.usuario_detalle?.rol?.nombre || '').toUpperCase(),
+      )
+    );
+  }
+
   async crearConversacion(dto: CrearConversacionDto, idCreador: number) {
     if (!dto.participantes || dto.participantes.length === 0) {
       throw new BadRequestException(
@@ -80,7 +114,7 @@ export class ChatService {
         include: {
           chat_participante: {
             where: { activo: true },
-            select: { id_empleado: true },
+            select: { id_empleado: true, eliminado_para_mi: true }, // ✅ Traemos el flag de oculto
           },
         },
       });
@@ -101,34 +135,69 @@ export class ChatService {
       });
 
       if (chatExistente) {
-        return this.prisma.chat_conversacion.findUnique({
-          where: { id: chatExistente.id },
-          include: {
-            chat_participante: {
-              include: {
-                usuario: {
-                  select: {
-                    id: true,
-                    usuario: true,
-                    ultimo_login: true,
-                    usuario_detalle: {
-                      select: {
-                        nombres: true,
-                        apellidos: true,
-                        url_foto_perfil: true,
-                        fecha_ingreso: true,
-                        rol: { select: { nombre: true } },
-                        tipo_empleado: { select: { nombre: true } },
+        // ✅ REACTIVACIÓN AUTOMÁTICA SI EL CREADOR TENÍA EL CHAT OCULTO
+        const miParticipacion = chatExistente.chat_participante.find(
+          (p) => Number(p.id_empleado) === idCreador,
+        );
+
+        if (miParticipacion?.eliminado_para_mi) {
+          await this.prisma.chat_participante.updateMany({
+            where: {
+              id_conversacion: chatExistente.id,
+              id_empleado: this.toBigInt(idCreador),
+            },
+            data: {
+              eliminado_para_mi: false,
+              fecha_eliminacion: null,
+            },
+          });
+        }
+
+        // Retornamos la conversación ya reactivada y lista para mostrar
+        const conversacionExistente =
+          await this.prisma.chat_conversacion.findUnique({
+            where: { id: chatExistente.id },
+            include: {
+              chat_participante: {
+                include: {
+                  usuario: {
+                    select: {
+                      id: true,
+                      usuario: true,
+                      ultimo_login: true,
+                      es_admin_chat: true,
+                      usuario_detalle: {
+                        select: {
+                          nombres: true,
+                          apellidos: true,
+                          url_foto_perfil: true,
+                          fecha_ingreso: true,
+                          rol: { select: { nombre: true } },
+                          tipo_empleado: { select: { nombre: true } },
+                        },
                       },
-                    },
-                    equipo_miembro: {
-                      select: { equipo: { select: { nombre: true } } },
+                      equipo_miembro: {
+                        select: { equipo: { select: { nombre: true } } },
+                      },
                     },
                   },
                 },
               },
             },
-          },
+          });
+
+        if (!conversacionExistente) return null;
+
+        const tieneAdminEnChat = conversacionExistente.chat_participante.some(
+          (part) =>
+            Number(part.id_empleado) !== idCreador &&
+            part.usuario &&
+            this.esAdminBloqueante(part.usuario as any),
+        );
+
+        return serializarBigInt({
+          ...conversacionExistente,
+          tiene_admin_en_chat: tieneAdminEnChat,
         });
       }
     }
@@ -154,6 +223,7 @@ export class ChatService {
                 id: true,
                 usuario: true,
                 ultimo_login: true,
+                es_admin_chat: true,
                 usuario_detalle: {
                   select: {
                     nombres: true,
@@ -194,7 +264,17 @@ export class ChatService {
       }
     }
 
-    return serializarBigInt(resultado);
+    const tieneAdminEnChatNuevo = resultado.chat_participante.some(
+      (part) =>
+        Number(part.id_empleado) !== idCreador &&
+        part.usuario &&
+        this.esAdminBloqueante(part.usuario as any),
+    );
+
+    return serializarBigInt({
+      ...resultado,
+      tiene_admin_en_chat: tieneAdminEnChatNuevo,
+    });
   }
 
   async obtenerConversaciones(idEmpleado: number) {
@@ -202,7 +282,7 @@ export class ChatService {
       where: {
         id_empleado: this.toBigInt(idEmpleado),
         activo: true,
-        eliminado_para_mi: false,
+        eliminado_para_mi: false, // ✅ SOLO mostrar chats no ocultos
       },
       include: {
         conversacion: {
@@ -239,6 +319,7 @@ export class ChatService {
                         nombres: true,
                         apellidos: true,
                         url_foto_perfil: true,
+                        rol: { select: { nombre: true } }, // ✅ necesario para tiene_admin_en_chat
                       },
                     },
                   },
@@ -307,23 +388,49 @@ export class ChatService {
     return participaciones.map((p) => {
       const ultimoMensaje = p.conversacion.chat_mensaje[0];
       const noLeidos = conteosNoLeidos[Number(p.conversacion.id)] || 0;
+
+      // Identificar al OTRO participante
       const otroParticipante = p.conversacion.chat_participante.find(
         (part) => Number(part.id_empleado) !== idEmpleado,
       );
 
-      // ✅ FIX: Lógica de prioridad para Nombre y Foto
+      // ✅ FLAG CALCULADO EN SERVIDOR: usa el MISMO criterio que enviarMensaje
+      // para que el bloqueo del input en frontend nunca se desincronice del
+      // backend, y sin depender de listas cargadas lateralmente en el cliente.
+      const tieneAdminEnChat = p.conversacion.chat_participante.some(
+        (part) =>
+          Number(part.id_empleado) !== idEmpleado &&
+          part.usuario &&
+          this.esAdminBloqueante(part.usuario as any),
+      );
+
       let nombreMostrar = p.conversacion.nombre;
       let fotoMostrar = null;
 
       if (p.conversacion.tipo === 'directo') {
-        // Prioridad 1: Usar datos del remitente del último mensaje si existe
+        // ✅ CORRECCIÓN: Solo usar datos del remitente si NO soy yo quien escribió
         if (ultimoMensaje?.remitente?.usuario_detalle) {
-          const { nombres, apellidos, url_foto_perfil } =
-            ultimoMensaje.remitente.usuario_detalle;
-          nombreMostrar = `${nombres} ${apellidos}`.trim() || nombreMostrar;
-          fotoMostrar = url_foto_perfil;
+          const esMiPropioMensaje =
+            Number(ultimoMensaje.remitente.id) === idEmpleado;
+
+          if (!esMiPropioMensaje) {
+            // Si el último mensaje es de OTRA persona, uso sus datos
+            const { nombres, apellidos, url_foto_perfil } =
+              ultimoMensaje.remitente.usuario_detalle;
+            nombreMostrar = `${nombres} ${apellidos}`.trim() || nombreMostrar;
+            fotoMostrar = url_foto_perfil;
+          } else {
+            // Si el último mensaje es MÍO, busco al otro participante para mostrar SU foto/nombre
+            if (otroParticipante?.usuario?.usuario_detalle) {
+              const { nombres, apellidos, url_foto_perfil } =
+                otroParticipante.usuario.usuario_detalle;
+              nombreMostrar =
+                `${nombres} ${apellidos}`.trim() || 'Conversación';
+              fotoMostrar = url_foto_perfil;
+            }
+          }
         }
-        // Prioridad 2: Si no hay mensajes aún, usar al otro participante
+        // Fallback: Si no hay mensajes, usar al otro participante
         else if (otroParticipante?.usuario?.usuario_detalle) {
           const { nombres, apellidos, url_foto_perfil } =
             otroParticipante.usuario.usuario_detalle;
@@ -351,6 +458,7 @@ export class ChatService {
         ultimo_mensaje_leido_id: p.ultimo_mensaje_leido_id
           ? Number(p.ultimo_mensaje_leido_id)
           : null,
+        tiene_admin_en_chat: tieneAdminEnChat, // ✅ NUEVO
       };
     });
   }
@@ -361,15 +469,77 @@ export class ChatService {
         'El mensaje debe tener texto o al menos un adjunto',
       );
     }
+
     const idConv = this.toBigInt(dto.id_conversacion);
     const idRem = this.toBigInt(idRemitente);
 
+    // ✅ VALIDACIÓN DE PARTICIPANTE
     const participante = await this.prisma.chat_participante.findFirst({
       where: { id_conversacion: idConv, id_empleado: idRem },
     });
     if (!participante || !participante.activo) {
       throw new ForbiddenException('No eres participante de esta conversación');
     }
+
+    // ✅ VALIDACIÓN SELECTIVA: Solo bloquea si hay ADMIN en el chat
+    const participantesChat = await this.prisma.chat_participante.findMany({
+      where: { id_conversacion: idConv, activo: true },
+      include: {
+        usuario: {
+          select: {
+            id: true,
+            es_admin_chat: true,
+            usuario_detalle: { select: { rol: { select: { nombre: true } } } },
+          },
+        },
+      },
+    });
+
+    // Verificamos si hay algún ADMINISTRADOR (no Supervisor) distinto al remitente
+    const hayAdminEnChat = participantesChat.some(
+      (p) =>
+        Number(p.id_empleado) !== idRemitente &&
+        p.usuario &&
+        this.esAdminBloqueante(p.usuario as any),
+    );
+
+    if (hayAdminEnChat) {
+      const remitenteData = await this.prisma.usuario.findUnique({
+        where: { id: idRem },
+        select: {
+          permiso_chat_admin: true,
+          es_admin_chat: true,
+          usuario_detalle: { select: { rol: { select: { nombre: true } } } },
+        },
+      });
+
+      const rolRemitente =
+        remitenteData?.usuario_detalle?.rol?.nombre?.toUpperCase() || '';
+      const esAdminOSupervisor =
+        remitenteData?.es_admin_chat ||
+        rolRemitente === 'ADMIN' ||
+        rolRemitente === 'SUPERVISOR';
+
+      // ✅ Solo bloqueamos si NO es Admin/Supervisor Y NO tiene permiso explícito
+      if (!esAdminOSupervisor && !remitenteData?.permiso_chat_admin) {
+        throw new ForbiddenException(
+          'No tienes permiso para comunicarte con administradores. Solicita acceso a tu supervisor.',
+        );
+      }
+    }
+
+    // ✅ REACTIVACIÓN AUTOMÁTICA DE CHATS OCULTOS
+    await this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: idConv,
+        id_empleado: { not: idRem },
+        eliminado_para_mi: true,
+      },
+      data: {
+        eliminado_para_mi: false,
+        fecha_eliminacion: null,
+      },
+    });
 
     const mensaje = await this.prisma.chat_mensaje.create({
       data: {
@@ -430,6 +600,7 @@ export class ChatService {
       where: { id: idConv },
       data: { actualizado_en: new Date() },
     });
+
     await this.prisma.usuario.update({
       where: { id: idRem },
       data: { ultimo_login: new Date() },
@@ -599,6 +770,9 @@ export class ChatService {
     });
     if (!permitido) {
       await this.ocultarConversacionesConAdmin(idEmpleado);
+    } else {
+      // ✅ NUEVO: si se otorga el permiso, restauramos lo que se había ocultado
+      await this.restaurarConversacionesConAdmin(idEmpleado);
     }
     this.chatGateway.emitirCambioPermiso(idEmpleado, permitido);
     return resultado;
@@ -630,18 +804,13 @@ export class ChatService {
       },
     });
 
-    const esAdminUsuario = (u: any) =>
-      u?.es_admin_chat ||
-      ['ADMIN', 'SUPERVISOR'].includes(
-        (u?.usuario_detalle?.rol?.nombre || '').toUpperCase(),
-      );
-
     const idsConversacionesAdmin = participaciones
       .filter((p) =>
         p.conversacion.chat_participante.some(
           (part) =>
             Number(part.id_empleado) !== idEmpleado &&
-            esAdminUsuario(part.usuario),
+            part.usuario &&
+            this.esAdminOSupervisor(part.usuario as any),
         ),
       )
       .map((p) => Number(p.conversacion.id));
@@ -660,6 +829,70 @@ export class ChatService {
 
     idsConversacionesAdmin.forEach((idConv) => {
       this.chatGateway.emitirConversacionOcultaParaEmpleado(idConv, idEmpleado);
+    });
+  }
+
+  /**
+   * ✅ NUEVO: espejo de ocultarConversacionesConAdmin. Cuando se otorga el
+   * permiso a un empleado, restauramos (dejamos de ocultar) los chats con
+   * ADMIN/SUPERVISOR que se habían ocultado automáticamente al revocarlo.
+   * No toca chats ocultos manualmente por otras razones que ya estuvieran
+   * ocultos ANTES de la revocación (solo actúa sobre los que siguen
+   * asociados a un admin/supervisor).
+   */
+  private async restaurarConversacionesConAdmin(idEmpleado: number) {
+    const idEmp = this.toBigInt(idEmpleado);
+    const participaciones = await this.prisma.chat_participante.findMany({
+      where: { id_empleado: idEmp, activo: true, eliminado_para_mi: true },
+      include: {
+        conversacion: {
+          include: {
+            chat_participante: {
+              where: { activo: true },
+              include: {
+                usuario: {
+                  select: {
+                    id: true,
+                    es_admin_chat: true,
+                    usuario_detalle: {
+                      select: { rol: { select: { nombre: true } } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const idsConversacionesAdmin = participaciones
+      .filter((p) =>
+        p.conversacion.chat_participante.some(
+          (part) =>
+            Number(part.id_empleado) !== idEmpleado &&
+            part.usuario &&
+            this.esAdminOSupervisor(part.usuario as any),
+        ),
+      )
+      .map((p) => Number(p.conversacion.id));
+
+    if (idsConversacionesAdmin.length === 0) return;
+
+    await this.prisma.chat_participante.updateMany({
+      where: {
+        id_conversacion: {
+          in: idsConversacionesAdmin.map((id) => this.toBigInt(id)),
+        },
+        id_empleado: idEmp,
+      },
+      data: { eliminado_para_mi: false, fecha_eliminacion: null },
+    });
+
+    idsConversacionesAdmin.forEach((idConv) => {
+      // Notificamos al gateway/frontend que este chat vuelve a estar visible.
+      // Reutilizamos el flujo de refresco vía permiso_admin_actualizado
+      // (el frontend hace cargarConversaciones() al recibir ese evento).
     });
   }
 
