@@ -2,10 +2,12 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -16,6 +18,7 @@ import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { TareasService } from './tareas.service';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
+import { EditarTareaDto } from './dto/editar-tarea.dto';
 import {
   EntregarTareaDto,
   ComentarioTareaDto,
@@ -23,7 +26,7 @@ import {
 
 @Controller('tareas')
 export class TareasController {
-  constructor(private readonly tareasService: TareasService) {}
+  constructor(private readonly tareasService: TareasService) { }
 
   @Get('personas')
   async getPersonas(
@@ -46,12 +49,22 @@ export class TareasController {
     return this.tareasService.crear(dto);
   }
 
+  // ✅✅ NUEVO: EDITAR
+  @Put(':id')
+  async editarTarea(
+    @Param('id') id: string,
+    @Body() dto: EditarTareaDto,
+    @Query('userId') userId: string,
+    @Query('role') role: string,
+  ) {
+    return this.tareasService.editar(id, dto, userId, role);
+  }
+
   @Patch(':id/iniciar')
   async iniciarTarea(@Param('id') id: string) {
     return this.tareasService.iniciar(id);
   }
 
-  // 👇 AHORA RECIBE EL ARCHIVO REAL (multipart/form-data)
   @Patch(':id/entregar')
   @UseInterceptors(
     FileInterceptor('archivo', {
@@ -77,10 +90,10 @@ export class TareasController {
   ) {
     const evidencia = archivo
       ? {
-          nombre: archivo.originalname,
-          ruta: `/uploads/tareas/${id}/${archivo.filename}`,
-          peso: archivo.size,
-        }
+        nombre: archivo.originalname,
+        ruta: `/uploads/tareas/${id}/${archivo.filename}`,
+        peso: archivo.size,
+      }
       : undefined;
     return this.tareasService.entregar(id, dto, evidencia);
   }
@@ -103,8 +116,18 @@ export class TareasController {
     return this.tareasService.cancelar(id);
   }
 
+  // ✅✅ ELIMINAR blindado: solo admin/supervisor
   @Delete(':id')
-  async eliminarTarea(@Param('id') id: string) {
+  async eliminarTarea(
+    @Param('id') id: string,
+    @Query('role') role: string,
+  ) {
+    const rol = String(role ?? '').toLowerCase();
+    if (!rol.includes('admin') && !rol.includes('super')) {
+      throw new ForbiddenException(
+        'Solo el administrador o supervisor puede eliminar tareas',
+      );
+    }
     return this.tareasService.eliminar(id);
   }
 }

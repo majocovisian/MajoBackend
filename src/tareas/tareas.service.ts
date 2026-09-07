@@ -1,11 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { TareasGateway } from './tareas.gateway';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
+import { EditarTareaDto } from './dto/editar-tarea.dto';
 import { EntregarTareaDto } from './dto/actualizar-tarea.dto';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
@@ -33,6 +35,7 @@ const ACTIVIDAD_MENSAJE: Record<string, string> = {
   aprobada: 'Tarea aprobada',
   devuelta: 'Tarea devuelta con observaciones',
   cancelada: 'Tarea cancelada',
+  editada: 'Datos de la tarea actualizados',
 };
 
 @Injectable()
@@ -40,7 +43,7 @@ export class TareasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tareasGateway: TareasGateway,
-  ) {}
+  ) { }
 
   private serializar<T>(data: T): T {
     return JSON.parse(
@@ -272,9 +275,9 @@ export class TareasService {
       const ids = await this.idsEmpleadosAsignables(supervisorId);
       const miembros = ids.length
         ? await this.prisma.usuario_detalle.findMany({
-            where: { id_empleado: { in: ids } },
-            include,
-          })
+          where: { id_empleado: { in: ids } },
+          include,
+        })
         : [];
       const propio = await this.prisma.usuario_detalle.findUnique({
         where: { id_empleado: supervisorId },
@@ -399,6 +402,81 @@ export class TareasService {
       this.tareasGateway.notificarNotificacion('asignada', t, t.idEmpleado);
     });
     return mapeadas;
+  }
+
+  // ✅✅ NUEVO: EDITAR TAREA
+  async editar(
+    id: string,
+    dto: EditarTareaDto,
+    actorId: string,
+    rolRaw: string,
+  ) {
+    const tareaId = this.parseBigIntId(id);
+    const actor = this.parseBigIntId(actorId);
+    const existente = await this.prisma.tarea.findUnique({
+      where: { id: tareaId },
+    });
+    if (!existente) throw new NotFoundException(`Tarea ${id} no encontrada`);
+
+    const rol = this.normalizarRol(rolRaw);
+    if (rol !== 'admin' && existente.id_creador !== actor) {
+      throw new ForbiddenException(
+        'Solo el creador de la tarea o un administrador puede editarla',
+      );
+    }
+
+    let idCategoria = existente.id_categoria;
+    if (dto.categoria !== undefined) {
+      if (!dto.categoria) {
+        idCategoria = null;
+      } else {
+        const cat = await this.prisma.tarea_categoria.upsert({
+          where: { nombre: dto.categoria },
+          update: {},
+          create: { nombre: dto.categoria },
+        });
+        idCategoria = cat.id;
+      }
+    }
+
+    const data: any = { id_categoria: idCategoria };
+    if (dto.titulo !== undefined) data.titulo = dto.titulo.trim();
+    if (dto.descripcion !== undefined)
+      data.descripcion = dto.descripcion?.trim() || null;
+    if (dto.entregableEsperado !== undefined)
+      data.entregable_esperado = dto.entregableEsperado?.trim() || null;
+    if (dto.prioridad !== undefined)
+      data.prioridad = this.normalizarPrioridad(dto.prioridad);
+    if (dto.fechaVencimiento !== undefined)
+      data.fecha_vencimiento = dto.fechaVencimiento
+        ? new Date(dto.fechaVencimiento)
+        : null;
+    if (dto.estado !== undefined) data.estado = dto.estado;
+    if (dto.progreso !== undefined) data.progreso = dto.progreso;
+
+    await this.prisma.tarea.update({ where: { id: tareaId }, data });
+
+    try {
+      await this.prisma.tarea_historial.create({
+        data: {
+          id_tarea: tareaId,
+          id_empleado: actor,
+          accion: 'editada',
+          comentario: 'Datos de la tarea actualizados',
+        },
+      });
+    } catch (e) {
+      console.error('⚠️ No se registró historial de edición:', e);
+    }
+
+    const completa = await this.prisma.tarea.findUnique({
+      where: { id: tareaId },
+      include: this.includeTarea,
+    });
+    if (!completa) throw new NotFoundException(`Tarea ${id} no encontrada`);
+    const tarea = this.serializar(this.mapearTarea(completa));
+    this.tareasGateway.notificarCambio('UPDATE', tarea);
+    return tarea;
   }
 
   private async transicionarSegura(
