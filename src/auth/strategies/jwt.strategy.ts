@@ -31,11 +31,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   // CORRECCIÓN CRÍTICA: try/catch + retorno explícito seguro
   validate(payload: any) {
     try {
-      console.log('🔥 JWT Payload recibido:', JSON.stringify(payload));
-
       // Validación defensiva extrema
       if (!payload || !payload.id || !payload.usuario) {
-        console.error('❌ Payload inválido o incompleto:', payload);
         throw new UnauthorizedException('Token inválido o incompleto');
       }
 
@@ -48,11 +45,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         id_empleado: Number(payload.id_empleado),
       };
 
-      console.log('✅ Safe Payload retornado:', JSON.stringify(safePayload));
       return safePayload;
     } catch (error) {
-      // Si algo falla dentro de validate, lanzar error claro en lugar de retornar null
-      console.error('💥 Error crítico en JwtStrategy.validate:', error);
       throw new UnauthorizedException('Error al validar token');
     }
   }

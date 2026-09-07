@@ -15,9 +15,12 @@ import { json, urlencoded } from 'express'; // 1. Agregar esta importación
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
-  // 2. Aumentar el límite de peso para peticiones con JSON y Base64
-  app.use(json({ limit: '20mb' }));
-  app.use(urlencoded({ limit: '20mb', extended: true }));
+  app.enableShutdownHooks();
+  app.set('trust proxy', 1);
+
+  const bodyLimit = process.env.BODY_LIMIT ?? '10mb';
+  app.use(json({ limit: bodyLimit }));
+  app.use(urlencoded({ limit: bodyLimit, extended: true }));
 
   app.use(cookieParser());
 
@@ -25,8 +28,14 @@ async function bootstrap() {
     exclude: ['/uploads/(.*)'],
   });
 
+  const allowedOrigins = (process.env.CORS_ORIGINS ??
+    'http://localhost:3000,http://localhost:3001')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   app.enableCors({
-    origin: ['http://localhost:3000', 'http://localhost:3001'],
+    origin: allowedOrigins,
     credentials: true,
   });
 
