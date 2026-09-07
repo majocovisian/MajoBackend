@@ -36,6 +36,8 @@ const storageBanos = diskStorage({
   },
 });
 
+const uploadLimits = { fileSize: 5 * 1024 * 1024 };
+
 @Controller('banos')
 export class BanosController {
   constructor(private readonly banosService: BanosService) { }
@@ -91,7 +93,7 @@ export class BanosController {
   }
 
   @Post()
-  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos }))
+  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos, limits: uploadLimits }))
   crear(
     @Req() req: any,
     @Body() dto: CrearBanoDto,
@@ -104,7 +106,7 @@ export class BanosController {
   }
 
   @Put(':id')
-  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos }))
+  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos, limits: uploadLimits }))
   editar(
     @Req() req: any,
     @Param('id') id: string,

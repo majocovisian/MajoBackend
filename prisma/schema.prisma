@@ -750,44 +750,28 @@ model usuario_practicante {
   usuario        usuario    @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_practicante_usuario")
 }
 
-model practicante_sesion {
-  id            BigInt    @id @default(autoincrement())
-  id_empleado   BigInt
-  fecha         DateTime  @db.Date
-  inicio        DateTime
-  fin           DateTime?
-  minutos       Int       @default(0)
-  abierta       Boolean   @default(true)
-  origen_cierre String?
-  creado_en     DateTime  @default(now())
+// Reemplaza practicante_sesion, practicante_resumen_semanal y practicante_resumen_mensual con esto:
 
-  @@index([id_empleado, fecha])
-}
+model practicante_asistencia_diaria {
+  id              BigInt    @id @default(autoincrement())
+  id_empleado     BigInt
+  fecha           DateTime  @db.Date
+  hora_entrada    DateTime? @db.Timestamp(6)
+  hora_salida     DateTime? @db.Timestamp(6)
+  inicio_break    DateTime? @db.Timestamp(6)
+  fin_break       DateTime? @db.Timestamp(6)
+  inicio_almuerzo DateTime? @db.Timestamp(6)
+  fin_almuerzo    DateTime? @db.Timestamp(6)
+  tiempo_bano_seg Int       @default(0)
+  ultimo_bano_ini DateTime? @db.Timestamp(6)
+  ultimo_bano_fin DateTime? @db.Timestamp(6)
+  minutos_trabajados Int    @default(0)
+  estado            String? @default("activo") @db.VarChar(20) 
+  creado_en         DateTime @default(now())
+  actualizado_en    DateTime @default(now())
 
-model practicante_resumen_semanal {
-  id             BigInt   @id @default(autoincrement())
-  id_empleado    BigInt
-  semana_inicio  DateTime @db.Date
-  cuota_minutos  Int      @default(2400)
-  trabajados_min Int      @default(0)
-  debidos_min    Int      @default(0)
-  cerrado        Boolean  @default(false)
-
-  @@unique([id_empleado, semana_inicio])
-}
-
-model practicante_resumen_mensual {
-  id             BigInt  @id @default(autoincrement())
-  id_empleado    BigInt
-  anio           Int
-  mes            Int
-  cuota_minutos  Int     @default(9600)
-  trabajados_min Int     @default(0)
-  debidos_min    Int     @default(0)
-  extras_min     Int     @default(0)
-  cerrado        Boolean @default(false)
-
-  @@unique([id_empleado, anio, mes])
+  @@unique([id_empleado, fecha], map: "unique_pract_asist_dia")
+  @@index([id_empleado, fecha], map: "idx_pract_asist_empleado_fecha")
 }
 
 model factura_pago {

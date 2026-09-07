@@ -118,18 +118,22 @@ export class EstadisticasController {
     @Query('periodo') periodo: 'diario' | 'semanal' | 'mensual' = 'semanal',
     @CurrentUser() user: { id: string; rol: string },
   ) {
+    // ✅ La validación de roles ya se hace dentro del servicio,
+    // pero mantenemos esto como capa extra de seguridad si lo deseas.
     const rol = (user.rol ?? '').toLowerCase().trim();
-
-    // Permitir acceso a admin, supervisor y empleado
-    const rolesPermitidos = ['admin', 'supervisor', 'empleado'];
-    if (!rolesPermitidos.includes(rol)) {
-      throw new ForbiddenException('No tienes autorización para ver este panel');
+    if (!['admin', 'supervisor', 'empleado'].includes(rol)) {
+      throw new ForbiddenException(
+        'No tienes autorización para ver este panel',
+      );
     }
 
+    // ✅ CORRECCIÓN: Pasar explícitamente 'empleado' como cuarto argumento
+    // para mantener compatibilidad con la lógica original de horarios fijos.
     return this.estadisticasService.getPanelAdmin(
       BigInt(user.id),
       rol,
       periodo,
+      'empleado',
     );
   }
 

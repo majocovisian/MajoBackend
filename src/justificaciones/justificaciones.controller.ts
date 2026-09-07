@@ -26,12 +26,14 @@ const storage = diskStorage({
   },
 });
 
+const uploadLimits = { fileSize: 10 * 1024 * 1024 };
+
 @Controller('justificaciones')
 export class JustificacionesController {
   constructor(private readonly service: JustificacionesService) {}
 
   @Post()
-  @UseInterceptors(FileInterceptor('archivo', { storage }))
+  @UseInterceptors(FileInterceptor('archivo', { storage, limits: uploadLimits }))
   async crear(
     @Body() dto: CrearJustificacionDto,
     @UploadedFile() archivo: Express.Multer.File | undefined,

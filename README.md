@@ -211,7 +211,6 @@ El backend no tiene un tick permanente por segundo. Las tareas actuales son:
 
 - Salidas automáticas de asistencia cada 10 minutos.
 - Eliminación de mensajes antiguos del chat a las 2:00 a. m.
-- Limpieza adicional del chat a las 3:00 a. m.
 
 ## Pruebas y calidad
 
