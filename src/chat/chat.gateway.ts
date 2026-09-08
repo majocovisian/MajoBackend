@@ -18,7 +18,7 @@ import { serializarBigInt } from '../common/utils/bigint.util';
 
 @WebSocketGateway({
   cors: { origin: '*' },
-  namespace: '/chat',
+  namespace: 'chat',
 })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;

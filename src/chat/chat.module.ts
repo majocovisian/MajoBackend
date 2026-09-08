@@ -8,7 +8,7 @@ import { ChatController } from './chat.controller';
 import { PrismaModule } from '../prisma/prisma.module';
 
 @Module({
-  imports: [PrismaModule, ScheduleModule.forRoot(), AuthModule],
+  imports: [PrismaModule, ScheduleModule.forRoot(), ChatModule, AuthModule],
   providers: [ChatService, ChatGateway],
   controllers: [ChatController],
   exports: [ChatService],
