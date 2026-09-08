@@ -639,15 +639,14 @@ model usuario {
   usuario_hijo                                       usuario_hijo[]
   usuario_identidad                                  usuario_identidad?
   usuario_practicante                                usuario_practicante?
-  permiso_chat_admin                                 Boolean                    @default(false) 
-  fecha_revocacion                                   DateTime?                  @db.Timestamp(6)
-  
+  permiso_chat_admin                                 Boolean                   @default(false)
+  fecha_revocacion                                   DateTime?                 @db.Timestamp(6)
+  notificacions                                      notificacion[]            @relation(map: "fk_notificacion_usuario")
 
   @@index([correo_empresarial], map: "idx_usuario_correo")
   @@index([estado], map: "idx_usuario_estado")
   @@index([usuario], map: "idx_usuario_usuario")
   @@index([es_admin_chat], map: "idx_usuario_es_admin_chat")
-  notificacions notificacion[] @relation(map: "fk_notificacion_usuario")
 }
 
 model usuario_banco {
@@ -753,22 +752,22 @@ model usuario_practicante {
 // Reemplaza practicante_sesion, practicante_resumen_semanal y practicante_resumen_mensual con esto:
 
 model practicante_asistencia_diaria {
-  id              BigInt    @id @default(autoincrement())
-  id_empleado     BigInt
-  fecha           DateTime  @db.Date
-  hora_entrada    DateTime? @db.Timestamp(6)
-  hora_salida     DateTime? @db.Timestamp(6)
-  inicio_break    DateTime? @db.Timestamp(6)
-  fin_break       DateTime? @db.Timestamp(6)
-  inicio_almuerzo DateTime? @db.Timestamp(6)
-  fin_almuerzo    DateTime? @db.Timestamp(6)
-  tiempo_bano_seg Int       @default(0)
-  ultimo_bano_ini DateTime? @db.Timestamp(6)
-  ultimo_bano_fin DateTime? @db.Timestamp(6)
-  minutos_trabajados Int    @default(0)
-  estado            String? @default("activo") @db.VarChar(20) 
-  creado_en         DateTime @default(now())
-  actualizado_en    DateTime @default(now())
+  id                 BigInt    @id @default(autoincrement())
+  id_empleado        BigInt
+  fecha              DateTime  @db.Date
+  hora_entrada       DateTime? @db.Timestamp(6)
+  hora_salida        DateTime? @db.Timestamp(6)
+  inicio_break       DateTime? @db.Timestamp(6)
+  fin_break          DateTime? @db.Timestamp(6)
+  inicio_almuerzo    DateTime? @db.Timestamp(6)
+  fin_almuerzo       DateTime? @db.Timestamp(6)
+  tiempo_bano_seg    Int       @default(0)
+  ultimo_bano_ini    DateTime? @db.Timestamp(6)
+  ultimo_bano_fin    DateTime? @db.Timestamp(6)
+  minutos_trabajados Int       @default(0)
+  estado             String?   @default("activo") @db.VarChar(20)
+  creado_en          DateTime  @default(now())
+  actualizado_en     DateTime  @default(now())
 
   @@unique([id_empleado, fecha], map: "unique_pract_asist_dia")
   @@index([id_empleado, fecha], map: "idx_pract_asist_empleado_fecha")
@@ -819,43 +818,43 @@ model chat_conversacion {
 }
 
 model chat_participante {
-  id                      BigInt            @id @default(autoincrement())
+  id                      BigInt    @id @default(autoincrement())
   id_conversacion         BigInt
   id_empleado             BigInt
-  rol                     String            @default("miembro") @db.VarChar(20)
-  activo                  Boolean           @default(true)
-  fijado                  Boolean           @default(false) // Para fijar el chat arriba en la lista
-  notificaciones_activas  Boolean           @default(true)
-  eliminado_para_mi       Boolean           @default(false)
-  fecha_eliminacion       DateTime?         @db.Timestamp(6)
-  unido_en                DateTime          @default(now()) @db.Timestamp(6)
+  rol                     String    @default("miembro") @db.VarChar(20)
+  activo                  Boolean   @default(true)
+  fijado                  Boolean   @default(false) // Para fijar el chat arriba en la lista
+  notificaciones_activas  Boolean   @default(true)
+  eliminado_para_mi       Boolean   @default(false)
+  fecha_eliminacion       DateTime? @db.Timestamp(6)
+  unido_en                DateTime  @default(now()) @db.Timestamp(6)
   ultimo_mensaje_leido_id BigInt?
-  
-  conversacion            chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_part_conv")
-  usuario                 usuario           @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_chat_part_user")
+
+  conversacion chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_part_conv")
+  usuario      usuario           @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_chat_part_user")
 
   @@unique([id_conversacion, id_empleado], map: "unique_chat_participante")
   @@index([id_empleado, activo, eliminado_para_mi], map: "idx_chat_part_lista_usuario")
 }
 
 model chat_mensaje {
-  id                BigInt            @id @default(autoincrement())
-  id_conversacion   BigInt
-  id_remitente      BigInt
-  texto             String?           @db.Text
-  editado           Boolean           @default(false)
-  editado_en        DateTime?         @db.Timestamp(6)
-  anulado           Boolean           @default(false)
-  fijado_en         DateTime?         @db.Timestamp(6)
-  id_respuesta_a    BigInt?
-  creado_en         DateTime          @default(now()) @db.Timestamp(6)
-  respuesta_original_eliminada Boolean      @default(false)
-  conversacion      chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_msg_conv")
-  remitente         usuario           @relation("ChatMensajeRemitente", fields: [id_remitente], references: [id], map: "fk_chat_msg_user")
-  respuesta_a       chat_mensaje?     @relation("Respuestas", fields: [id_respuesta_a], references: [id], onDelete: SetNull, map: "fk_chat_msg_respuesta")
-  respuestas        chat_mensaje[]    @relation("Respuestas")
-  adjuntos          chat_adjunto[]
-  reacciones        chat_reaccion[]
+  id                           BigInt            @id @default(autoincrement())
+  id_conversacion              BigInt
+  id_remitente                 BigInt
+  texto                        String?           @db.Text
+  editado                      Boolean           @default(false)
+  editado_en                   DateTime?         @db.Timestamp(6)
+  anulado                      Boolean           @default(false)
+  fijado_en                    DateTime?         @db.Timestamp(6)
+  id_respuesta_a               BigInt?
+  creado_en                    DateTime          @default(now()) @db.Timestamp(6)
+  respuesta_original_eliminada Boolean           @default(false)
+  conversacion                 chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_msg_conv")
+  remitente                    usuario           @relation("ChatMensajeRemitente", fields: [id_remitente], references: [id], map: "fk_chat_msg_user")
+  respuesta_a                  chat_mensaje?     @relation("Respuestas", fields: [id_respuesta_a], references: [id], onDelete: SetNull, map: "fk_chat_msg_respuesta")
+  respuestas                   chat_mensaje[]    @relation("Respuestas")
+  adjuntos                     chat_adjunto[]
+  reacciones                   chat_reaccion[]
 
   @@index([id_conversacion, creado_en(sort: Desc)], map: "idx_chat_msg_conv_fecha")
   @@index([creado_en], map: "idx_chat_msg_creado_en")
@@ -913,31 +912,31 @@ model noticia {
 }
 
 model chiste {
-  id              BigInt            @id @default(autoincrement())
-  text            String            @db.Text
-  id_empleado     BigInt
-  rolAutor        String
-  estado          String
-  motivoRevision  String?           @db.Text
-  likes           Int               @default(0)
-  dislikes        Int               @default(0)
-  createdAt       DateTime          @default(now())
-  usuarioDetalle  usuario_detalle   @relation(fields: [id_empleado], references: [id_empleado])
-  usuario         usuario?          @relation(fields: [usuarioId], references: [id])
-  usuarioId       BigInt?
+  id             BigInt          @id @default(autoincrement())
+  text           String          @db.Text
+  id_empleado    BigInt
+  rolAutor       String
+  estado         String
+  motivoRevision String?         @db.Text
+  likes          Int             @default(0)
+  dislikes       Int             @default(0)
+  createdAt      DateTime        @default(now())
+  usuarioDetalle usuario_detalle @relation(fields: [id_empleado], references: [id_empleado])
+  usuario        usuario?        @relation(fields: [usuarioId], references: [id])
+  usuarioId      BigInt?
 }
 
 model notificacion {
-  id            BigInt   @id @default(autoincrement())
-  id_empleado   BigInt
-  titulo        String   @db.VarChar(255)
-  descripcion   String?  @db.Text
-  href          String?  @db.VarChar(500)
-  leida         Boolean  @default(false)
-  creado_en     DateTime @default(now()) @db.Timestamp(6)
-  
-  usuario       usuario  @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_notificacion_usuario")
-  
+  id          BigInt   @id @default(autoincrement())
+  id_empleado BigInt
+  titulo      String   @db.VarChar(255)
+  descripcion String?  @db.Text
+  href        String?  @db.VarChar(500)
+  leida       Boolean  @default(false)
+  creado_en   DateTime @default(now()) @db.Timestamp(6)
+
+  usuario usuario @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_notificacion_usuario")
+
   @@index([id_empleado], map: "idx_notificacion_empleado")
   @@index([leida], map: "idx_notificacion_leida")
 }
