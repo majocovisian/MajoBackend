@@ -5,9 +5,8 @@ import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { join } from 'path';
-import { json, urlencoded } from 'express'; // 1. Agregar esta importación
+import { json, urlencoded } from 'express';
 
-// Solucion global para serializar BigInt a string en respuestas JSON
 (BigInt.prototype as any).toJSON = function () {
   return this.toString();
 };
@@ -28,15 +27,22 @@ async function bootstrap() {
     exclude: ['/uploads/(.*)'],
   });
 
-  const allowedOrigins = (process.env.CORS_ORIGINS ??
-    'http://localhost:3000,http://localhost:3001')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  // Configuración de CORS Robusta
+  const rawOrigins = process.env.CORS_ORIGINS ?? 'http://localhost:3000,http://localhost:3001';
+  const allowedOrigins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
 
   app.enableCors({
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+      // Permite peticiones sin origen (como Postman/ThunderClient/curl) o si está en la lista permitida
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept'],
   });
 
   app.useGlobalPipes(
@@ -47,11 +53,12 @@ async function bootstrap() {
     }),
   );
 
-  // Ruta absoluta desde la raíz del proyecto
   app.useStaticAssets(join(process.cwd(), 'uploads'), {
     prefix: '/uploads',
   });
 
-  await app.listen(process.env.PORT ?? 3000);
+  const port = process.env.PORT ?? 3000;
+  await app.listen(port);
+  console.log("🚀 Backend corriendo en: http://localhost:${port}/api");
 }
 bootstrap();

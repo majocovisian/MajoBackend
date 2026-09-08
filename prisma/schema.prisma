@@ -611,7 +611,6 @@ model usuario {
   chat_participante                                  chat_participante[]
   chat_reaccion                                      chat_reaccion[]
   chat_visto                                         chat_visto[]
-  chiste                                             chiste[]
   comision_historial                                 comision_historial[]
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
@@ -922,8 +921,6 @@ model chiste {
   dislikes       Int             @default(0)
   createdAt      DateTime        @default(now())
   usuarioDetalle usuario_detalle @relation(fields: [id_empleado], references: [id_empleado])
-  usuario        usuario?        @relation(fields: [usuarioId], references: [id])
-  usuarioId      BigInt?
 }
 
 model notificacion {
