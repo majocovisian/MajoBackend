@@ -114,6 +114,15 @@ export class EmpleadosService {
     return rows.map((r) => this.mapEmpleado(r));
   }
 
+  async obtenerPassword(id: string) {
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: BigInt(id) },
+      select: { password: true },
+    });
+    if (!usuario) throw new NotFoundException('Empleado no encontrado');
+    return { password: usuario.password };
+  }
+
   async catalogos() {
     const [
       cargos,

@@ -339,57 +339,14 @@ export class AsistenciaService {
     const dias: any[] = [];
     for (let i = 0; i < 7; i++) {
       const fecha = new Date(inicio.getTime() + i * 86_400_000);
-      const fechaSolo = this.soloFecha(fecha);
-      const feriado = await this.obtenerFeriadoDelDia(fechaSolo, idEmpleado);
-      if (feriado) {
-        dias.push({
-          fecha: fechaSolo,
-          estado:
-            feriado.tipo === 'feriado'
-              ? 'feriado'
-              : feriado.tipo === 'jornada_parcial'
-                ? 'jornada_parcial'
-                : 'no_laborable',
-          color:
-            feriado.tipo === 'feriado'
-              ? 'rojo'
-              : feriado.tipo === 'jornada_parcial'
-                ? 'celeste'
-                : 'naranja',
-          motivo: feriado.nombre,
-        });
-        continue;
-      }
-      const esLaborable = await this.esDiaLaborable(idEmpleado, fecha);
-      if (!esLaborable) {
-        dias.push({ fecha: fechaSolo, estado: 'no_laborable', color: 'gris' });
-        continue;
-      }
-      const just = await this.obtenerJustificacionDelDia(idEmpleado, fechaSolo);
-      if (just) {
-        if (just.estado === 'rechazado') {
-          dias.push({ fecha: fechaSolo, estado: 'falta', color: 'rojo' });
-        } else if (just.estado === 'pendiente') {
-          dias.push({ fecha: fechaSolo, estado: 'justificado_pendiente', color: 'azul_claro' });
-        } else {
-          dias.push({ fecha: fechaSolo, estado: 'justificado', color: 'morado' });
-        }
-        continue;
-      }
-      const registro = await this.prisma.horario_registro.findFirst({
-        where: { id_empleado: idEmpleado, fecha: fechaSolo },
-      });
-      if (!registro?.entrada) {
-        dias.push({ fecha: fechaSolo, estado: 'falta', color: 'rojo' });
-      } else {
-        const { estado } = await this.calcularTardanza(idEmpleado, fecha);
-        dias.push({
-          fecha: fechaSolo,
-          estado,
-          color: estado === 'puntual' ? 'verde' : 'amarillo',
-        });
-      }
+      const dia = await this.calcularDiaCalendario(idEmpleado, fecha);
+      dias.push(dia);
     }
+    this.marcarSemanaCompleta(dias);
+    return dias;
+  }
+
+  private marcarSemanaCompleta(dias: any[]) {
     const diasLaborales = dias.filter(
       (d) =>
         d.estado !== 'no_laborable' &&
@@ -409,8 +366,141 @@ export class AsistenciaService {
         }
       });
     }
-    return dias;
   }
+
+  private async calcularDiaCalendario(idEmpleado: bigint, fecha: Date) {
+    const fechaSolo = this.soloFecha(fecha);
+    const diaSemana = this.diaSemanaDe(fechaSolo);
+    const feriado = await this.obtenerFeriadoDelDia(fechaSolo, idEmpleado);
+    if (feriado) {
+      return {
+        fecha: fechaSolo,
+        diaSemana,
+        estado:
+          feriado.tipo === 'feriado'
+            ? 'feriado'
+            : feriado.tipo === 'jornada_parcial'
+              ? 'jornada_parcial'
+              : 'no_laborable',
+        color:
+          feriado.tipo === 'feriado'
+            ? 'rojo'
+            : feriado.tipo === 'jornada_parcial'
+              ? 'celeste'
+              : 'naranja',
+        motivo: feriado.nombre,
+        entrada: null,
+        salida: null,
+      };
+    }
+    const esLaborable = await this.esDiaLaborable(idEmpleado, fecha);
+    if (!esLaborable) {
+      return {
+        fecha: fechaSolo,
+        diaSemana,
+        estado: 'no_laborable',
+        color: 'gris',
+        entrada: null,
+        salida: null,
+      };
+    }
+    const just = await this.obtenerJustificacionDelDia(idEmpleado, fechaSolo);
+    if (just) {
+      let estado: string;
+      if (just.estado === 'rechazado') estado = 'falta';
+      else if (just.estado === 'pendiente') estado = 'justificado_pendiente';
+      else estado = 'justificado';
+      const color =
+        estado === 'falta'
+          ? 'rojo'
+          : estado === 'justificado_pendiente'
+            ? 'azul_claro'
+            : 'morado';
+      return { fecha: fechaSolo, diaSemana, estado, color, entrada: null, salida: null };
+    }
+    const registro = await this.prisma.horario_registro.findFirst({
+      where: { id_empleado: idEmpleado, fecha: fechaSolo },
+    });
+    if (!registro?.entrada) {
+      return {
+        fecha: fechaSolo,
+        diaSemana,
+        estado: 'falta',
+        color: 'rojo',
+        entrada: null,
+        salida: null,
+      };
+    }
+    const { estado } = await this.calcularTardanza(idEmpleado, fecha);
+    return {
+      fecha: fechaSolo,
+      diaSemana,
+      estado,
+      color: estado === 'puntual' ? 'verde' : 'amarillo',
+      entrada: registro.entrada,
+      salida: registro.salida,
+    };
+  }
+
+  // ✅ Calendario mensual completo + métricas + actividad reciente (para EmpleadoLibretaModal)
+  async obtenerCalendarioMensual(idEmpleado: bigint, anio: number, mes: number) {
+    const diasDelMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+    const hoy = this.soloFecha(this.ahoraPeru());
+    const dias: any[] = [];
+    for (let d = 1; d <= diasDelMes; d++) {
+      const fecha = new Date(Date.UTC(anio, mes - 1, d));
+      if (fecha.getTime() > hoy.getTime()) {
+        dias.push({
+          fecha,
+          diaSemana: this.diaSemanaDe(fecha),
+          estado: 'none',
+          color: 'gris',
+          entrada: null,
+          salida: null,
+        });
+        continue;
+      }
+      dias.push(await this.calcularDiaCalendario(idEmpleado, fecha));
+    }
+
+    const diasLaborales = dias.filter(
+      (d) =>
+        d.estado !== 'no_laborable' &&
+        d.estado !== 'feriado' &&
+        d.estado !== 'jornada_parcial' &&
+        d.estado !== 'none',
+    );
+    const puntuales = diasLaborales.filter((d) => d.estado === 'puntual').length;
+    const tardanzas = diasLaborales.filter((d) => d.estado === 'tardanza').length;
+    const faltas = diasLaborales.filter((d) =>
+      ['falta', 'justificado_pendiente'].includes(d.estado),
+    ).length;
+    const justificados = diasLaborales.filter((d) => d.estado === 'justificado').length;
+    const totalEvaluados = diasLaborales.length;
+
+    const pct = (n: number) =>
+      totalEvaluados > 0 ? Math.round((n / totalEvaluados) * 1000) / 10 : 0;
+
+    const metricas = {
+      asistenciaPct: pct(puntuales + tardanzas + justificados),
+      tardanzasPct: pct(tardanzas),
+      ausenciasPct: pct(faltas),
+    };
+
+    const actividadReciente = dias
+      .filter((d) => d.entrada || ['falta', 'justificado', 'justificado_pendiente'].includes(d.estado))
+      .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
+      .slice(0, 10)
+      .map((d) => ({
+        fecha: d.fecha,
+        estado: d.estado,
+        entrada: d.entrada,
+        salida: d.salida,
+      }));
+
+    return { dias, metricas, actividadReciente };
+  }
+
 
   async recalcularReporteDiario(idEmpleado: bigint, fecha: Date) {
     const config = await this.getConfig();

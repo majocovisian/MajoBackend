@@ -39,6 +39,21 @@ export class AsistenciaController {
     );
   }
 
+  @Get('calendario-mensual/:idEmpleado')
+  @UseGuards(JwtAuthGuard)
+  calendarioMensual(
+    @Param('idEmpleado') idEmpleado: string,
+    @Query('anio') anio: string,
+    @Query('mes') mes: string,
+  ) {
+    const hoy = new Date();
+    return this.asistenciaService.obtenerCalendarioMensual(
+      BigInt(idEmpleado),
+      anio ? Number(anio) : hoy.getFullYear(),
+      mes ? Number(mes) : hoy.getMonth() + 1,
+    );
+  }
+
   @Post('salida-automatica')
   async salidaAutomatica() {
     const resultados = await this.asistenciaService.procesarSalidaAutomatica();

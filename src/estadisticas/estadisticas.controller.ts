@@ -154,12 +154,14 @@ export class EstadisticasController {
     @CurrentUser() user: { id: string; rol: string },
     @Query('modo') modo?: string,
     @Query('search') search?: string,
+    @Query('tipoUsuario') tipoUsuario?: string,
   ) {
     return this.estadisticasService.getReporteDia(
       BigInt(user.id),
       user.rol,
       modo === 'todos' ? 'todos' : 'recientes',
       search,
+      tipoUsuario === 'practicante' ? 'practicante' : 'empleado',
     );
   }
 }

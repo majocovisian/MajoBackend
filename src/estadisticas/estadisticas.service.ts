@@ -1572,7 +1572,7 @@ export class EstadisticasService {
       });
 
       kpis = {
-        total: usuarios.length,
+        totalEmpleados: usuarios.length,
         asistieron: filas.filter((f) => f.estado !== 'AUSENCIA').length,
         puntuales: 0,
         tardanzas: 0,
@@ -1707,7 +1707,7 @@ export class EstadisticasService {
       });
 
       kpis = {
-        total: usuarios.length,
+        totalEmpleados: usuarios.length,
         asistieron: filas.filter((f) => f.horaEntrada).length,
         puntuales: filas.filter((f) => f.estado === 'puntual').length,
         tardanzas: filas.filter((f) => f.estado === 'tardanza').length,
@@ -2218,6 +2218,7 @@ export class EstadisticasService {
       kpisHoy: {
         empleadosActivos,
         asistenciaPorcentaje,
+        presentes: personasHoy,
         tardanzas: tardanzaHoy,
         ausentes: ausentesHoy,
       },
@@ -2238,6 +2239,7 @@ export class EstadisticasService {
       kpisHoy: {
         empleadosActivos: 0,
         asistenciaPorcentaje: 0,
+        presentes: 0,
         tardanzas: 0,
         ausentes: 0,
       },

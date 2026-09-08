@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { EstadisticasGateway } from '../estadisticas/estadisticas.gateway';
 
 const CUOTA_SEMANA_MIN = 2400; // 40h
 const CUOTA_MES_MIN = 9600; // 160h
@@ -7,7 +8,16 @@ const LIMITE_BANO_SEG = 1200; // 20 min
 
 @Injectable()
 export class PracticanteService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly estadisticasGateway: EstadisticasGateway,
+  ) {}
+
+  private notificarCambio(idEmpleado: bigint) {
+    this.estadisticasGateway.notificarRegistroActualizado({
+      id_empleado: idEmpleado.toString(),
+    });
+  }
 
   /* ────────── Tiempo (Perú) ─────────── */
   private ahoraPeru(): Date {
@@ -190,7 +200,7 @@ export class PracticanteService {
     }
 
     // Upsert: crear o actualizar registro de hoy
-    return this.prisma.practicante_asistencia_diaria.upsert({
+    const registro = await this.prisma.practicante_asistencia_diaria.upsert({
       where: {
         id_empleado_fecha: { id_empleado: idEmpleado, fecha: fechaHoy },
       },
@@ -206,6 +216,8 @@ export class PracticanteService {
         estado: 'activo',
       },
     });
+    this.notificarCambio(idEmpleado);
+    return registro;
   }
 
   /* ────────── PAUSAS ─────────── */
@@ -251,7 +263,7 @@ export class PracticanteService {
         break;
     }
 
-    return this.prisma.practicante_asistencia_diaria.update({
+    const registro = await this.prisma.practicante_asistencia_diaria.update({
       where: {
         id_empleado_fecha: {
           id_empleado: idEmpleado,
@@ -260,6 +272,8 @@ export class PracticanteService {
       },
       data: updateData,
     });
+    this.notificarCambio(idEmpleado);
+    return registro;
   }
 
   /* ────────── REANUDAR ─────────── */
@@ -301,7 +315,7 @@ export class PracticanteService {
 
     // Actualizar minutos trabajados con datos frescos
     const mins = this.calcularMinutos(updated, now);
-    return this.prisma.practicante_asistencia_diaria.update({
+    const registro = await this.prisma.practicante_asistencia_diaria.update({
       where: {
         id_empleado_fecha: {
           id_empleado: idEmpleado,
@@ -310,6 +324,8 @@ export class PracticanteService {
       },
       data: { minutos_trabajados: mins },
     });
+    this.notificarCambio(idEmpleado);
+    return registro;
   }
 
   /* ────────── FINALIZAR DÍA ─────────── */
@@ -355,7 +371,7 @@ export class PracticanteService {
 
     // Calcular minutos finales
     const mins = this.calcularMinutos(updated, now);
-    return this.prisma.practicante_asistencia_diaria.update({
+    const registro = await this.prisma.practicante_asistencia_diaria.update({
       where: {
         id_empleado_fecha: {
           id_empleado: idEmpleado,
@@ -364,6 +380,8 @@ export class PracticanteService {
       },
       data: { minutos_trabajados: mins },
     });
+    this.notificarCambio(idEmpleado);
+    return registro;
   }
 
   /* ────────── ESTADÍSTICAS ────────── */

@@ -36,6 +36,19 @@ export class EmpleadosController {
     return this.service.findAll();
   }
 
+  // ✅ Solo ADMIN puede ver la contraseña de un empleado (uso interno de soporte)
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/password')
+  verPassword(@Req() req: any, @Param('id') id: string) {
+    const rol = String(req.user?.rol ?? req.user?.role ?? '').toLowerCase();
+    if (!rol.includes('admin')) {
+      throw new ForbiddenException(
+        'Solo administradores pueden ver la contraseña',
+      );
+    }
+    return this.service.obtenerPassword(id);
+  }
+
   // ✅ Solo ADMIN o SUPERVISOR pueden crear; y queda registrado QUIÉN creó
   @UseGuards(JwtAuthGuard)
   @Post()
@@ -47,6 +60,16 @@ export class EmpleadosController {
     ) {
       throw new ForbiddenException(
         'Solo admin o supervisor pueden crear empleados',
+      );
+    }
+    // ✅ Solo un ADMIN puede crear otra cuenta de Administrador (evita escalamiento de privilegios)
+    const tipoSolicitado = String(dto.rol || dto.type || '').toLowerCase();
+    if (
+      ['admin', 'administrador'].includes(tipoSolicitado) &&
+      !rol.includes('admin')
+    ) {
+      throw new ForbiddenException(
+        'Solo un administrador puede crear otra cuenta de administrador',
       );
     }
     const idCreador = BigInt(req.user?.id_empleado ?? req.user?.id);
