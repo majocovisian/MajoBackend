@@ -10,7 +10,7 @@ import { Server, Socket } from 'socket.io';
   namespace: '/catalogos', // ✅ Mantenemos esto para que coincida con el frontend
   cors: {
     origin: (
-      process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:3001'
+      process.env.CORS_ORIGINS || 'https://api.majocovisian.es,https://app.majocovisian.es'
     )
       .split(',')
       .map((s) => s.trim()),

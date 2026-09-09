@@ -1,14 +1,12 @@
-version: '3.8'
-
 services:
   majo_covisians:
     image: postgres:16-alpine
     container_name: majo_covisians
     restart: always
     environment:
-      POSTGRES_DB: majo_db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: mysecretpassword
+      POSTGRES_DB: ${POSTGRES_DB:-majo_db}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
       - "5432:5432"
     volumes:

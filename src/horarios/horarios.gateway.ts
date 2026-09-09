@@ -9,7 +9,7 @@ import { Server, Socket } from 'socket.io';
 @WebSocketGateway({
   namespace: '/horarios',
   cors: {
-    origin: ['http://localhost:3000', 'http://localhost:3001'],
+    origin: ['https://api.majocovisian.es', 'https://app.majocovisian.es'],
     credentials: true,
   },
 })

@@ -16,7 +16,7 @@ import { TipoMarca } from './dto/registrar-tiempo.dto';
 @WebSocketGateway({
   namespace: '/asistencia',
   cors: {
-    origin: ['http://localhost:3000', 'http://localhost:3001'],
+    origin: ['https://api.majocovisian.es', 'https://app.majocovisian.es'],
     credentials: true,
   },
   transports: ['websocket'],

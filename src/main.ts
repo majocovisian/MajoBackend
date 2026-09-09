@@ -23,12 +23,23 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
+  app.set('etag', false);
+
+  app.use((req, res, next) => {
+    if (req.path.includes('/auth/')) {
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.set('Pragma', 'no-cache');
+      res.set('Expires', '0');
+    }
+    next();
+  });
+
   app.setGlobalPrefix('api', {
     exclude: ['/uploads/(.*)'],
   });
 
   // Configuración de CORS Robusta
-  const rawOrigins = process.env.CORS_ORIGINS ?? 'http://localhost:3000,http://localhost:3001';
+  const rawOrigins = process.env.CORS_ORIGINS ?? 'https://api.majocovisian.es,https://app.majocovisian.es';
   const allowedOrigins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
 
   app.enableCors({
