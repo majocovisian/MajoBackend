@@ -16,21 +16,26 @@ import { TipoMarca } from './dto/registrar-tiempo.dto';
 @WebSocketGateway({
   namespace: '/asistencia',
   cors: {
-    origin: ['https://api.majocovisian.es', 'https://app.majocovisian.es'],
+    origin: (origin: string, callback: (err: Error | null, allow?: boolean) => void) => {
+      const allowedOrigins = process.env.CORS_ORIGINS?.split(',') || [];
+      if (process.env.NODE_ENV === 'development' && origin?.includes('localhost')) return callback(null, true);
+      if (origin && allowedOrigins.includes(origin)) return callback(null, true);
+      if (!origin) return callback(null, true);
+      return callback(null, false);
+    },
     credentials: true,
   },
   transports: ['websocket'],
 })
 export class AsistenciaGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
-{
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly asistenciaService: AsistenciaService,
     private readonly estadisticasGateway: EstadisticasGateway,
-  ) {}
+  ) { }
 
   afterInit() {
     console.log('[AsistenciaGateway] Inicializado');

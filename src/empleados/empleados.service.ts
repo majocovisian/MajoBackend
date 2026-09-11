@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EquiposService } from '../equipos/equipos.service';
 
@@ -178,7 +179,7 @@ export class EmpleadosService {
       instituto,
       carrera,
       ciclo,
-      doc,
+      docRaw,
     ] = await Promise.all([
       this.buscarOCrear(this.prisma.tipo_empleado, dto.cargo),
       dto.horario
@@ -198,10 +199,13 @@ export class EmpleadosService {
       dto.ciclo
         ? this.prisma.ciclo.findFirst({ where: { nombre: dto.ciclo } })
         : null,
-      this.prisma.doc_identidad.findFirst({
-        where: { nombre: dto.tipoDocumento || 'DNI' },
-      }),
+      this.buscarOCrear(
+        this.prisma.doc_identidad,
+        dto.tipoDocumento || dto.documentoTipo || 'DNI',
+      ),
     ]);
+
+    const doc = docRaw || (await this.prisma.doc_identidad.findFirst());
 
     return {
       cargo,
@@ -266,14 +270,42 @@ export class EmpleadosService {
       },
     });
 
-    if (dto.numeroDocumento) {
-      await tx.usuario_identidad.create({
-        data: {
-          id_empleado: u.id,
-          id_doc_identidad: r.doc?.id ?? 1,
-          numero_documento: dto.numeroDocumento,
-        },
+    const numDoc = dto.numeroDocumento || dto.dni;
+    if (numDoc) {
+      // Verificar si el DNI ya está registrado en otro empleado
+      const dniExistente = await tx.usuario_identidad.findUnique({
+        where: { numero_documento: numDoc },
       });
+      if (dniExistente) {
+        throw new BadRequestException(
+          `El número de documento "${numDoc}" ya está registrado en otro empleado.`,
+        );
+      }
+      const docId = r.doc?.id ?? (await tx.doc_identidad.findFirst())?.id;
+      if (!docId) {
+        throw new BadRequestException(
+          'No se encontró ningún tipo de documento de identidad configurado.',
+        );
+      }
+      try {
+        await tx.usuario_identidad.create({
+          data: {
+            id_empleado: u.id,
+            id_doc_identidad: docId,
+            numero_documento: numDoc,
+          },
+        });
+      } catch (err) {
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002'
+        ) {
+          throw new BadRequestException(
+            `El número de documento "${numDoc}" ya está registrado en otro empleado.`,
+          );
+        }
+        throw err;
+      }
     }
 
     await tx.usuario_contacto.create({
@@ -377,14 +409,26 @@ export class EmpleadosService {
     const rolId = this.calcularRolId(dto);
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.usuario.update({
-        where: { id: bid },
-        data: {
-          usuario: dto.usuarioRed ?? existe.usuario,
-          correo_empresarial: dto.email || null,
-          ...(dto.password ? { password: dto.password } : {}),
-        },
-      });
+      try {
+        await tx.usuario.update({
+          where: { id: bid },
+          data: {
+            usuario: dto.usuarioRed ?? existe.usuario,
+            correo_empresarial: dto.email || null,
+            ...(dto.password ? { password: dto.password } : {}),
+          },
+        });
+      } catch (err) {
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002'
+        ) {
+          throw new BadRequestException(
+            'El correo empresarial ya está registrado en otro empleado.',
+          );
+        }
+        throw err;
+      }
 
       await tx.usuario_detalle.update({
         where: { id_empleado: bid },
@@ -427,19 +471,47 @@ export class EmpleadosService {
         }
       }
 
-      if (dto.numeroDocumento) {
-        await tx.usuario_identidad.upsert({
-          where: { id_empleado: bid },
-          update: {
-            id_doc_identidad: r.doc?.id ?? 1,
-            numero_documento: dto.numeroDocumento,
-          },
-          create: {
-            id_empleado: bid,
-            id_doc_identidad: r.doc?.id ?? 1,
-            numero_documento: dto.numeroDocumento,
-          },
+      const numDoc = dto.numeroDocumento || dto.dni;
+      if (numDoc) {
+        // Verificar si el DNI ya está registrado en otro empleado
+        const dniExistente = await tx.usuario_identidad.findUnique({
+          where: { numero_documento: numDoc },
         });
+        if (dniExistente && dniExistente.id_empleado !== bid) {
+          throw new BadRequestException(
+            `El número de documento "${numDoc}" ya está registrado en otro empleado.`,
+          );
+        }
+        const docId = r.doc?.id ?? (await tx.doc_identidad.findFirst())?.id;
+        if (!docId) {
+          throw new BadRequestException(
+            'No se encontró ningún tipo de documento de identidad configurado.',
+          );
+        }
+        try {
+          await tx.usuario_identidad.upsert({
+            where: { id_empleado: bid },
+            update: {
+              id_doc_identidad: docId,
+              numero_documento: numDoc,
+            },
+            create: {
+              id_empleado: bid,
+              id_doc_identidad: docId,
+              numero_documento: numDoc,
+            },
+          });
+        } catch (err) {
+          if (
+            err instanceof Prisma.PrismaClientKnownRequestError &&
+            err.code === 'P2002'
+          ) {
+            throw new BadRequestException(
+              `El número de documento "${numDoc}" ya está registrado en otro empleado.`,
+            );
+          }
+          throw err;
+        }
       }
 
       await tx.usuario_contacto.upsert({
@@ -455,21 +527,24 @@ export class EmpleadosService {
         },
       });
 
-      if (r.banco || dto.cci || dto.numeroCuenta) {
-        await tx.usuario_banco.upsert({
-          where: { id_empleado: bid },
-          update: {
-            ...(r.banco ? { id_banco: r.banco.id } : {}),
-            cci: dto.cci || null,
-            numero_cuenta: dto.numeroCuenta || null,
-          },
-          create: {
-            id_empleado: bid,
-            id_banco: r.banco?.id ?? 1,
-            cci: dto.cci || null,
-            numero_cuenta: dto.numeroCuenta || null,
-          },
-        });
+      if (r.banco || dto.banco || dto.cci || dto.numeroCuenta) {
+        const bancoId = r.banco?.id ?? (await tx.banco.findFirst())?.id;
+        if (bancoId) {
+          await tx.usuario_banco.upsert({
+            where: { id_empleado: bid },
+            update: {
+              ...(r.banco ? { id_banco: r.banco.id } : {}),
+              cci: dto.cci || null,
+              numero_cuenta: dto.numeroCuenta || null,
+            },
+            create: {
+              id_empleado: bid,
+              id_banco: bancoId,
+              cci: dto.cci || null,
+              numero_cuenta: dto.numeroCuenta || null,
+            },
+          });
+        }
       }
 
       // ✅ PRÁCTICAS: upsert si es practicante; si volvió a normal, queda historial
@@ -550,16 +625,18 @@ export class EmpleadosService {
 
           // ✅✅ 3) Y su documento (de donde lee mapEmpleado)
           if (dniFinal) {
-            const docHijo = await tx.doc_identidad.findFirst({
-              where: { nombre: tipoFinal },
-            });
-            await tx.hijo_documento.create({
-              data: {
-                id_hijo: hijoCreado.id,
-                id_doc_identidad: docHijo?.id ?? 1,
-                numero_documento: dniFinal,
-              },
-            });
+            const docHijo =
+              (await this.buscarOCrear(tx.doc_identidad, tipoFinal || 'DNI')) ??
+              (await tx.doc_identidad.findFirst());
+            if (docHijo?.id) {
+              await tx.hijo_documento.create({
+                data: {
+                  id_hijo: hijoCreado.id,
+                  id_doc_identidad: docHijo.id,
+                  numero_documento: dniFinal,
+                },
+              });
+            }
           }
         }
       }

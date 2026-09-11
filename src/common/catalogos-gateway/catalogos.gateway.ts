@@ -7,16 +7,20 @@ import {
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
-  namespace: '/catalogos', // ✅ Mantenemos esto para que coincida con el frontend
+  namespace: "/catalogos",
   cors: {
-    origin: (
-      process.env.CORS_ORIGINS || 'https://api.majocovisian.es,https://app.majocovisian.es'
-    )
-      .split(',')
-      .map((s) => s.trim()),
+    origin: (origin: string, callback: (err: Error | null, allow?: boolean) => void) => {
+      const allowedOrigins = process.env.CORS_ORIGINS?.split(',') || [];
+      if (process.env.NODE_ENV === 'development' && origin?.includes('localhost')) return callback(null, true);
+      if (origin && allowedOrigins.includes(origin)) return callback(null, true);
+      if (!origin) return callback(null, true);
+      return callback(null, false);
+    },
     credentials: true,
   },
+  transports: ['websocket'], 
 })
+
 export class CatalogosGateway
   implements OnGatewayConnection, OnGatewayDisconnect
 {

@@ -17,18 +17,28 @@ import { PrismaService } from '../prisma/prisma.service';
 import { serializarBigInt } from '../common/utils/bigint.util';
 
 @WebSocketGateway({
-  cors: { origin: '*' },
-  namespace: 'chat',
+  namespace: '/chat',
+  cors: {
+    origin: (origin: string, callback: (err: Error | null, allow?: boolean) => void) => {
+      const allowedOrigins = process.env.CORS_ORIGINS?.split(',') || [];
+      if (process.env.NODE_ENV === 'development' && origin?.includes('localhost')) return callback(null, true);
+      if (origin && allowedOrigins.includes(origin)) return callback(null, true);
+      if (!origin) return callback(null, true);
+      return callback(null, false);
+    },
+    credentials: true,
+  },
+  transports: ['websocket'],
 })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
   constructor(
-    private jwtService: JwtService, // ✅ Inyectado gracias a AuthModule
+    private jwtService: JwtService,
     @Inject(forwardRef(() => ChatService))
     private chatService: ChatService,
     private prisma: PrismaService,
-  ) {}
+  ) { }
 
   async handleConnection(client: Socket) {
     try {

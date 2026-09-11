@@ -321,31 +321,40 @@ export class UsuariosService {
 
       if (Object.keys(identidadData).length > 0) {
         identidadData.actualizado_en = new Date();
-        await tx.usuario_identidad.upsert({
-          where: { id_empleado: BigInt(id) },
-          update: identidadData,
-          create: {
-            id_empleado: BigInt(id),
-            id_doc_identidad: identidadData.id_doc_identidad ?? BigInt(1),
-            numero_documento: identidadData.numero_documento ?? '',
-            ...identidadData,
-          },
-        });
+        const docId =
+          identidadData.id_doc_identidad ??
+          (await tx.doc_identidad.findFirst())?.id;
+        if (docId) {
+          await tx.usuario_identidad.upsert({
+            where: { id_empleado: BigInt(id) },
+            update: identidadData,
+            create: {
+              id_empleado: BigInt(id),
+              id_doc_identidad: docId,
+              numero_documento: identidadData.numero_documento ?? '',
+              ...identidadData,
+            },
+          });
+        }
       }
 
       if (Object.keys(bancoData).length > 0) {
         bancoData.actualizado_en = new Date();
-        await tx.usuario_banco.upsert({
-          where: { id_empleado: BigInt(id) },
-          update: bancoData,
-          create: {
-            id_empleado: BigInt(id),
-            id_banco: bancoData.id_banco ?? BigInt(1),
-            numero_cuenta: bancoData.numero_cuenta ?? '',
-            tipo_moneda: bancoData.tipo_moneda ?? 'PEN',
-            ...bancoData,
-          },
-        });
+        const bancoId =
+          bancoData.id_banco ?? (await tx.banco.findFirst())?.id;
+        if (bancoId) {
+          await tx.usuario_banco.upsert({
+            where: { id_empleado: BigInt(id) },
+            update: bancoData,
+            create: {
+              id_empleado: BigInt(id),
+              id_banco: bancoId,
+              numero_cuenta: bancoData.numero_cuenta ?? '',
+              tipo_moneda: bancoData.tipo_moneda ?? 'PEN',
+              ...bancoData,
+            },
+          });
+        }
       }
 
       if (Object.keys(practicanteData).length > 0) {

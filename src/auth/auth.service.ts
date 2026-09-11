@@ -8,7 +8,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
-  ) {}
+  ) { }
 
   private async findUserByLogin(usuario: string) {
     try {
@@ -82,32 +82,37 @@ export class AuthService {
         motivo_rechazo: match.motivo_rechazo,
         usuario_detalle: detalle?.[0]
           ? {
-              id_empleado: detalle[0].id_empleado,
-              rol: { nombre: detalle[0].nombre ?? 'empleado' },
-            }
+            id_empleado: detalle[0].id_empleado,
+            rol: { nombre: detalle[0].nombre ?? 'empleado' },
+          }
           : null,
       };
     }
   }
 
   async validateUser(usuario: string, pass: string): Promise<JwtPayload> {
+    console.log('🔍 [1] Buscando usuario:', usuario);
+
     const user = await this.findUserByLogin(usuario);
+    console.log(' [2] Usuario encontrado:', user ? 'SÍ' : 'NO');
 
     if (!user) {
+      console.error('❌ [3] Usuario no existe en la BD');
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
 
+    console.log('🔍 [4] Estado del usuario:', user.estado);
+    console.log('🔍 [5] Password en BD:', `[${user.password}]`);
+    console.log('🔍 [6] Password ingresado:', `[${pass}]`);
+    console.log('🔍 [7] Longitud BD:', user.password.length, '| Longitud input:', pass.length);
+
     if (user.estado === 'pendiente') {
-      throw new UnauthorizedException(
-        'Tu cuenta está pendiente de aprobación por administración',
-      );
+      throw new UnauthorizedException('Tu cuenta está pendiente de aprobación por administración');
     }
 
     if (user.estado === 'rechazado') {
       throw new UnauthorizedException(
-        user.motivo_rechazo
-          ? `Solicitud rechazada: ${user.motivo_rechazo}`
-          : 'Tu solicitud fue rechazada',
+        user.motivo_rechazo ? `Solicitud rechazada: ${user.motivo_rechazo}` : 'Tu solicitud fue rechazada',
       );
     }
 
@@ -115,9 +120,19 @@ export class AuthService {
       throw new UnauthorizedException('Tu cuenta no está activa');
     }
 
-    if (user.password !== pass) {
+    // ✅ CORRECCIÓN: Usar trim() para eliminar espacios en blanco
+    const userPassword = String(user.password).trim();
+    const inputPassword = String(pass).trim();
+
+    console.log('🔍 [8] Password BD (trim):', `[${userPassword}]`);
+    console.log('🔍 [9] Password input (trim):', `[${inputPassword}]`);
+
+    if (userPassword !== inputPassword) {
+      console.error('❌ [10] Password NO coincide');
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
+
+    console.log('✅ [11] Login exitoso para:', user.usuario);
 
     return {
       id: Number(user.id),
@@ -139,7 +154,7 @@ export class AuthService {
     };
 
     return {
-      access_token: this.jwtService.sign(payload, { expiresIn: '15m' }),
+      access_token: this.jwtService.sign(payload, { expiresIn: '8h' }),
     };
   }
 

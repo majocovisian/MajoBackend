@@ -9,7 +9,7 @@ import type { Request } from 'express';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(private authService: AuthService) { }
 
   @Public()
   @UseGuards(LocalAuthGuard)
@@ -20,11 +20,14 @@ export class AuthController {
   ) {
     const result = this.authService.login(req.user);
 
+    // ✅ DETECTAR ENTORNO AUTOMÁTICAMENTE
+    const isProduction = process.env.NODE_ENV === 'production';
+
     res.cookie('token', result.access_token, {
       httpOnly: true,
-      secure: false,
-      sameSite: 'lax',
-      maxAge: 15 * 60 * 1000,
+      secure: isProduction, // ✅ true en HTTPS (producción), false en HTTP (localhost)
+      sameSite: isProduction ? 'none' : 'lax', // ✅ 'none' permite cookies entre subdominios en producción
+      maxAge: 8 * 60 * 60 * 1000, // 8 horas (igual que el JWT)
       path: '/',
     });
 
@@ -51,10 +54,12 @@ export class AuthController {
 
   @Post('logout')
   logout(@Res({ passthrough: true }) res: Response) {
+    const isProduction = process.env.NODE_ENV === 'production';
+
     res.clearCookie('token', {
       httpOnly: true,
-      secure: false,
-      sameSite: 'lax',
+      secure: isProduction,
+      sameSite: isProduction ? 'none' : 'lax',
       path: '/',
     });
 

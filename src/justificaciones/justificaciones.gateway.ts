@@ -7,8 +7,20 @@ import {
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
-  cors: { origin: '*' },
+  namespace: "/justificaciones",
+  cors: {
+    origin: (origin: string, callback: (err: Error | null, allow?: boolean) => void) => {
+      const allowedOrigins = process.env.CORS_ORIGINS?.split(',') || [];
+      if (process.env.NODE_ENV === 'development' && origin?.includes('localhost')) return callback(null, true);
+      if (origin && allowedOrigins.includes(origin)) return callback(null, true);
+      if (!origin) return callback(null, true);
+      return callback(null, false);
+    },
+    credentials: true,
+  },
+  transports: ['websocket'], 
 })
+
 export class JustificacionesGateway
   implements OnGatewayConnection, OnGatewayDisconnect
 {

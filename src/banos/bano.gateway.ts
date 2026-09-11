@@ -14,21 +14,26 @@ import { BanosService } from './banos.service';
 @WebSocketGateway({
   namespace: '/banos',
   cors: {
-    origin: ['https://api.majocovisian.es', 'https://app.majocovisian.es'],
+    origin: (origin: string, callback: (err: Error | null, allow?: boolean) => void) => {
+      const allowedOrigins = process.env.CORS_ORIGINS?.split(',') || [];
+      if (process.env.NODE_ENV === 'development' && origin?.includes('localhost')) return callback(null, true);
+      if (origin && allowedOrigins.includes(origin)) return callback(null, true);
+      if (!origin) return callback(null, true);
+      return callback(null, false);
+    },
     credentials: true,
   },
   transports: ['websocket'],
 })
 export class BanoGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
-{
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
   constructor(
     private readonly jwtService: JwtService,
     @Inject(forwardRef(() => BanosService))
     private readonly banosService: BanosService,
-  ) {}
+  ) { }
 
   afterInit() {
     console.log('[WS Baños] Gateway /banos inicializado');
