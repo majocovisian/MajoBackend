@@ -1500,6 +1500,8 @@ export class EstadisticasService {
         nombres: true,
         apellidos: true,
         url_foto_perfil: true,
+        id_horario: true,
+        horario: { include: { horario_dias: true } },
         rol: { select: { nombre: true } },
         tipo_empleado: { select: { nombre: true } },
       },
@@ -1627,6 +1629,12 @@ export class EstadisticasService {
       const vigenteMap = new Map(
         vigentes.map((v) => [v.id_empleado.toString(), v.horario]),
       );
+      for (const u of usuarios) {
+        const idStr = u.id_empleado.toString();
+        if (!vigenteMap.has(idStr) && u.horario) {
+          vigenteMap.set(idStr, u.horario);
+        }
+      }
       const regPorEmpleado = new Map(
         registros.map((r) => [r.id_empleado.toString(), r]),
       );
@@ -1791,21 +1799,24 @@ export class EstadisticasService {
 
     const activos = await this.prisma.usuario_detalle.findMany({
       where: scopeWhere,
-      select: { id_empleado: true },
+      select: {
+        id_empleado: true,
+        id_horario: true,
+        horario: { include: { horario_dias: true } },
+      },
     });
     const empleadosActivos = activos.length;
     const idsEmpleadosActivos = activos.map((a) => a.id_empleado);
     const activosSet = new Set(idsEmpleadosActivos.map(String));
 
     // ── HORARIOS VIGENTES (Solo Empleados) ──
-    const inicioMesRef = new Date(
-      Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1),
-    );
+    const hoyInicio = inicioDia(hoy);
+    const hoyFin = finDia(hoy);
     const asignaciones = await this.prisma.empleado_horario.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
-        fecha_inicio: { lte: inicioMesRef },
-        OR: [{ fecha_fin: null }, { fecha_fin: { gte: inicioMesRef } }],
+        fecha_inicio: { lte: hoyFin },
+        OR: [{ fecha_fin: null }, { fecha_fin: { gte: hoyInicio } }],
       },
       include: { horario: { include: { horario_dias: true } } },
       orderBy: { fecha_inicio: 'desc' },
@@ -1815,6 +1826,12 @@ export class EstadisticasService {
     for (const a of asignaciones) {
       if (!horarioVigentePorEmpleado.has(a.id_empleado.toString()))
         horarioVigentePorEmpleado.set(a.id_empleado.toString(), a.horario);
+    }
+    for (const act of activos) {
+      const idStr = act.id_empleado.toString();
+      if (!horarioVigentePorEmpleado.has(idStr) && act.horario) {
+        horarioVigentePorEmpleado.set(idStr, act.horario);
+      }
     }
 
     const reglaPara = (reg: any, fecha: Date, snaps: Map<string, any>) => {
@@ -1832,8 +1849,6 @@ export class EstadisticasService {
     };
 
     // ── RANGOS DE FECHA ──
-    const hoyInicio = inicioDia(hoy);
-    const hoyFin = finDia(hoy);
     const diasSerie =
       periodo === 'diario' ? 1 : periodo === 'semanal' ? 7 : hoy.getUTCDate();
     const inicioSerie = new Date(hoy);
