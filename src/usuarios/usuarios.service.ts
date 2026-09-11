@@ -364,11 +364,9 @@ export class UsuariosService {
           data: practicanteData,
         });
       }
-
-      return this.getValeUsuario(id);
     });
 
-    return result;
+    return this.getValeUsuario(id);
   }
 
   async getAllEmpleadosParaReportes() {
