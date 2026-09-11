@@ -36,14 +36,14 @@ export class EmpleadosController {
     return this.service.findAll();
   }
 
-  // ✅ Solo ADMIN puede ver la contraseña de un empleado (uso interno de soporte)
+  // ✅ Solo ADMIN o SUPERVISOR pueden ver la contraseña de un empleado al editar
   @UseGuards(JwtAuthGuard)
   @Get(':id/password')
   verPassword(@Req() req: any, @Param('id') id: string) {
     const rol = String(req.user?.rol ?? req.user?.role ?? '').toLowerCase();
-    if (!rol.includes('admin')) {
+    if (!['admin', 'administrador', 'supervisor'].some((r) => rol.includes(r))) {
       throw new ForbiddenException(
-        'Solo administradores pueden ver la contraseña',
+        'Solo administradores y supervisores pueden ver la contraseña',
       );
     }
     return this.service.obtenerPassword(id);
