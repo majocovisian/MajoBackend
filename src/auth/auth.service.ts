@@ -11,10 +11,14 @@ export class AuthService {
   ) { }
 
   private async findUserByLogin(usuario: string) {
+    const uClean = (usuario ?? '').trim();
     try {
       return await this.prisma.usuario.findFirst({
         where: {
-          OR: [{ usuario }, { correo_empresarial: usuario }],
+          OR: [
+            { usuario: { equals: uClean, mode: 'insensitive' } },
+            { correo_empresarial: { equals: uClean, mode: 'insensitive' } },
+          ],
         },
         include: {
           usuario_detalle: {
@@ -58,8 +62,8 @@ export class AuthService {
       `;
 
       const match = rows.find((row) => {
-        const fieldValue = row?.[lookupField];
-        return fieldValue === usuario || fieldValue === usuario.trim();
+        const fieldValue = String(row?.[lookupField] ?? '').trim().toLowerCase();
+        return fieldValue === uClean.toLowerCase();
       });
 
       if (!match) {
@@ -154,7 +158,7 @@ export class AuthService {
     };
 
     return {
-      access_token: this.jwtService.sign(payload, { expiresIn: '8h' }),
+      access_token: this.jwtService.sign(payload, { expiresIn: '1h' }),
     };
   }
 

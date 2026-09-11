@@ -50,4 +50,7 @@ export class ActualizarRegistroDto {
   @IsString()
   @Matches(/^\d+$/, { message: 'id_feriado debe ser numérico' })
   id_feriado?: string;
+
+  @IsOptional() @IsString() id_empleado?: string;
+  @IsOptional() @IsString() fecha?: string;
 }

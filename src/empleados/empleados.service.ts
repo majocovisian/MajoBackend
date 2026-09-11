@@ -40,6 +40,7 @@ export class EmpleadosService {
     return {
       id: Number(u.id),
       name: det ? `${det.nombres} ${det.apellidos}`.trim() : u.usuario,
+      nombres: det?.nombres ?? '',
       apellidos: det?.apellidos ?? '',
       type:
         det?.rol?.nombre === 'Admin'
