@@ -155,6 +155,7 @@ export class EstadisticasController {
     @Query('modo') modo?: string,
     @Query('search') search?: string,
     @Query('tipoUsuario') tipoUsuario?: string,
+    @Query('fecha') fecha?: string,
   ) {
     return this.estadisticasService.getReporteDia(
       BigInt(user.id),
@@ -162,6 +163,7 @@ export class EstadisticasController {
       modo === 'todos' ? 'todos' : 'recientes',
       search,
       tipoUsuario === 'practicante' ? 'practicante' : 'empleado',
+      fecha,
     );
   }
 }

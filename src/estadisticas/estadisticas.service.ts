@@ -1412,7 +1412,8 @@ export class EstadisticasService {
     rolRaw: string,
     modo: 'recientes' | 'todos',
     searchTerm?: string,
-    tipoUsuario: 'empleado' | 'practicante' = 'empleado', // ✅ NUEVO PARÁMETRO
+    tipoUsuario: 'empleado' | 'practicante' = 'empleado',
+    fechaParam?: string, // ✅ NUEVO: fecha en formato YYYY-MM-DD (opcional)
   ) {
     const rol = this.normalizeRol(rolRaw);
     if (!['admin', 'supervisor', 'empleado'].includes(rol))
@@ -1428,7 +1429,7 @@ export class EstadisticasService {
         ? ['Practicante']
         : ['Supervisor', 'Empleado'];
 
-    // ── HORA PERÚ (Reutilizada) ──
+    // ── HORA PERÚ ──
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Lima',
       year: 'numeric',
@@ -1440,22 +1441,33 @@ export class EstadisticasService {
       hourCycle: 'h23',
     }).formatToParts(new Date());
     const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '0';
-    const hoy = new Date(
-      Date.UTC(+get('year'), +get('month') - 1, +get('day')),
-    );
+
+    // ✅ Si viene una fecha custom, usarla; si no, usar hoy en Lima
+    let hoy: Date;
+    const esHoy: boolean = !fechaParam;
+    if (fechaParam && /^\d{4}-\d{2}-\d{2}$/.test(fechaParam)) {
+      const [y, m, d] = fechaParam.split('-').map(Number);
+      hoy = new Date(Date.UTC(y, m - 1, d));
+    } else {
+      hoy = new Date(Date.UTC(+get('year'), +get('month') - 1, +get('day')));
+    }
     const hoyFin = new Date(
-      Date.UTC(+get('year'), +get('month') - 1, +get('day'), 23, 59, 59),
-    );
-    const ahoraWall = new Date(
       Date.UTC(
-        +get('year'),
-        +get('month') - 1,
-        +get('day'),
-        +get('hour'),
-        +get('minute'),
-        +get('second'),
+        hoy.getUTCFullYear(),
+        hoy.getUTCMonth(),
+        hoy.getUTCDate(),
+        23, 59, 59,
       ),
     );
+    // ahoraWall solo se usa para calcular tiempo activo de baño (solo aplica para hoy)
+    const ahoraWall = esHoy
+      ? new Date(
+          Date.UTC(
+            +get('year'), +get('month') - 1, +get('day'),
+            +get('hour'), +get('minute'), +get('second'),
+          ),
+        )
+      : hoyFin;
 
     // ── SCOPE DE USUARIOS ──
     let scopeWhere: any = {
