@@ -158,7 +158,7 @@ export class AuthService {
     };
 
     return {
-      access_token: this.jwtService.sign(payload, { expiresIn: '8h' }),
+      access_token: this.jwtService.sign(payload, { expiresIn: '1h' }),
     };
   }
 

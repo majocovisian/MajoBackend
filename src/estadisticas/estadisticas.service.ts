@@ -884,30 +884,18 @@ export class EstadisticasService {
   ) {
     const usuarioId = BigInt(usuarioIdRaw);
     const rol = this.normalizeRol(rolRaw);
-    const idBigInt = BigInt(registroId);
+    let idBigInt = 0n;
+    try {
+      idBigInt = BigInt(registroId);
+    } catch {
+      idBigInt = 0n;
+    }
+
     try {
       const config = await this.getConfig();
-      const registro = await this.prisma.horario_registro.findUnique({
-        where: { id: idBigInt },
-      });
-      if (!registro) throw new NotFoundException('Registro no encontrado');
-
-      if (rol === 'supervisor') {
-        const keysPermitidas = ['entrada', 'observacion'];
-        const keysEnviadas = Object.keys(dto).filter(
-          (k) => (dto as any)[k] !== undefined,
-        );
-        const tieneProhibidos = keysEnviadas.some(
-          (k) => !keysPermitidas.includes(k),
-        );
-        if (tieneProhibidos)
-          throw new ForbiddenException(
-            'Supervisores solo pueden editar la hora de entrada',
-          );
-        await this.validarAccesoEmpleado(registro.id_empleado, usuarioId, rol);
-      }
-
       const {
+        id_empleado,
+        fecha,
         tardanza_minutos,
         horas_laborales_minutos,
         horas_extras_minutos,
@@ -928,6 +916,66 @@ export class EstadisticasService {
         inicio_almuerzo,
         fin_almuerzo,
       } = dto as any;
+
+      let registro =
+        idBigInt > 0n
+          ? await this.prisma.horario_registro.findUnique({
+              where: { id: idBigInt },
+            })
+          : null;
+
+      if (!registro && id_empleado && fecha) {
+        const empId = BigInt(id_empleado);
+        const fechaDia = new Date(`${fecha}T00:00:00Z`);
+        const diaSiguiente = new Date(fechaDia.getTime() + 24 * 60 * 60 * 1000);
+        registro = await this.prisma.horario_registro.findFirst({
+          where: {
+            id_empleado: empId,
+            OR: [
+              { fecha: fechaDia },
+              { fecha: null, entrada: { gte: fechaDia, lt: diaSiguiente } },
+            ],
+          },
+        });
+      }
+
+      if (!registro && (!id_empleado || !fecha)) {
+        throw new NotFoundException('Registro no encontrado');
+      }
+
+      const targetEmpleadoId = registro
+        ? registro.id_empleado
+        : BigInt(id_empleado);
+      const fechaDia = registro
+        ? registro.fecha
+          ? new Date(registro.fecha)
+          : new Date(
+              `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
+            )
+        : new Date(`${fecha}T00:00:00Z`);
+
+      if (rol === 'supervisor') {
+        const keysPermitidas = [
+          'entrada',
+          'observacion',
+          'id_empleado',
+          'fecha',
+        ];
+        const keysEnviadas = Object.keys(dto).filter(
+          (k) => (dto as any)[k] !== undefined,
+        );
+        const tieneProhibidos = keysEnviadas.some(
+          (k) => !keysPermitidas.includes(k),
+        );
+        if (tieneProhibidos)
+          throw new ForbiddenException(
+            'Supervisores solo pueden editar la hora de entrada',
+          );
+        await this.validarAccesoEmpleado(targetEmpleadoId, usuarioId, rol);
+      } else {
+        await this.validarAccesoEmpleado(targetEmpleadoId, usuarioId, rol);
+      }
+
       const datosActualizar: any = {};
       if (entrada !== undefined)
         datosActualizar.entrada = this.aDateTime(entrada);
@@ -942,13 +990,23 @@ export class EstadisticasService {
         datosActualizar.fin_almuerzo = this.aDateTime(fin_almuerzo);
       if (observacion !== undefined) datosActualizar.observacion = observacion;
 
+      if (datosActualizar.entrada && datosActualizar.salida) {
+        if (datosActualizar.salida.getTime() <= datosActualizar.entrada.getTime()) {
+          datosActualizar.salida = new Date(
+            datosActualizar.salida.getTime() + 24 * 60 * 60 * 1000,
+          );
+        }
+      }
+
       const efectivo: any = {
-        entrada: registro.entrada,
-        salida: registro.salida,
-        inicio_break: registro.inicio_break,
-        fin_break: registro.fin_break,
-        inicio_almuerzo: registro.inicio_almuerzo,
-        fin_almuerzo: registro.fin_almuerzo,
+        entrada: registro?.entrada ?? (datosActualizar.entrada || fechaDia),
+        salida: registro?.salida ?? datosActualizar.salida,
+        inicio_break: registro?.inicio_break ?? datosActualizar.inicio_break,
+        fin_break: registro?.fin_break ?? datosActualizar.fin_break,
+        inicio_almuerzo:
+          registro?.inicio_almuerzo ?? datosActualizar.inicio_almuerzo,
+        fin_almuerzo:
+          registro?.fin_almuerzo ?? datosActualizar.fin_almuerzo,
       };
       if (entrada !== undefined) efectivo.entrada = this.aDateTime(entrada);
       if (salida !== undefined) efectivo.salida = this.aDateTime(salida);
@@ -961,14 +1019,17 @@ export class EstadisticasService {
       if (fin_almuerzo !== undefined)
         efectivo.fin_almuerzo = this.aDateTime(fin_almuerzo);
 
-      const fechaDia = registro.fecha
-        ? new Date(registro.fecha)
-        : new Date(
-            `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
+      if (efectivo.entrada && efectivo.salida) {
+        if (efectivo.salida.getTime() <= efectivo.entrada.getTime()) {
+          efectivo.salida = new Date(
+            efectivo.salida.getTime() + 24 * 60 * 60 * 1000,
           );
+        }
+      }
+
       const diaSemana = this.diaSemanaDe(fechaDia);
       let regla: any = null;
-      if (registro.id_horario) {
+      if (registro?.id_horario) {
         const snap = await this.prisma.horario.findUnique({
           where: { id: BigInt(registro.id_horario) },
           include: { horario_dias: true },
@@ -979,7 +1040,7 @@ export class EstadisticasService {
       if (!regla) {
         const asignacion = await this.prisma.empleado_horario.findFirst({
           where: {
-            id_empleado: registro.id_empleado,
+            id_empleado: targetEmpleadoId,
             fecha_inicio: { lte: fechaDia },
             OR: [{ fecha_fin: null }, { fecha_fin: { gte: fechaDia } }],
           },
@@ -996,7 +1057,7 @@ export class EstadisticasService {
         this.prisma.feriado.findFirst({
           where: {
             aplica_todos: false,
-            id_empleado: registro.id_empleado,
+            id_empleado: targetEmpleadoId,
             fecha: { lte: fechaDia },
             OR: [
               { fecha_fin: null, fecha: { gte: fechaDia } },
@@ -1058,37 +1119,58 @@ export class EstadisticasService {
       if (id_feriado !== undefined)
         reporteUpdate.id_feriado = id_feriado ? BigInt(id_feriado) : null;
 
-      const fechaEfectiva =
-        registro.fecha ??
-        new Date(
-          `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
-        );
+      const fechaEfectiva = fechaDia;
       const resultado = await this.prisma.$transaction(async (tx) => {
-        const registroActualizado = await tx.horario_registro.update({
-          where: { id: idBigInt },
-          data: datosActualizar,
-        });
+        let registroFinal: any = null;
+        if (registro) {
+          registroFinal = await tx.horario_registro.update({
+            where: { id: registro.id },
+            data: datosActualizar,
+          });
+        } else {
+          const horVig = await this.obtenerHorarioVigente(
+            targetEmpleadoId,
+            fechaDia,
+          );
+          registroFinal = await tx.horario_registro.create({
+            data: {
+              id_empleado: targetEmpleadoId,
+              fecha: fechaDia,
+              entrada: datosActualizar.entrada || fechaDia,
+              salida: datosActualizar.salida || null,
+              inicio_break: datosActualizar.inicio_break || null,
+              fin_break: datosActualizar.fin_break || null,
+              inicio_almuerzo: datosActualizar.inicio_almuerzo || null,
+              fin_almuerzo: datosActualizar.fin_almuerzo || null,
+              estado: nuevoEstado,
+              observacion:
+                datosActualizar.observacion || 'Insertado por edición masiva',
+              id_horario: horVig?.id || null,
+            },
+          });
+        }
+
         await tx.reporte_diario_empleado.upsert({
           where: {
             id_empleado_fecha: {
-              id_empleado: registro.id_empleado,
+              id_empleado: targetEmpleadoId,
               fecha: fechaEfectiva,
             },
           },
           update: reporteUpdate,
           create: {
-            id_empleado: registro.id_empleado,
+            id_empleado: targetEmpleadoId,
             fecha: fechaEfectiva,
             ...reporteUpdate,
           },
         });
-        return registroActualizado;
+        return registroFinal;
       });
 
       try {
         this.gateway.notificarRegistroActualizado({
           ...this.serializeBigInt(resultado),
-          id_empleado: registro.id_empleado.toString(),
+          id_empleado: targetEmpleadoId.toString(),
           fechaKey: this.aFechaKey(fechaEfectiva),
         });
       } catch (e) {
