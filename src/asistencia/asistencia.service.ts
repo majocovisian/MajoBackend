@@ -729,9 +729,10 @@ export class AsistenciaService {
 
   private async esDiaLaborable(idEmpleado: bigint, fecha: Date): Promise<boolean> {
     const horario = await this.getHorarioVigente(idEmpleado, fecha);
-    if (!horario) return false;
-    const hd = horario.horario_dias.find((d) => d.dia_semana === this.diaSemanaDe(fecha));
-    return hd?.es_laborable ?? false;
+    const diaSemana = this.diaSemanaDe(fecha);
+    if (!horario) return diaSemana >= 1 && diaSemana <= 5;
+    const hd = horario.horario_dias?.find((d) => d.dia_semana === diaSemana);
+    return hd ? !!hd.es_laborable : (diaSemana >= 1 && diaSemana <= 5);
   }
 
   private async obtenerJustificacionDelDia(idEmpleado: bigint, fecha: Date) {

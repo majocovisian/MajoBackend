@@ -512,7 +512,9 @@ export class EstadisticasService {
           )
         : reglaVigentePorDia.get(diaSemana);
 
-      let esLaborable = regla ? !!regla.es_laborable : false;
+      let esLaborable = regla
+        ? !!regla.es_laborable
+        : (diaSemana >= 1 && diaSemana <= 5);
       if (feriado && !feriado.es_laborable) esLaborable = false;
       if (feriado?.tipo === 'jornada_parcial') esLaborable = true;
 
@@ -833,7 +835,9 @@ export class EstadisticasService {
       fecha: fechaKey,
       empleado: idEmpleado.toString(),
       diaSemana,
-      esLaborable: regla ? !!regla.es_laborable : false,
+      esLaborable: regla
+        ? !!regla.es_laborable
+        : (diaSemana >= 1 && diaSemana <= 5),
       feriado: feriado
         ? {
             id: feriado.id.toString(),
@@ -1309,9 +1313,12 @@ export class EstadisticasService {
         const fecha = new Date(Date.UTC(anio, mes - 1, dia));
         const diaSemana = this.diaSemanaDe(fecha);
         const reglaDia = horario?.horario_dias?.find(
-          (item: any) => item.dia_semana === diaSemana && item.es_laborable,
+          (item: any) => item.dia_semana === diaSemana,
         );
-        if (!reglaDia) continue;
+        const esLaborableRanking = reglaDia
+          ? !!reglaDia.es_laborable
+          : (diaSemana >= 1 && diaSemana <= 5);
+        if (!esLaborableRanking) continue;
 
         diasLaborables += 1;
         const fechaKey = this.aFechaKey(fecha);
@@ -1500,6 +1507,8 @@ export class EstadisticasService {
         nombres: true,
         apellidos: true,
         url_foto_perfil: true,
+        id_horario: true,
+        horario: { include: { horario_dias: true } },
         rol: { select: { nombre: true } },
         tipo_empleado: { select: { nombre: true } },
       },
@@ -1627,6 +1636,12 @@ export class EstadisticasService {
       const vigenteMap = new Map(
         vigentes.map((v) => [v.id_empleado.toString(), v.horario]),
       );
+      for (const u of usuarios) {
+        const idStr = u.id_empleado.toString();
+        if (!vigenteMap.has(idStr) && u.horario) {
+          vigenteMap.set(idStr, u.horario);
+        }
+      }
       const regPorEmpleado = new Map(
         registros.map((r) => [r.id_empleado.toString(), r]),
       );
@@ -1660,6 +1675,9 @@ export class EstadisticasService {
         let tardanza = 0;
         let estado: 'puntual' | 'tardanza' | 'ausente' | 'sin_marcar' =
           'sin_marcar';
+        const esLaborableReporte = regla
+          ? !!regla.es_laborable
+          : (diaSemana >= 1 && diaSemana <= 5);
         if (reg?.entrada) {
           estado = 'puntual';
           if (regla?.hora_entrada) {
@@ -1669,7 +1687,7 @@ export class EstadisticasService {
             );
             if (tardanza > 0) estado = 'tardanza';
           }
-        } else if (regla?.es_laborable) estado = 'ausente';
+        } else if (esLaborableReporte) estado = 'ausente';
 
         return {
           id: idStr,
@@ -1791,21 +1809,26 @@ export class EstadisticasService {
 
     const activos = await this.prisma.usuario_detalle.findMany({
       where: scopeWhere,
-      select: { id_empleado: true },
+      select: {
+        id_empleado: true,
+        id_horario: true,
+        horario: { include: { horario_dias: true } },
+      },
     });
     const empleadosActivos = activos.length;
     const idsEmpleadosActivos = activos.map((a) => a.id_empleado);
     const activosSet = new Set(idsEmpleadosActivos.map(String));
 
+    // ── RANGOS DE FECHA ──
+    const hoyInicio = inicioDia(hoy);
+    const hoyFin = finDia(hoy);
+
     // ── HORARIOS VIGENTES (Solo Empleados) ──
-    const inicioMesRef = new Date(
-      Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1),
-    );
     const asignaciones = await this.prisma.empleado_horario.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
-        fecha_inicio: { lte: inicioMesRef },
-        OR: [{ fecha_fin: null }, { fecha_fin: { gte: inicioMesRef } }],
+        fecha_inicio: { lte: hoyFin },
+        OR: [{ fecha_fin: null }, { fecha_fin: { gte: hoyInicio } }],
       },
       include: { horario: { include: { horario_dias: true } } },
       orderBy: { fecha_inicio: 'desc' },
@@ -1815,6 +1838,12 @@ export class EstadisticasService {
     for (const a of asignaciones) {
       if (!horarioVigentePorEmpleado.has(a.id_empleado.toString()))
         horarioVigentePorEmpleado.set(a.id_empleado.toString(), a.horario);
+    }
+    for (const act of activos) {
+      const idStr = act.id_empleado.toString();
+      if (!horarioVigentePorEmpleado.has(idStr) && act.horario) {
+        horarioVigentePorEmpleado.set(idStr, act.horario);
+      }
     }
 
     const reglaPara = (reg: any, fecha: Date, snaps: Map<string, any>) => {
@@ -1831,9 +1860,6 @@ export class EstadisticasService {
       );
     };
 
-    // ── RANGOS DE FECHA ──
-    const hoyInicio = inicioDia(hoy);
-    const hoyFin = finDia(hoy);
     const diasSerie =
       periodo === 'diario' ? 1 : periodo === 'semanal' ? 7 : hoy.getUTCDate();
     const inicioSerie = new Date(hoy);
@@ -1923,7 +1949,10 @@ export class EstadisticasService {
       const regla = horario?.horario_dias?.find(
         (d: any) => d.dia_semana === diaSemanaHoy,
       );
-      if (regla?.es_laborable && !marcaronHoy.has(idStr)) ausentesHoy++;
+      const esLaborable = regla
+        ? !!regla.es_laborable
+        : (diaSemanaHoy >= 1 && diaSemanaHoy <= 5);
+      if (esLaborable && !marcaronHoy.has(idStr)) ausentesHoy++;
     }
     const descansoHoy = Math.max(
       0,
@@ -1972,7 +2001,6 @@ export class EstadisticasService {
       regsPorDia.set(k, lista);
     }
 
-    const hoyKey = this.aFechaKey(hoy);
     const serie: any[] = [];
     for (let i = diasSerie - 1; i >= 0; i--) {
       const fecha = new Date(hoy);
@@ -1991,14 +2019,16 @@ export class EstadisticasService {
       }
 
       let falta = 0;
-      if (fechaKey !== hoyKey) {
-        for (const idStr of activosSet) {
-          const horario = horarioVigentePorEmpleado.get(idStr);
-          const regla = horario?.horario_dias?.find(
-            (d: any) => d.dia_semana === this.diaSemanaDe(fecha),
-          );
-          if (regla?.es_laborable && !marcaron.has(idStr)) falta++;
-        }
+      const diaSemanaFecha = this.diaSemanaDe(fecha);
+      for (const idStr of activosSet) {
+        const horario = horarioVigentePorEmpleado.get(idStr);
+        const regla = horario?.horario_dias?.find(
+          (d: any) => d.dia_semana === diaSemanaFecha,
+        );
+        const esLaborable = regla
+          ? !!regla.es_laborable
+          : (diaSemanaFecha >= 1 && diaSemanaFecha <= 5);
+        if (esLaborable && !marcaron.has(idStr)) falta++;
       }
 
       serie.push({
