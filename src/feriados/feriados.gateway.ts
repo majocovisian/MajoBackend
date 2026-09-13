@@ -7,7 +7,7 @@ import {
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
-  namespace: "/tiempos",
+  namespace: "/feriados",
   cors: {
     origin: (origin: string, callback: (err: Error | null, allow?: boolean) => void) => {
       const allowedOrigins = process.env.CORS_ORIGINS?.split(',') || [];
@@ -18,7 +18,7 @@ import { Server, Socket } from 'socket.io';
     },
     credentials: true,
   },
-  transports: ['websocket'], 
+  transports: ['websocket', 'polling'], 
 })
 
 export class FeriadosGateway

@@ -212,4 +212,29 @@ export class HorariosService {
 
     return periodo?.horario ?? null;
   }
+
+  async remove(id: string) {
+    const h = await this.findById(id);
+    const idBig = BigInt(id);
+
+    await this.prisma.usuario_detalle.updateMany({
+      where: { id_horario: idBig },
+      data: { id_horario: null },
+    });
+
+    await this.prisma.horario_dias.deleteMany({
+      where: { id_horario: idBig },
+    });
+
+    await this.prisma.empleado_horario.deleteMany({
+      where: { id_horario: idBig },
+    });
+
+    await this.prisma.horario.delete({
+      where: { id: idBig },
+    });
+
+    this.gateway.notificarCambio('eliminado' as any, h);
+    return { ok: true };
+  }
 }

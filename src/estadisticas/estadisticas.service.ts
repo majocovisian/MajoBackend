@@ -1437,7 +1437,7 @@ export class EstadisticasService {
         diasLaborables > 0
           ? Number(
             (
-              ((totalPuntuales + totalTardanzas) / diasLaborables) *
+              (totalPuntuales / diasLaborables) *
               100
             ).toFixed(2),
           )
@@ -1989,10 +1989,18 @@ export class EstadisticasService {
       if (rep !== undefined && rep !== null) return rep;
 
       const regla = reglaPara(reg, new Date(reg.entrada), snaps);
-      if (!regla?.es_laborable || !regla.hora_entrada) return 0;
+      const hObj = reg.id_horario
+        ? snaps.get(reg.id_horario.toString())
+        : horarioVigentePorEmpleado.get(reg.id_empleado.toString());
+      const horaEsperada =
+        regla?.es_laborable && regla?.hora_entrada
+          ? regla.hora_entrada
+          : (hObj?.hora_entrada ?? null);
+
+      if (!horaEsperada) return 0;
       return this.calcularMinutosTardanza(
         new Date(reg.entrada).toISOString(),
-        new Date(regla.hora_entrada).toISOString(),
+        new Date(horaEsperada).toISOString(),
       );
     };
 
@@ -2196,6 +2204,7 @@ export class EstadisticasService {
         fin_almuerzo: r.fin_almuerzo,
         tipo: 'Empleado' as const,
         id_horario: r.id_horario,
+        fecha: r.fecha,
       })),
       ...recientesPract.map((r) => ({
         id_empleado: r.id_empleado,
@@ -2207,6 +2216,7 @@ export class EstadisticasService {
         fin_almuerzo: r.fin_almuerzo,
         tipo: 'Practicante' as const,
         id_horario: null,
+        fecha: null,
       })),
     ]
       .filter((r) => r.entrada)
@@ -2249,19 +2259,8 @@ export class EstadisticasService {
           [r.id_horario].filter(Boolean) as bigint[],
         );
 
-        const regla = reglaPara(
-          { id_empleado: r.id_empleado, id_horario: r.id_horario },
-          new Date(r.entrada!),
-          snapsLocales,
-        );
-
-        if (regla?.es_laborable && regla.hora_entrada) {
-          const mins = this.calcularMinutosTardanza(
-            new Date(r.entrada!).toISOString(),
-            new Date(regla.hora_entrada).toISOString(),
-          );
-          estadoDisplay = mins > 0 ? 'Tardanza' : 'Puntual';
-        }
+        const mins = tardanzaMinutosDe(r, snapsLocales);
+        estadoDisplay = mins > 0 ? 'Tardanza' : 'Puntual';
       }
 
       registrosRecientes.push({

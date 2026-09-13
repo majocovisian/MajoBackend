@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { Public } from '../common/decorators/public.decorator'; // ← 1. IMPORTAR ESTO
 import { HorariosService } from './horarios.service';
 import { CreateHorarioDto } from './dto/create-horario.dto';
@@ -47,5 +47,10 @@ export class HorariosController {
   @Put(':id/toggle-estado')
   toggle(@Param('id') id: string) {
     return this.service.toggleEstado(id);
+  }
+
+  @Delete(':id')
+  eliminar(@Param('id') id: string) {
+    return this.service.remove(id);
   }
 }

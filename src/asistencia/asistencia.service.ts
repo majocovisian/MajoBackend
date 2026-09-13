@@ -193,7 +193,7 @@ export class AsistenciaService {
     fecha: Date,
   ): Promise<{ minutos: number; estado: string }> {
     const config = await this.getConfig();
-    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 10;
+    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 0;
     const fechaSolo = this.soloFecha(fecha);
     const registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: fechaSolo },
@@ -203,8 +203,8 @@ export class AsistenciaService {
     if (!regla?.hora_entrada) return { minutos: 0, estado: 'no_laborable' };
     const entradaEsperada = this.combinar(fechaSolo, regla.hora_entrada);
     const diffMin = this.minutosEntre(entradaEsperada, new Date(registro.entrada));
-    if (diffMin < tolerancia) return { minutos: 0, estado: 'puntual' };
-    return { minutos: diffMin, estado: 'tardanza' };
+    if (diffMin <= tolerancia) return { minutos: 0, estado: 'puntual' };
+    return { minutos: Math.max(1, diffMin), estado: 'tardanza' };
   }
 
   private calcularDuraciones(registro: any) {

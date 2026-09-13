@@ -149,6 +149,29 @@ export class FeriadosService {
         dto.horas_extras_tipo ?? (tipo === 'feriado' ? 'triple' : 'simple'),
     };
 
+    // 📢 Crear anuncio automático vinculado en la sección de Anuncios
+    try {
+      let descAnuncio = dto.descripcion ?? '';
+      const fStr = dayjs(inicio).format('DD/MM/YYYY');
+      if (tipo === 'jornada_parcial' && horaLimite) {
+        descAnuncio = `Jornada parcial el ${fStr} con salida programada a las ${horaLimite}. ${descAnuncio}`.trim();
+      } else if (tipo === 'feriado') {
+        descAnuncio = `Día Feriado el ${fStr}. ${descAnuncio}`.trim();
+      }
+      await this.prisma.anuncio.create({
+        data: {
+          titulo: `📅 ${dto.nombre}`,
+          subtitulo: tipo === 'jornada_parcial' ? `Jornada Parcial (${horaLimite})` : 'Día Feriado / Especial',
+          descripcion: descAnuncio,
+          fecha_publicacion: new Date(),
+          fecha_vencimiento: fin,
+          activo: true,
+        },
+      });
+    } catch (e) {
+      console.error('[FeriadosService] No se pudo generar anuncio automático:', e);
+    }
+
     if (global) {
       const creado = await this.prisma.feriado.create({
         data: { ...data, aplica_todos: true, id_empleado: null },
