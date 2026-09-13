@@ -1437,7 +1437,7 @@ export class EstadisticasService {
         diasLaborables > 0
           ? Number(
               (
-                ((totalPuntuales + totalTardanzas) / diasLaborables) *
+                (totalPuntuales / diasLaborables) *
                 100
               ).toFixed(2),
             )
