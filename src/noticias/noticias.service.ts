@@ -83,12 +83,15 @@ export class NoticiasService {
 
     async getNoticias() {
         try {
+            const inicioHoy = new Date();
+            inicioHoy.setHours(0, 0, 0, 0);
+
             const noticias = await this.prisma.noticia.findMany({
                 where: {
                     activa: true,
                     OR: [
                         { fechaVencimiento: null },
-                        { fechaVencimiento: { gte: new Date() } },
+                        { fechaVencimiento: { gte: inicioHoy } },
                     ],
                 },
                 orderBy: [{ posicion: 'asc' }, { createdAt: 'desc' }],
