@@ -192,8 +192,7 @@ export class AsistenciaService {
     idEmpleado: bigint,
     fecha: Date,
   ): Promise<{ minutos: number; estado: string }> {
-    const config = await this.getConfig();
-    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 0;
+    const tolerancia = 0;
     const fechaSolo = this.soloFecha(fecha);
     const registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: fechaSolo },
