@@ -117,7 +117,7 @@ export class EstadisticasService {
     const real = new Date(entradaIso);
     const diffMin = Math.floor((real.getTime() - esperada.getTime()) / 60000);
     // ✅ Aplicar tolerancia igual que asistencia.service.ts
-    return diffMin > toleranciaMinutos ? diffMin : 0;
+    return diffMin > 0 ? diffMin : 0;
   }
 
   private async getHorariosPorIds(ids: bigint[]) {
@@ -1535,7 +1535,7 @@ export class EstadisticasService {
       throw new ForbiddenException('No autorizado');
 
     const config = await this.getConfig();
-    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 10;
+    const tolerancia = 0;
     const limiteBano = config['bano_maximo_minutos'] ?? 20;
 
     // Filtrar roles según el tipo de usuario solicitado
