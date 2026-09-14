@@ -104,6 +104,7 @@ export class EstadisticasService {
   private calcularMinutosTardanza(
     entradaIso: string | null | undefined,
     horaEsperadaIso: string | null | undefined,
+    toleranciaMinutos = 0,
   ): number {
     if (!entradaIso || !horaEsperadaIso) return 0;
     const base = entradaIso.slice(0, 10);
@@ -115,7 +116,8 @@ export class EstadisticasService {
     const esperada = new Date(`${base}T${eh}:${em}:${segundos}Z`);
     const real = new Date(entradaIso);
     const diffMin = Math.floor((real.getTime() - esperada.getTime()) / 60000);
-    return diffMin > 0 ? diffMin : 0;
+    // ✅ Aplicar tolerancia igual que asistencia.service.ts
+    return diffMin > toleranciaMinutos ? diffMin : 0;
   }
 
   private async getHorariosPorIds(ids: bigint[]) {
@@ -167,6 +169,22 @@ export class EstadisticasService {
   }
 
   private async obtenerHorarioVigente(idEmpleado: bigint, fechaRef: Date) {
+    // ✅ CORRECCIÓN CRÍTICA: Consultar primero usuario_detalle.id_horario
+    // (horario asignado permanentemente al empleado desde el registro o gestión de empleados)
+    // igual que asistencia.service.ts → getHorarioVigente
+    const det = await this.prisma.usuario_detalle.findUnique({
+      where: { id_empleado: idEmpleado },
+      select: { id_horario: true },
+    });
+    if (det?.id_horario) {
+      const horarioActual = await this.prisma.horario.findUnique({
+        where: { id: det.id_horario },
+        include: { horario_dias: true },
+      });
+      if (horarioActual) return horarioActual;
+    }
+
+    // Fallback: buscar en asignaciones temporales (empleado_horario)
     const asignacion = await this.prisma.empleado_horario.findFirst({
       where: {
         id_empleado: idEmpleado,
@@ -208,6 +226,8 @@ export class EstadisticasService {
     const { fecha, registro, regla, feriado, config } = args;
     const breakLimite = config['break_limite_minutos'] ?? 15;
     const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 45;
+    // ✅ Leer tolerancia de configuración
+    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 0;
     const horaDe = (d: any) => {
       const x = new Date(d);
       return { h: x.getUTCHours(), m: x.getUTCMinutes() };
@@ -218,6 +238,7 @@ export class EstadisticasService {
       regla?.es_laborable && regla?.hora_entrada
         ? new Date(regla.hora_entrada).toISOString()
         : null,
+      tolerancia,
     );
 
     let minutosEsperados = 0;
@@ -560,13 +581,22 @@ export class EstadisticasService {
         kpis.tiempoFaltantesMinutos += metricas.horas_faltantes_minutos;
         if (esJustificado) estado = 'justificado';
         else if (esPendiente) estado = 'pendiente';
-        else if (metricas.tardanza_minutos > 0) {
-          estado = 'tardanza';
-          kpis.tardanza++;
-          kpis.tiempoTardanzaMinutos += metricas.tardanza_minutos;
-        } else {
-          estado = 'puntual';
-          kpis.puntual++;
+        else {
+          // ✅ CORRECCIÓN: Priorizar tardanza_minutos del REPORTE (fuente de verdad)
+          // Si el reporte existe, el tardanza_minutos ya fue calculado por
+          // asistencia.service.ts con la tolerancia correcta y el horario correcto.
+          // Solo usar metricas locales como fallback si no hay reporte.
+          const tardanzaFinal = reporte
+            ? (reporte.tardanza_minutos ?? metricas.tardanza_minutos)
+            : metricas.tardanza_minutos;
+          if (tardanzaFinal > 0) {
+            estado = 'tardanza';
+            kpis.tardanza++;
+            kpis.tiempoTardanzaMinutos += tardanzaFinal;
+          } else {
+            estado = 'puntual';
+            kpis.puntual++;
+          }
         }
       } else if (feriado && !feriado.es_laborable) {
         estado = feriado.tipo === 'feriado' ? 'feriado' : 'no_laborable';
@@ -1324,6 +1354,8 @@ export class EstadisticasService {
 
     const inicioMes = new Date(Date.UTC(anio, mes - 1, 1));
     const finMes = new Date(Date.UTC(anio, mes, 0, 23, 59, 59));
+    // ✅ Cargar config para tolerancia
+    const config = await this.getConfig();
     const scopeWhere: any = {
       usuario: { estado: 'activo' },
       rol: { nombre: { in: ['Supervisor', 'Empleado', 'Practicante'] } },
@@ -1427,6 +1459,7 @@ export class EstadisticasService {
         const tardanza = this.calcularMinutosTardanza(
           new Date(registro.entrada).toISOString(),
           new Date(reglaDia.hora_entrada).toISOString(),
+          config['tolerancia_tardanza_minutos'] ?? 0,  // ✅ Aplicar tolerancia
         );
 
         if (tardanza > 0) totalTardanzas += 1;
@@ -1778,6 +1811,7 @@ export class EstadisticasService {
             tardanza = this.calcularMinutosTardanza(
               new Date(reg.entrada).toISOString(),
               new Date(regla.hora_entrada).toISOString(),
+              tolerancia,  // ✅ Aplicar tolerancia
             );
             if (tardanza > 0) estado = 'tardanza';
           }
@@ -1986,8 +2020,12 @@ export class EstadisticasService {
         ? this.aFechaKey(reg.fecha)
         : this.aFechaKey(new Date(reg.entrada));
       const rep = k ? reporteMap.get(`${reg.id_empleado}|${k}`) : undefined;
+      // ✅ Si el reporte existe, es la fuente de verdad (calculado por asistencia.service)
       if (rep !== undefined && rep !== null) return rep;
 
+      // Fallback con tolerancia
+      const config2 = this.configCache?.data ?? {};
+      const tolerancia = config2['tolerancia_tardanza_minutos'] ?? 0;
       const regla = reglaPara(reg, new Date(reg.entrada), snaps);
       const hObj = reg.id_horario
         ? snaps.get(reg.id_horario.toString())
@@ -2001,8 +2039,10 @@ export class EstadisticasService {
       return this.calcularMinutosTardanza(
         new Date(reg.entrada).toISOString(),
         new Date(horaEsperada).toISOString(),
+        tolerancia,
       );
     };
+
 
     // ── KPIs HOY ──
     const registrosHoyEmpleados = await this.prisma.horario_registro.findMany({
