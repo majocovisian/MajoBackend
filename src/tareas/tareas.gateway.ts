@@ -18,7 +18,7 @@ import { Server, Socket } from 'socket.io';
     },
     credentials: true,
   },
-  transports: ['websocket'], 
+  transports: ['websocket', 'polling'], 
 })
 
 export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {

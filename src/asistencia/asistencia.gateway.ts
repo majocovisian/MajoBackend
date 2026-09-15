@@ -25,7 +25,7 @@ import { TipoMarca } from './dto/registrar-tiempo.dto';
     },
     credentials: true,
   },
-  transports: ['websocket'],
+  transports: ['websocket', 'polling'],
 })
 export class AsistenciaGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {

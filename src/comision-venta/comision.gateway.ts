@@ -20,7 +20,7 @@ import { transpileDeclaration } from 'typescript';
     },
     credentials: true,
   },
-  transports: ['websocket'], 
+  transports: ['websocket', 'polling'], 
 })
 
 export class ComisionGateway

@@ -23,7 +23,7 @@ import { BanosService } from './banos.service';
     },
     credentials: true,
   },
-  transports: ['websocket'],
+  transports: ['websocket', 'polling'],
 })
 export class BanoGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
