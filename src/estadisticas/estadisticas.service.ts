@@ -225,7 +225,7 @@ export class EstadisticasService {
   }) {
     const { fecha, registro, regla, feriado, config } = args;
     const breakLimite = config['break_limite_minutos'] ?? 15;
-    const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 45;
+    const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 40;
     // ✅ Leer tolerancia de configuración
     const tolerancia = config['tolerancia_tardanza_minutos'] ?? 0;
     const horaDe = (d: any) => {
@@ -897,7 +897,7 @@ export class EstadisticasService {
         almuerzo_minutos: durAlmuerzo,
         exceso_almuerzo: Math.max(
           0,
-          durAlmuerzo - (config['almuerzo_limite_minutos'] ?? 45),
+          durAlmuerzo - (config['almuerzo_limite_minutos'] ?? 40),
         ),
         exceso_bano: bano?.exceso || 0,
         horas_extras_minutos: horasExtras,
@@ -2208,7 +2208,6 @@ export class EstadisticasService {
         fecha: true,
       },
       orderBy: { entrada: 'desc' },
-      take: 50,
     });
 
     const recientesPract =
@@ -2229,7 +2228,6 @@ export class EstadisticasService {
           estado: true,
         },
         orderBy: { hora_entrada: 'desc' },
-        take: 50,
       });
 
     // Normalizar y Unificar
@@ -2263,8 +2261,7 @@ export class EstadisticasService {
       .sort(
         (a, b) =>
           new Date(b.entrada!).getTime() - new Date(a.entrada!).getTime(),
-      )
-      .slice(0, 10);
+      );
 
     // Enriquecer con datos de usuario
     const detalles = await this.prisma.usuario_detalle.findMany({

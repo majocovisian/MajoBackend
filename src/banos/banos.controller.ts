@@ -89,7 +89,20 @@ export class BanosController {
     @Param('id') _id: string,
     @Body() body: { userId?: string },
   ) {
-    return this.banosService.liberarBano(BigInt(body?.userId ?? req.user.id));
+    const idPropio = String(req.user?.id_empleado ?? req.user?.id ?? '');
+    const idObjetivo = body?.userId ? String(body.userId) : idPropio;
+
+    // ✅ Liberar el baño de OTRO empleado (idObjetivo !== idPropio) solo
+    // puede hacerlo admin/supervisor. Antes cualquier usuario autenticado
+    // podía mandar cualquier userId y liberar la sesión de otra persona.
+    const rol = (req.user?.rol ?? '').toLowerCase().trim();
+    if (idObjetivo !== idPropio && !['admin', 'supervisor'].includes(rol)) {
+      throw new ForbiddenException(
+        'Solo administradores o supervisores pueden liberar el baño de otro empleado',
+      );
+    }
+
+    return this.banosService.liberarBano(BigInt(idObjetivo));
   }
 
   @Post()

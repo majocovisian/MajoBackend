@@ -504,7 +504,7 @@ export class AsistenciaService {
   async recalcularReporteDiario(idEmpleado: bigint, fecha: Date) {
     const config = await this.getConfig();
     const breakLimite = config['break_limite_minutos'] ?? 15;
-    const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 45;
+    const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 40;
     const fechaSolo = this.soloFecha(fecha);
     const registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: fechaSolo },
@@ -647,7 +647,7 @@ export class AsistenciaService {
       banoDiario,
       limites: {
         break_min: config['break_limite_minutos'] ?? 15,
-        almuerzo_min: config['almuerzo_limite_minutos'] ?? 45,
+        almuerzo_min: config['almuerzo_limite_minutos'] ?? 40,
         ventana_entrada_min: config['ventana_entrada_minutos'] ?? 5,
       },
       horarioHoy: dia

@@ -140,7 +140,7 @@ export class ReportesService {
             reg.inicio_almuerzo,
             reg.fin_almuerzo,
           );
-          almuerzoCumplido = duracionAlmuerzo <= 45;
+          almuerzoCumplido = duracionAlmuerzo <= 40;
         }
       }
 
@@ -280,7 +280,7 @@ export class ReportesService {
                 reg.inicio_almuerzo,
                 reg.fin_almuerzo,
               );
-              almuerzoCumplido = duracionAlmuerzo <= 45;
+              almuerzoCumplido = duracionAlmuerzo <= 40;
             }
           }
 

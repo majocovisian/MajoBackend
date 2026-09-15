@@ -5,6 +5,7 @@ import {
   BadRequestException,
   forwardRef,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { BanoGateway } from './bano.gateway';
 import { EstadisticasGateway } from '../estadisticas/estadisticas.gateway';
@@ -496,6 +497,12 @@ export class BanosService {
     return result._sum.exceso ?? 0;
   }
 
+  // ✅ Antes este método existía pero nada lo llamaba automáticamente - solo
+  // corría si un admin pegaba manualmente a POST /banos/liberacion-automatica.
+  // Con este @Cron corre solo cada 10 minutos, igual que el cron de
+  // asistencia (asistencia.service.ts), y cierra los turnos que llevan más
+  // de bano_liberacion_auto_minutos (config, default 120) abiertos.
+  @Cron(CronExpression.EVERY_10_MINUTES)
   async procesarLiberacionAutomatica() {
     const config = await this.getConfig();
     const limiteAutoMin = config['bano_liberacion_auto_minutos'] ?? 120;
