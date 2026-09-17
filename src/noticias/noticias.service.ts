@@ -427,13 +427,13 @@ export class NoticiasService {
             });
 
             const formatted = cumpleanos.map((emp) => {
+                // ✅ Prisma ya devuelve fecha_nacimiento como medianoche UTC del
+                // día correcto (columna `date` de Postgres, sin hora). Restarle
+                // el offset de timezone del SERVIDOR (getTimezoneOffset) lo
+                // corría un día hacia atrás para timezones detrás de UTC como
+                // Perú (UTC-5) - por eso un cumpleaños del 15 aparecía como 14.
                 const fechaNacimiento = emp.fecha_nacimiento
-                    ? new Date(
-                        emp.fecha_nacimiento.getTime() -
-                        emp.fecha_nacimiento.getTimezoneOffset() * 60000,
-                    )
-                        .toISOString()
-                        .split('T')[0]
+                    ? emp.fecha_nacimiento.toISOString().split('T')[0]
                     : null;
 
                 return {

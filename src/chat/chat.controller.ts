@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname, join } from 'path';
+import { promises as fs } from 'fs';
 import { ChatService } from './chat.service';
 import { CrearConversacionDto } from './dto/crear-conversacion.dto';
 import { CrearMensajeDto } from './dto/crear-mensaje.dto';
@@ -23,9 +24,14 @@ import { AgregarMiembrosDto } from './dto/agregar-miembros.dto';
 import { ConfigurarChatDto } from './dto/configurar-chat.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { firmaValida } from './utils/firma-archivo.util';
 
+// ⚠️ Sin svg: un SVG puede llevar <script> embebido y el navegador lo
+// ejecuta si alguien lo abre directo desde /uploads - es el vector de XSS
+// más barato de este endpoint, así que se saca de la whitelist en vez de
+// intentar sanitizarlo.
 const ALLOWED_EXTENSIONS =
-  /\.(jpg|jpeg|png|gif|webp|bmp|svg|ico|tiff|jfif|mp3|wav|ogg|webm|m4a|aac|flac|wma|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i;
+  /\.(jpg|jpeg|png|gif|webp|bmp|ico|tiff|jfif|mp3|wav|ogg|webm|m4a|aac|flac|wma|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i;
 const BLOCKED_EXTENSIONS = /\.(mp4|avi|mov|wmv|flv|mkv|3gp)$/i;
 
 const storage = diskStorage({
@@ -64,6 +70,20 @@ export class ChatController {
   )
   async subirArchivo(@UploadedFile() file: Express.Multer.File) {
     if (!file) throw new BadRequestException('No se recibió ningún archivo');
+
+    // ✅ La extensión ya pasó el whitelist de fileFilter, pero eso solo
+    // mira el nombre - acá confirmamos que el CONTENIDO real coincide con
+    // lo que dice ser (evita un ejecutable/script renombrado con una
+    // extensión permitida).
+    const ext = extname(file.originalname);
+    const esValido = await firmaValida(file.path, ext);
+    if (!esValido) {
+      await fs.unlink(file.path).catch(() => {});
+      throw new BadRequestException(
+        'El contenido del archivo no coincide con su extensión',
+      );
+    }
+
     return {
       nombre: file.originalname,
       tipo: file.mimetype,
@@ -87,15 +107,22 @@ export class ChatController {
     return this.chatService.obtenerConversaciones(user.id_empleado);
   }
 
-  // ✅ Valida permiso por token, no por idEmpleado en URL/query
+  // ✅ Valida permiso por token, no por idEmpleado en URL/query.
+  // Paginación por cursor: antesDeId trae mensajes anteriores a ese id (ver
+  // el comentario en ChatService.obtenerMensajes).
   @Get('conversaciones/:id/mensajes')
   async obtenerMensajes(
     @Param('id', ParseIntPipe) id: number,
-    @Query('page') page = 1,
+    @Query('antesDeId') antesDeId: string | undefined,
     @Query('limit') limit = 50,
     @CurrentUser() user: JwtPayload,
   ) {
-    return this.chatService.obtenerMensajes(id, user.id_empleado, page, limit);
+    return this.chatService.obtenerMensajes(
+      id,
+      user.id_empleado,
+      antesDeId ? Number(antesDeId) : undefined,
+      limit,
+    );
   }
 
   // ✅ Sin idEmpleado en body
@@ -175,16 +202,6 @@ export class ChatController {
     @Body() dto: ConfigurarChatDto,
   ) {
     return this.chatService.cambiarPermisoChatAdmin(idEmpleado, dto.valor);
-  }
-
-  @Post('admin/otorgar')
-  async otorgarPermisoAdmin(@Body() body: { id_empleado: number }) {
-    return this.chatService.otorgarPermisoAdmin(body.id_empleado);
-  }
-
-  @Post('admin/revocar')
-  async revocarPermisoAdmin(@Body() body: { id_empleado: number }) {
-    return this.chatService.revocarPermisoAdmin(body.id_empleado);
   }
 
   // ✅ Verifica al usuario autenticado actual, no necesita query param
