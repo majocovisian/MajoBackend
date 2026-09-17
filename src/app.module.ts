@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
@@ -43,6 +45,9 @@ import { MetaModule } from './meta/meta.module';
       isGlobal: true,
       envFilePath: '.env',
     }),
+    // Límite generoso a propósito (300 req/min por IP): corta abuso/bots
+    // sin molestar el uso normal del dashboard (polling, exports, etc).
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     PrismaModule,
     AuthModule,
     UsuariosModule,
@@ -78,5 +83,6 @@ import { MetaModule } from './meta/meta.module';
     PracticanteModule,
     MetaModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

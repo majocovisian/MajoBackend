@@ -8,11 +8,22 @@ import {
   MessageBody,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable, Inject, forwardRef } from '@nestjs/common';
+import {
+  Inject,
+  forwardRef,
+  Logger,
+  UsePipes,
+  ValidationPipe,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ChatService } from './chat.service';
 import { CrearMensajeDto } from './dto/crear-mensaje.dto';
-import { ActualizarMensajeDto } from './dto/actualizar-mensaje.dto';
+import {
+  ActualizarMensajePayloadDto,
+  MarcarLeidoDto,
+  EscribiendoDto,
+  EliminarConversacionDto,
+} from './dto/socket-payloads.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializarBigInt } from '../common/utils/bigint.util';
 
@@ -30,8 +41,21 @@ import { serializarBigInt } from '../common/utils/bigint.util';
   },
   transports: ['websocket', 'polling'],
 })
+// ✅ El ValidationPipe global de main.ts solo corre sobre controladores
+// REST - los gateways de WebSocket necesitan el suyo propio, si no los
+// DTOs de los @MessageBody() nunca se validan (ver Honesty note en el
+// chat con el usuario). whitelist+forbidNonWhitelisted además tira
+// cualquier campo extra que mande el cliente.
+@UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
+  private readonly logger = new Logger(ChatGateway.name);
+
+  // Rate limiting simple en memoria por usuario. No sustituye a un límite
+  // real a nivel de infraestructura si algún día hay varias instancias del
+  // backend, pero corta el caso más común: un cliente (bug o intencional)
+  // metiendo eventos en loop.
+  private readonly historialEventos = new Map<string, number[]>();
 
   constructor(
     private jwtService: JwtService,
@@ -46,7 +70,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         client.handshake.auth.token || (client.handshake.query.token as string);
 
       if (!token) {
-        console.log('[WS Chat] Conexión rechazada: Sin token');
+        this.logger.warn('Conexión rechazada: sin token');
         client.disconnect(true);
         return;
       }
@@ -56,7 +80,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const idEmpleado = Number(payload.id_empleado || payload.id);
 
       if (!idEmpleado) {
-        console.log('[WS Chat] Conexión rechazada: Token sin ID válido');
+        this.logger.warn('Conexión rechazada: token sin ID válido');
         client.disconnect(true);
         return;
       }
@@ -67,25 +91,21 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // Guardar ID en datos del socket para uso posterior
       (client as any).userId = idEmpleado;
 
-      console.log(
-        `[WS Chat] Usuario ${idEmpleado} autenticado y conectado a user_${idEmpleado}`,
-      );
+      this.logger.log(`Usuario ${idEmpleado} autenticado y conectado a user_${idEmpleado}`);
     } catch (error: unknown) {
       const errorName = error instanceof Error ? error.name : '';
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       const reason =
         errorName === 'TokenExpiredError' ? 'token_expired' : 'invalid_token';
-      console.error(
-        `[WS Chat] Error de autenticación (${reason}):`,
-        errorMessage,
-      );
+      this.logger.error(`Error de autenticación (${reason}): ${errorMessage}`);
       client.disconnect(true);
     }
   }
 
   handleDisconnect(client: Socket) {
-    console.log(`[WS Chat] Cliente desconectado: ${client.id}`);
+    this.historialEventos.delete(`${(client as any).userId}`);
+    this.logger.log(`Cliente desconectado: ${client.id}`);
   }
 
   /**
@@ -95,11 +115,33 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       this.server.to(`user_${idEmpleado}`).emit(evento, serializarBigInt(data));
     } catch (error: any) {
-      console.error(
-        `[WS Chat] Error emitiendo a usuario ${idEmpleado}:`,
-        error.message,
-      );
+      this.logger.error(`Error emitiendo a usuario ${idEmpleado}: ${error.message}`);
     }
+  }
+
+  /**
+   * true si el usuario superó `maxEventos` en los últimos `ventanaMs` para
+   * la `clave` dada (un evento se cuenta aparte por tipo, para que spamear
+   * "escribiendo" no consuma el cupo de "enviar_mensaje").
+   */
+  private estaLimitado(
+    userId: number,
+    clave: string,
+    maxEventos: number,
+    ventanaMs: number,
+  ): boolean {
+    const llave = `${userId}:${clave}`;
+    const ahora = Date.now();
+    const previos = (this.historialEventos.get(llave) ?? []).filter(
+      (t) => ahora - t < ventanaMs,
+    );
+    if (previos.length >= maxEventos) {
+      this.historialEventos.set(llave, previos);
+      return true;
+    }
+    previos.push(ahora);
+    this.historialEventos.set(llave, previos);
+    return false;
   }
 
   @SubscribeMessage('enviar_mensaje')
@@ -111,6 +153,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     if (!userId) {
       return { status: 'error', message: 'No autenticado' };
+    }
+
+    if (this.estaLimitado(userId, 'enviar_mensaje', 20, 10_000)) {
+      return {
+        status: 'error',
+        message: 'Estás enviando mensajes muy rápido. Esperá un momento.',
+      };
     }
 
     if (!dto?.id_conversacion) {
@@ -135,7 +184,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       return { status: 'ok', mensaje };
     } catch (error: any) {
-      console.error('[WS Chat] Error en enviar_mensaje:', error.message);
+      this.logger.error(`Error en enviar_mensaje: ${error.message}`);
       return { status: 'error', message: error.message };
     }
   }
@@ -143,7 +192,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('actualizar_mensaje')
   async manejarActualizarMensaje(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { id_mensaje: number; datos: ActualizarMensajeDto },
+    @MessageBody() data: ActualizarMensajePayloadDto,
   ) {
     const userId = (client as any).userId;
     if (!userId) return { status: 'error', message: 'No autenticado' };
@@ -184,7 +233,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('marcar_leido')
   async manejarMarcarLeido(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { id_conversacion: number; id_mensaje: number },
+    @MessageBody() data: MarcarLeidoDto,
   ) {
     const userId = (client as any).userId;
     if (!userId) return;
@@ -217,10 +266,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('escribiendo')
   async manejarEscribiendo(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { id_conversacion: number },
+    @MessageBody() data: EscribiendoDto,
   ) {
     const userId = (client as any).userId;
     if (!userId) return;
+
+    if (this.estaLimitado(userId, 'escribiendo', 10, 10_000)) return;
 
     // Enviar a otros participantes (no a sí mismo)
     const participantes = await this.prisma.chat_participante.findMany({
@@ -240,91 +291,23 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
+  // ⚠️ Deshabilitado a propósito: las reacciones no van en el chat por
+  // ahora. Se dejan los listeners para responder con un error explícito en
+  // vez de dejar al cliente esperando un ack que nunca llega.
   @SubscribeMessage('agregar_reaccion')
-  async manejarAgregarReaccion(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: { id_mensaje: number; emoji: string },
-  ) {
-    const userId = (client as any).userId;
-    if (!userId) return { status: 'error', message: 'No autenticado' };
-
-    try {
-      const reaccion = await this.chatService.agregarReaccion(
-        data.id_mensaje,
-        userId,
-        data.emoji,
-      );
-
-      // Emitir a todos los participantes del chat donde está el mensaje
-      const msg = await this.prisma.chat_mensaje.findUnique({
-        where: { id: this.toBigInt(data.id_mensaje) },
-        select: { id_conversacion: true },
-      });
-
-      if (msg) {
-        const participantes = await this.prisma.chat_participante.findMany({
-          where: { id_conversacion: msg.id_conversacion, activo: true },
-          select: { id_empleado: true },
-        });
-        participantes.forEach((part) => {
-          this.emitirAUsuario(
-            Number(part.id_empleado),
-            'reaccion_agregada',
-            reaccion,
-          );
-        });
-      }
-
-      return { status: 'ok', reaccion };
-    } catch (error: any) {
-      return { status: 'error', message: error.message };
-    }
+  async manejarAgregarReaccion() {
+    return { status: 'error', message: 'Las reacciones no están disponibles' };
   }
 
   @SubscribeMessage('quitar_reaccion')
-  async manejarQuitarReaccion(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: { id_mensaje: number; emoji: string },
-  ) {
-    const userId = (client as any).userId;
-    if (!userId) return { status: 'error', message: 'No autenticado' };
-
-    try {
-      await this.chatService.quitarReaccion(
-        data.id_mensaje,
-        userId,
-        data.emoji,
-      );
-
-      const msg = await this.prisma.chat_mensaje.findUnique({
-        where: { id: this.toBigInt(data.id_mensaje) },
-        select: { id_conversacion: true },
-      });
-
-      if (msg) {
-        const participantes = await this.prisma.chat_participante.findMany({
-          where: { id_conversacion: msg.id_conversacion, activo: true },
-          select: { id_empleado: true },
-        });
-        participantes.forEach((part) => {
-          this.emitirAUsuario(Number(part.id_empleado), 'reaccion_quitada', {
-            id_mensaje: data.id_mensaje,
-            id_empleado: userId,
-            emoji: data.emoji,
-          });
-        });
-      }
-
-      return { status: 'ok' };
-    } catch (error: any) {
-      return { status: 'error', message: error.message };
-    }
+  async manejarQuitarReaccion() {
+    return { status: 'error', message: 'Las reacciones no están disponibles' };
   }
 
   @SubscribeMessage('eliminar_conversacion_para_mi')
   async manejarEliminarConversacionParaMi(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { id_conversacion: number },
+    @MessageBody() data: EliminarConversacionDto,
   ) {
     const userId = (client as any).userId;
     if (!userId) return { status: 'error', message: 'No autenticado' };
@@ -348,7 +331,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('eliminar_conversacion_para_todos')
   async manejarEliminarConversacionParaTodos(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { id_conversacion: number },
+    @MessageBody() data: EliminarConversacionDto,
   ) {
     const userId = (client as any).userId;
     if (!userId) return { status: 'error', message: 'No autenticado' };
@@ -358,10 +341,23 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         data.id_conversacion,
         userId,
       );
-      this.server.emit('conversacion_eliminada', {
-        id_conversacion: data.id_conversacion,
-        paraTodos: true,
+
+      // Ahora es un ocultamiento, no un borrado real: avisamos solo a los
+      // participantes de esa conversación, no a todo el que esté conectado.
+      const participantes = await this.prisma.chat_participante.findMany({
+        where: {
+          id_conversacion: this.toBigInt(data.id_conversacion),
+          activo: true,
+        },
+        select: { id_empleado: true },
       });
+      participantes.forEach((part) => {
+        this.emitirAUsuario(Number(part.id_empleado), 'conversacion_eliminada', {
+          id_conversacion: data.id_conversacion,
+          paraTodos: true,
+        });
+      });
+
       return { status: 'ok' };
     } catch (error: any) {
       return { status: 'error', message: error.message };

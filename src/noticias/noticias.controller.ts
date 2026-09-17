@@ -15,7 +15,7 @@ import { CrearNoticiaDto } from './dto/crear-noticia.dto';
 import { ActualizarNoticiaDto } from './dto/actualizar-noticia.dto';
 import { CrearChisteDto } from './dto/crear-chiste.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { Public } from '../../src/auth/decorators/public.decorator';
+import { Public } from '../auth/decorators/public.decorator';
 
 interface UserPayload {
   id: string;
@@ -25,7 +25,7 @@ interface UserPayload {
 
 @Controller('noticias')
 export class NoticiasController {
-  constructor(private readonly noticiasService: NoticiasService) { }
+  constructor(private readonly noticiasService: NoticiasService) {}
 
   // ==========================================
   // --- NOTICIAS ---

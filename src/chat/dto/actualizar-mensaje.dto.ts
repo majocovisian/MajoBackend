@@ -1,8 +1,15 @@
-import { IsString, IsOptional, IsBoolean, IsDateString } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsBoolean,
+  IsDateString,
+  MaxLength,
+} from 'class-validator';
 
 export class ActualizarMensajeDto {
   @IsString()
   @IsOptional()
+  @MaxLength(5000)
   texto?: string;
 
   @IsBoolean()

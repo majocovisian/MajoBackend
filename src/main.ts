@@ -6,6 +6,7 @@ import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { join } from 'path';
 import { json, urlencoded } from 'express';
+import helmet from 'helmet';
 
 (BigInt.prototype as any).toJSON = function () {
   return this.toString();
@@ -22,6 +23,11 @@ async function bootstrap() {
   app.use(urlencoded({ limit: bodyLimit, extended: true }));
 
   app.use(cookieParser());
+
+  // crossOriginResourcePolicy en 'cross-origin' porque el frontend (otro
+  // origen) carga imágenes/audios de /uploads en <img>/<audio> - el default
+  // de helmet ('same-origin') los bloquearía silenciosamente.
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
   app.set('etag', false);
 
