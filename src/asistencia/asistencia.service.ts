@@ -127,7 +127,7 @@ export class AsistenciaService {
         }
         const horarioSnap = await this.getHorarioVigente(idEmpleado, hoy);
         const configVentana = await this.getConfig();
-        const ventana = configVentana['ventana_entrada_minutos'] ?? 5;
+        const ventana = configVentana['ventana_entrada_minutos'] ?? 10;
         const diaHoy = horarioSnap?.horario_dias?.find(
           (d: any) => d.dia_semana === this.diaSemanaDe(hoy),
         );
@@ -648,7 +648,7 @@ export class AsistenciaService {
       limites: {
         break_min: config['break_limite_minutos'] ?? 15,
         almuerzo_min: config['almuerzo_limite_minutos'] ?? 40,
-        ventana_entrada_min: config['ventana_entrada_minutos'] ?? 5,
+        ventana_entrada_min: config['ventana_entrada_minutos'] ?? 10,
       },
       horarioHoy: dia
         ? {

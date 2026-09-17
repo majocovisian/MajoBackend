@@ -1413,6 +1413,15 @@ export class EstadisticasService {
     }
 
     const diasDelMes = new Date(anio, mes, 0).getDate();
+    const hoyPeru = this.ahoraPeru();
+    const hoyDia = hoyPeru.getUTCDate();
+    const hoyMes = hoyPeru.getUTCMonth() + 1;
+    const hoyAnio = hoyPeru.getUTCFullYear();
+
+    const esMesActual = anio === hoyAnio && mes === hoyMes;
+    // Solo evaluar días hasta la fecha actual si es el mes/año presente
+    const maxDiaEvaluar = esMesActual ? Math.min(diasDelMes, hoyDia) : diasDelMes;
+
     const ranking = empleados.map((empleado) => {
       const empId = empleado.id_empleado.toString();
       const horario = empleado.horario;
@@ -1422,8 +1431,13 @@ export class EstadisticasService {
       let totalTardanzas = 0;
       let totalFaltas = 0;
       let diasLaborables = 0;
+      let puntosBaseMes = 0;
 
-      for (let dia = 1; dia <= diasDelMes; dia++) {
+      // Almacenar historial cronológico de días laborables evaluados
+      const historialLaboral: { dia: number; estado: string; puntos: number; semanaNum: number }[] = [];
+      const semanasLaborales = new Map<number, string[]>();
+
+      for (let dia = 1; dia <= maxDiaEvaluar; dia++) {
         const fecha = new Date(Date.UTC(anio, mes - 1, dia));
         const diaSemana = this.diaSemanaDe(fecha);
         const reglaDia = horario?.horario_dias?.find(
@@ -1440,8 +1454,14 @@ export class EstadisticasService {
           ? (registrosDia.get(fechaKey) ?? [])
           : [];
 
+        const semanaNum = Math.ceil((dia + new Date(Date.UTC(anio, mes - 1, 1)).getUTCDay()) / 7);
+        const listaSemana = semanasLaborales.get(semanaNum) ?? [];
+
         if (registrosDelDia.length === 0) {
           totalFaltas += 1;
+          listaSemana.push('falta');
+          semanasLaborales.set(semanaNum, listaSemana);
+          historialLaboral.push({ dia, estado: 'falta', puntos: 0, semanaNum });
           continue;
         }
 
@@ -1453,18 +1473,141 @@ export class EstadisticasService {
 
         if (!registro?.entrada || !reglaDia?.hora_entrada) {
           totalFaltas += 1;
+          listaSemana.push('falta');
+          semanasLaborales.set(semanaNum, listaSemana);
+          historialLaboral.push({ dia, estado: 'falta', puntos: 0, semanaNum });
           continue;
         }
 
-        const tardanza = this.calcularMinutosTardanza(
-          new Date(registro.entrada).toISOString(),
-          new Date(reglaDia.hora_entrada).toISOString(),
-          config['tolerancia_tardanza_minutos'] ?? 0,  // ✅ Aplicar tolerancia
-        );
+        // Calcular diferencia exacta en minutos (real - esperada)
+        const entradaIso = new Date(registro.entrada).toISOString();
+        const esperadaIso = new Date(reglaDia.hora_entrada).toISOString();
+        const base = entradaIso.slice(0, 10);
+        const tiempoEsperado = esperadaIso.includes('T')
+          ? esperadaIso.split('T')[1]
+          : esperadaIso;
+        const [eh, em] = tiempoEsperado.split(':');
+        const esperada = new Date(`${base}T${eh}:${em}:00Z`);
+        const real = new Date(entradaIso);
+        const diffMin = Math.floor((real.getTime() - esperada.getTime()) / 60000);
 
-        if (tardanza > 0) totalTardanzas += 1;
-        else totalPuntuales += 1;
+        let puntosDia = 0;
+        let estadoDia = 'puntual';
+
+        if (diffMin <= -6) {
+          // 6 a 10 min antes (o más) -> 110 pts
+          puntosDia = 110;
+          estadoDia = 'diamante';
+          totalPuntuales += 1;
+        } else if (diffMin <= -3) {
+          // 3 a 5 min antes -> 105 pts
+          puntosDia = 105;
+          estadoDia = 'oro';
+          totalPuntuales += 1;
+        } else if (diffMin <= -1) {
+          // 1 a 2 min antes -> 102 pts
+          puntosDia = 102;
+          estadoDia = 'plata';
+          totalPuntuales += 1;
+        } else if (diffMin <= 0) {
+          // Hora exacta -> 100 pts
+          puntosDia = 100;
+          estadoDia = 'puntual';
+          totalPuntuales += 1;
+        } else if (diffMin <= 14) {
+          // Tardanza 1 a 14 min -> 80 pts
+          puntosDia = 80;
+          estadoDia = 'tardanza_leve';
+          totalTardanzas += 1;
+        } else if (diffMin <= 29) {
+          // Tardanza 15 a 29 min -> 60 pts
+          puntosDia = 60;
+          estadoDia = 'tardanza_mod';
+          totalTardanzas += 1;
+        } else {
+          // Tardanza 30+ min -> 40 pts
+          puntosDia = 40;
+          estadoDia = 'tardanza_grave';
+          totalTardanzas += 1;
+        }
+
+        puntosBaseMes += puntosDia;
+        listaSemana.push(estadoDia);
+        semanasLaborales.set(semanaNum, listaSemana);
+        historialLaboral.push({ dia, estado: estadoDia, puntos: puntosDia, semanaNum });
       }
+
+      // Evaluar bonos por semanas laborables completas (requiere 0 faltas en esa semana)
+      let bonusRachas = 0;
+
+      for (const [, estados] of semanasLaborales.entries()) {
+        if (estados.length < 5) continue; // Requiere semana laboral completa (5 días)
+        const tieneFaltas = estados.includes('falta');
+        if (tieneFaltas) continue; // Si faltó en la semana, 0 bonos
+
+        const esTodaDiamante = estados.every((e) => e === 'diamante');
+        const esTodaOroODiamante = estados.every((e) => e === 'diamante' || e === 'oro');
+        const esTodaSinTardanza = estados.every((e) => ['diamante', 'oro', 'plata', 'puntual'].includes(e));
+
+        if (esTodaDiamante) {
+          bonusRachas += 30;
+        } else if (esTodaOroODiamante) {
+          bonusRachas += 20;
+        } else if (esTodaSinTardanza) {
+          bonusRachas += 10;
+        }
+      }
+
+      // ─────────────────────────────────────────────────────────────
+      // EVALUAR RACHA ACTIVA VIGENTE (consecutiva desde el último día hacia atrás)
+      // Si el último día o días recientes tienen 'falta' o tardanza grave -> Racha Rota (null)
+      // ─────────────────────────────────────────────────────────────
+      let rachaBadge: 'diamante' | 'oro' | 'plata' | null = null;
+      let rachaTexto: string | null = null;
+
+      if (historialLaboral.length > 0) {
+        let rachaConsecutivaCount = 0;
+        let esRachaDiamanteValida = true;
+        let esRachaOroValida = true;
+        let esRachaPlataValida = true;
+
+        // Recorrer de más reciente a más antiguo
+        for (let i = historialLaboral.length - 1; i >= 0; i--) {
+          const item = historialLaboral[i];
+          if (item.estado === 'falta' || item.estado === 'tardanza_mod' || item.estado === 'tardanza_grave') {
+            // Se rompió la racha consecutiva activa
+            break;
+          }
+
+          rachaConsecutivaCount += 1;
+
+          if (item.estado !== 'diamante') {
+            esRachaDiamanteValida = false;
+          }
+          if (item.estado !== 'diamante' && item.estado !== 'oro') {
+            esRachaOroValida = false;
+          }
+          if (['tardanza_leve', 'tardanza_mod', 'tardanza_grave', 'falta'].includes(item.estado)) {
+            esRachaPlataValida = false;
+          }
+        }
+
+        // Requiere al menos 5 días laborables consecutivos vigentes sin faltas
+        if (rachaConsecutivaCount >= 5) {
+          if (esRachaDiamanteValida) {
+            rachaBadge = 'diamante';
+            rachaTexto = `💎 Racha Diamante (${rachaConsecutivaCount} días)`;
+          } else if (esRachaOroValida) {
+            rachaBadge = 'oro';
+            rachaTexto = `🥇 Racha Oro (${rachaConsecutivaCount} días)`;
+          } else if (esRachaPlataValida) {
+            rachaBadge = 'plata';
+            rachaTexto = `⚡ Racha Plata (${rachaConsecutivaCount} días)`;
+          }
+        }
+      }
+
+      const puntosTotal = puntosBaseMes + bonusRachas;
 
       const porcentajeAsistencia =
         diasLaborables > 0
@@ -1500,6 +1643,11 @@ export class EstadisticasService {
         totalFaltas,
         diasLaborables,
         porcentajeAsistencia,
+        puntosTotal,
+        puntosBaseMes,
+        bonusRachas,
+        rachaBadge,
+        rachaTexto,
         attendance: {
           stats: {
             puntuales: totalPuntuales,
@@ -1507,15 +1655,17 @@ export class EstadisticasService {
             faltas: totalFaltas,
             diasLaborables,
             porcentajeAsistencia,
+            puntosTotal,
           },
         },
-        detalle: `${totalPuntuales} PUNTUALES • ${totalTardanzas} TARDANZAS • ${totalFaltas} FALTAS`,
+        detalle: `${puntosTotal} PTS • ${totalPuntuales} PUNTUALES • ${totalTardanzas} TARDANZAS`,
       };
     });
 
     return this.serializeBigInt(
       ranking.sort(
         (a, b) =>
+          b.puntosTotal - a.puntosTotal ||
           b.porcentajeAsistencia - a.porcentajeAsistencia ||
           b.totalPuntuales - a.totalPuntuales,
       ),
