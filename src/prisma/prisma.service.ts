@@ -31,8 +31,41 @@ export class PrismaService
   async onModuleInit() {
     try {
       await this.$connect();
+      await this.resyncSequences();
     } catch (e: any) {
       console.error('[PrismaService] Error conectando a BD:', e?.message);
+    }
+  }
+
+  async resyncSequences() {
+    try {
+      await this.$executeRawUnsafe(`
+        DO $$
+        DECLARE
+            r RECORD;
+        BEGIN
+            FOR r IN
+                SELECT table_name, column_name, sequence_name
+                FROM (
+                    SELECT
+                        table_name,
+                        column_name,
+                        pg_get_serial_sequence(table_name, column_name) AS sequence_name
+                    FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                ) s
+                WHERE sequence_name IS NOT NULL
+            LOOP
+                EXECUTE format(
+                    'SELECT setval(%L, COALESCE((SELECT MAX(%I) FROM %I), 1))',
+                    r.sequence_name, r.column_name, r.table_name
+                );
+            END LOOP;
+        END $$;
+      `);
+      console.log('[PrismaService] Secuencias de la base de datos resincronizadas automáticamente.');
+    } catch (err: any) {
+      console.warn('[PrismaService] No se pudieron resincronizar las secuencias:', err?.message);
     }
   }
 
