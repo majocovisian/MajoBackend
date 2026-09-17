@@ -77,6 +77,17 @@ export class ChatService {
     );
   }
 
+  /**
+   * ✅ rol de chat_participante (no confundir con el rol de usuario/ADMIN
+   * global): 'creador' = quien creó el grupo, 'admin' = a quien el creador
+   * le otorgó permisos de gestión, 'miembro' = el resto. Tanto creador como
+   * admin pueden editar/agregar/expulsar - SOLO el creador puede borrar el
+   * grupo entero u otorgar/quitar el rol admin a otros.
+   */
+  private puedeGestionarGrupo(rol?: string | null): boolean {
+    return rol === 'creador' || rol === 'admin';
+  }
+
   async crearConversacion(dto: CrearConversacionDto, idCreador: number) {
     if (!dto.participantes || dto.participantes.length === 0) {
       throw new BadRequestException(
@@ -270,7 +281,17 @@ export class ChatService {
 
         return serializarBigInt({
           ...conversacionExistente,
+          // ✅ A diferencia de obtenerConversaciones, acá `resultado`/
+          // `conversacionExistente` solo traen la relación cruda
+          // chat_participante - sin este campo el frontend recibe un
+          // objeto sin `participantes` justo al crear el chat (antes de
+          // que cargarConversaciones() lo reemplace por el bien formado).
+          participantes: conversacionExistente.chat_participante.map((part) =>
+            Number(part.id_empleado),
+          ),
           tiene_admin_en_chat: tieneAdminEnChat,
+          es_admin_grupo: false, // este branch es siempre chat directo
+          es_creador_grupo: false,
         });
       }
     }
@@ -284,7 +305,7 @@ export class ChatService {
         chat_participante: {
           create: participantesUnicos.map((idEmpleado, index) => ({
             id_empleado: this.toBigInt(idEmpleado),
-            rol: dto.tipo === 'grupo' && index === 0 ? 'admin' : 'miembro',
+            rol: dto.tipo === 'grupo' && index === 0 ? 'creador' : 'miembro',
           })),
         },
       },
@@ -336,16 +357,42 @@ export class ChatService {
       }
     }
 
-    const tieneAdminEnChatNuevo = resultado.chat_participante.some(
-      (part) =>
-        Number(part.id_empleado) !== idCreador &&
-        part.usuario &&
-        this.esAdminBloqueante(part.usuario as any),
+    // Igual que en enviarMensaje: el flag solo tiene sentido en chats
+    // directos, un grupo nunca bloquea el input por tener un admin dentro.
+    const tieneAdminEnChatNuevo =
+      dto.tipo === 'directo' &&
+      resultado.chat_participante.some(
+        (part) =>
+          Number(part.id_empleado) !== idCreador &&
+          part.usuario &&
+          this.esAdminBloqueante(part.usuario as any),
+      );
+
+    // El creador de un grupo siempre queda con rol 'creador' (ver el .create
+    // de arriba); en un chat directo su rol siempre es 'miembro'.
+    const miParticipacion = resultado.chat_participante.find(
+      (p) => Number(p.id_empleado) === idCreador,
     );
+    const idCreadorGrupo = resultado.chat_participante.find(
+      (p) => p.rol === 'creador',
+    )?.id_empleado;
+    const adminsGrupo = resultado.chat_participante
+      .filter((p) => p.rol === 'admin')
+      .map((p) => Number(p.id_empleado));
 
     return serializarBigInt({
       ...resultado,
+      participantes: resultado.chat_participante.map((part) =>
+        Number(part.id_empleado),
+      ),
       tiene_admin_en_chat: tieneAdminEnChatNuevo,
+      es_admin_grupo: this.puedeGestionarGrupo(miParticipacion?.rol),
+      es_creador_grupo: miParticipacion?.rol === 'creador',
+      id_creador_grupo:
+        dto.tipo === 'grupo' && idCreadorGrupo
+          ? Number(idCreadorGrupo)
+          : null,
+      admins_grupo: dto.tipo === 'grupo' ? adminsGrupo : [],
     });
   }
 
@@ -468,12 +515,15 @@ export class ChatService {
       // ✅ FLAG CALCULADO EN SERVIDOR: usa el MISMO criterio que enviarMensaje
       // para que el bloqueo del input en frontend nunca se desincronice del
       // backend, y sin depender de listas cargadas lateralmente en el cliente.
-      const tieneAdminEnChat = p.conversacion.chat_participante.some(
-        (part) =>
-          Number(part.id_empleado) !== idEmpleado &&
-          part.usuario &&
-          this.esAdminBloqueante(part.usuario as any),
-      );
+      // Solo aplica a directos - un grupo con un admin adentro no bloquea.
+      const tieneAdminEnChat =
+        p.conversacion.tipo === 'directo' &&
+        p.conversacion.chat_participante.some(
+          (part) =>
+            Number(part.id_empleado) !== idEmpleado &&
+            part.usuario &&
+            this.esAdminBloqueante(part.usuario as any),
+        );
 
       let nombreMostrar = p.conversacion.nombre;
       let fotoMostrar = null;
@@ -530,6 +580,28 @@ export class ChatService {
           ? Number(p.ultimo_mensaje_leido_id)
           : null,
         tiene_admin_en_chat: tieneAdminEnChat, // ✅ NUEVO
+        // `p` es la fila de chat_participante DEL PROPIO usuario que pidió
+        // la lista, así que su `rol` es el rol del usuario actual en este
+        // grupo (no el de otro miembro).
+        es_admin_grupo:
+          p.conversacion.tipo === 'grupo' &&
+          this.puedeGestionarGrupo(p.rol),
+        es_creador_grupo: p.conversacion.tipo === 'grupo' && p.rol === 'creador',
+        id_creador_grupo:
+          p.conversacion.tipo === 'grupo'
+            ? (() => {
+                const creador = p.conversacion.chat_participante.find(
+                  (part) => part.rol === 'creador',
+                );
+                return creador ? Number(creador.id_empleado) : null;
+              })()
+            : null,
+        admins_grupo:
+          p.conversacion.tipo === 'grupo'
+            ? p.conversacion.chat_participante
+                .filter((part) => part.rol === 'admin')
+                .map((part) => Number(part.id_empleado))
+            : [],
       };
     });
   }
@@ -552,46 +624,57 @@ export class ChatService {
       throw new ForbiddenException('No eres participante de esta conversación');
     }
 
-    // ✅ VALIDACIÓN SELECTIVA: Solo bloquea si hay ADMIN en el chat
-    const participantesChat = await this.prisma.chat_participante.findMany({
-      where: { id_conversacion: idConv, activo: true },
-      include: {
-        usuario: {
-          select: {
-            id: true,
-            usuario_detalle: { select: { rol: { select: { nombre: true } } } },
-          },
-        },
-      },
+    // ✅ VALIDACIÓN SELECTIVA: el bloqueo "no puedes hablarle a un admin sin
+    // permiso" es una regla de chats DIRECTOS (hablar 1 a 1 con el admin).
+    // En un GRUPO donde el admin es un miembro más, no tiene sentido
+    // silenciar a todo el resto por su presencia - ahí se habla con el
+    // grupo, no directamente con él, así que el grupo se salta esta regla.
+    const conversacion = await this.prisma.chat_conversacion.findUnique({
+      where: { id: idConv },
+      select: { tipo: true },
     });
 
-    // Verificamos si hay algún ADMINISTRADOR (no Supervisor) distinto al remitente
-    const hayAdminEnChat = participantesChat.some(
-      (p) =>
-        Number(p.id_empleado) !== idRemitente &&
-        p.usuario &&
-        this.esAdminBloqueante(p.usuario as any),
-    );
-
-    if (hayAdminEnChat) {
-      const remitenteData = await this.prisma.usuario.findUnique({
-        where: { id: idRem },
-        select: {
-          permiso_chat_admin: true,
-          usuario_detalle: { select: { rol: { select: { nombre: true } } } },
+    if (conversacion?.tipo === 'directo') {
+      const participantesChat = await this.prisma.chat_participante.findMany({
+        where: { id_conversacion: idConv, activo: true },
+        include: {
+          usuario: {
+            select: {
+              id: true,
+              usuario_detalle: { select: { rol: { select: { nombre: true } } } },
+            },
+          },
         },
       });
 
-      const rolRemitente =
-        remitenteData?.usuario_detalle?.rol?.nombre?.toUpperCase() || '';
-      const esAdminOSupervisor =
-        rolRemitente === 'ADMIN' || rolRemitente === 'SUPERVISOR';
+      // Verificamos si hay algún ADMINISTRADOR (no Supervisor) distinto al remitente
+      const hayAdminEnChat = participantesChat.some(
+        (p) =>
+          Number(p.id_empleado) !== idRemitente &&
+          p.usuario &&
+          this.esAdminBloqueante(p.usuario as any),
+      );
 
-      // ✅ Solo bloqueamos si NO es Admin/Supervisor Y NO tiene permiso explícito
-      if (!esAdminOSupervisor && !remitenteData?.permiso_chat_admin) {
-        throw new ForbiddenException(
-          'No tienes permiso para comunicarte con administradores. Solicita acceso a tu supervisor.',
-        );
+      if (hayAdminEnChat) {
+        const remitenteData = await this.prisma.usuario.findUnique({
+          where: { id: idRem },
+          select: {
+            permiso_chat_admin: true,
+            usuario_detalle: { select: { rol: { select: { nombre: true } } } },
+          },
+        });
+
+        const rolRemitente =
+          remitenteData?.usuario_detalle?.rol?.nombre?.toUpperCase() || '';
+        const esAdminOSupervisor =
+          rolRemitente === 'ADMIN' || rolRemitente === 'SUPERVISOR';
+
+        // ✅ Solo bloqueamos si NO es Admin/Supervisor Y NO tiene permiso explícito
+        if (!esAdminOSupervisor && !remitenteData?.permiso_chat_admin) {
+          throw new ForbiddenException(
+            'No tienes permiso para comunicarte con administradores. Solicita acceso a tu supervisor.',
+          );
+        }
       }
     }
 
@@ -1026,8 +1109,10 @@ export class ChatService {
         id_empleado: this.toBigInt(idEmpleado),
       },
     });
-    if (!participante || participante.rol !== 'admin') {
-      throw new ForbiddenException('Solo el admin del grupo puede editarlo');
+    if (!participante || !this.puedeGestionarGrupo(participante.rol)) {
+      throw new ForbiddenException(
+        'Solo el creador o un admin del grupo puede editarlo',
+      );
     }
     return this.prisma.chat_conversacion.update({
       where: { id: idConv },
@@ -1051,20 +1136,47 @@ export class ChatService {
         id_empleado: this.toBigInt(idEmpleado),
       },
     });
-    if (!participante || participante.rol !== 'admin') {
+    if (!participante || !this.puedeGestionarGrupo(participante.rol)) {
       throw new ForbiddenException(
-        'Solo el admin del grupo puede agregar miembros',
+        'Solo el creador o un admin del grupo puede agregar miembros',
       );
     }
-    const nuevosMiembros = dto.participantes.map((id) => ({
-      id_conversacion: idConv,
-      id_empleado: this.toBigInt(id),
-      rol: 'miembro',
-    }));
-    await this.prisma.chat_participante.createMany({
-      data: nuevosMiembros,
-      skipDuplicates: true,
+    // ⚠️ NO usar createMany({skipDuplicates:true}) acá: si la persona ya
+    // tenía una fila (porque salió o la expulsaron antes), la restricción
+    // única hace que se omita en silencio y nunca se reactiva - parecía
+    // agregada en el momento pero no quedaba guardado (#chat-f5-desaparece).
+    // upsert por cada uno sí reactiva la fila existente o crea una nueva.
+    await Promise.all(
+      dto.participantes.map((id) =>
+        this.prisma.chat_participante.upsert({
+          where: {
+            id_conversacion_id_empleado: {
+              id_conversacion: idConv,
+              id_empleado: this.toBigInt(id),
+            },
+          },
+          update: {
+            activo: true,
+            eliminado_para_mi: false,
+            fecha_eliminacion: null,
+          },
+          create: {
+            id_conversacion: idConv,
+            id_empleado: this.toBigInt(id),
+            rol: 'miembro',
+          },
+        }),
+      ),
+    );
+
+    // ✅ Sin esto, a un miembro agregado no le aparecía la conversación
+    // hasta recargar la página o recibir un mensaje: createMany solo toca
+    // la BD, nadie le avisaba a su sesión (si estaba conectada) que tenía
+    // un chat nuevo para refrescar su lista.
+    dto.participantes.forEach((id) => {
+      this.chatGateway.emitirAgregadoAConversacion(id, idConversacion);
     });
+
     return { status: 'ok' };
   }
 
@@ -1080,14 +1192,71 @@ export class ChatService {
         id_empleado: this.toBigInt(idEmpleado),
       },
     });
-    if (!participante || participante.rol !== 'admin') {
+    if (!participante || !this.puedeGestionarGrupo(participante.rol)) {
       throw new ForbiddenException(
-        'Solo el admin del grupo puede expulsar miembros',
+        'Solo el creador o un admin del grupo puede expulsar miembros',
       );
     }
+
+    const objetivo = await this.prisma.chat_participante.findFirst({
+      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
+    });
+    // ✅ Ni el creador se puede sacar por acá (usa "salir del grupo"), ni un
+    // admin promovido puede expulsar al creador - esa posición no se toca.
+    if (objetivo?.rol === 'creador') {
+      throw new ForbiddenException('No se puede expulsar al creador del grupo');
+    }
+
     await this.prisma.chat_participante.updateMany({
       where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
       data: { activo: false },
+    });
+    return { status: 'ok' };
+  }
+
+  /**
+   * ✅ Solo el creador puede otorgar/quitar el rol "admin" a otro miembro.
+   * El propio creador nunca pasa por acá (ya tiene todos los permisos y
+   * es el único que puede borrar el grupo - eso no se delega).
+   */
+  async otorgarAdminGrupo(
+    idConversacion: number,
+    idMiembro: number,
+    idEmpleado: number,
+    otorgar: boolean,
+  ) {
+    const idConv = this.toBigInt(idConversacion);
+    const solicitante = await this.prisma.chat_participante.findFirst({
+      where: {
+        id_conversacion: idConv,
+        id_empleado: this.toBigInt(idEmpleado),
+      },
+    });
+    if (!solicitante || solicitante.rol !== 'creador') {
+      throw new ForbiddenException(
+        'Solo el creador del grupo puede otorgar o quitar permisos de admin',
+      );
+    }
+
+    const objetivo = await this.prisma.chat_participante.findFirst({
+      where: {
+        id_conversacion: idConv,
+        id_empleado: this.toBigInt(idMiembro),
+        activo: true,
+      },
+    });
+    if (!objetivo) {
+      throw new NotFoundException('Ese usuario no es miembro de este grupo');
+    }
+    if (objetivo.rol === 'creador') {
+      throw new BadRequestException(
+        'El creador del grupo ya tiene todos los permisos',
+      );
+    }
+
+    await this.prisma.chat_participante.updateMany({
+      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
+      data: { rol: otorgar ? 'admin' : 'miembro' },
     });
     return { status: 'ok' };
   }
@@ -1100,6 +1269,62 @@ export class ChatService {
       },
       data: { activo: false },
     });
+    return { status: 'ok' };
+  }
+
+  /**
+   * ✅ Borrado REAL (a diferencia de eliminarConversacionParaMi/ParaTodos,
+   * que solo ocultan): borra el grupo de la base de datos. El cascade de
+   * Prisma se lleva chat_participante, chat_mensaje, chat_adjunto y
+   * chat_reaccion de este grupo; los archivos físicos en uploads/chat no
+   * son parte de la BD así que los borramos aparte (mismo patrón que
+   * borrarMensajesAntiguos).
+   */
+  async eliminarGrupoDefinitivamente(idConversacion: number, idEmpleado: number) {
+    const idConv = this.toBigInt(idConversacion);
+
+    const conversacion = await this.prisma.chat_conversacion.findUnique({
+      where: { id: idConv },
+      select: { tipo: true },
+    });
+    if (!conversacion) throw new NotFoundException('Conversación no encontrada');
+    if (conversacion.tipo !== 'grupo') {
+      throw new BadRequestException(
+        'Solo se pueden eliminar grupos con esta acción',
+      );
+    }
+
+    const participante = await this.prisma.chat_participante.findFirst({
+      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idEmpleado) },
+    });
+    // ⚠️ A propósito NO usa puedeGestionarGrupo: un admin promovido puede
+    // editar/agregar/expulsar, pero borrar el grupo entero es un poder que
+    // el creador nunca delega.
+    if (!participante || participante.rol !== 'creador') {
+      throw new ForbiddenException(
+        'Solo el creador del grupo puede eliminarlo definitivamente',
+      );
+    }
+
+    const [participantesActivos, adjuntos] = await Promise.all([
+      this.prisma.chat_participante.findMany({
+        where: { id_conversacion: idConv, activo: true },
+        select: { id_empleado: true },
+      }),
+      this.prisma.chat_adjunto.findMany({
+        where: { chat_mensaje: { id_conversacion: idConv } },
+        select: { url: true },
+      }),
+    ]);
+
+    await this.prisma.chat_conversacion.delete({ where: { id: idConv } });
+    await this.borrarArchivosAdjuntos(adjuntos.map((a) => a.url));
+
+    this.chatGateway.emitirGrupoEliminado(
+      idConversacion,
+      participantesActivos.map((p) => Number(p.id_empleado)),
+    );
+
     return { status: 'ok' };
   }
 

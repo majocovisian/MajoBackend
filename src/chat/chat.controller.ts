@@ -152,6 +152,16 @@ export class ChatController {
     return this.chatService.agregarMiembrosGrupo(id, dto, user.id_empleado);
   }
 
+  // ✅ Borrado real de la BD (no confundir con eliminarConversacionParaTodos,
+  // que solo oculta). Solo el admin del grupo puede hacerlo.
+  @Delete('grupos/:id')
+  async eliminarGrupo(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.eliminarGrupoDefinitivamente(id, user.id_empleado);
+  }
+
   @Delete('grupos/:id/miembros/:idMiembro')
   async expulsarMiembro(
     @Param('id', ParseIntPipe) id: number,
@@ -171,6 +181,22 @@ export class ChatController {
     @CurrentUser() user: JwtPayload,
   ) {
     return this.chatService.salirDelGrupo(id, user.id_empleado);
+  }
+
+  // ✅ Solo el creador del grupo puede otorgar/quitar el rol admin.
+  @Put('grupos/:id/admin/:idMiembro')
+  async otorgarAdminGrupo(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idMiembro', ParseIntPipe) idMiembro: number,
+    @Body() dto: ConfigurarChatDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.chatService.otorgarAdminGrupo(
+      id,
+      idMiembro,
+      user.id_empleado,
+      dto.valor,
+    );
   }
 
   @Put('conversaciones/:id/fijar')

@@ -382,6 +382,25 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
+  /** Grupo borrado de la BD: avisamos a cada participante para que lo
+   * saquen de su lista igual que un "eliminar para todos" normal. */
+  emitirGrupoEliminado(idConversacion: number, idsEmpleados: number[]) {
+    idsEmpleados.forEach((idEmpleado) => {
+      this.emitirAUsuario(idEmpleado, 'conversacion_eliminada', {
+        id_conversacion: idConversacion,
+        paraTodos: true,
+      });
+    });
+  }
+
+  /** Alguien fue agregado a un grupo: si tiene la app abierta, le avisamos
+   * para que refresque su lista de conversaciones y le aparezca al toque. */
+  emitirAgregadoAConversacion(idEmpleado: number, idConversacion: number) {
+    this.emitirAUsuario(idEmpleado, 'agregado_a_conversacion', {
+      id_conversacion: idConversacion,
+    });
+  }
+
   private toBigInt(value: number | string): bigint {
     return BigInt(Number(value));
   }
