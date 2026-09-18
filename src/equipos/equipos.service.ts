@@ -520,10 +520,12 @@ export class EquiposService {
       }
 
       // 2) DESINTEGRAR: libera empleados y elimina el equipo
-      await this.prisma.$transaction([
-        this.prisma.equipo_miembro.deleteMany({ where: { id_equipo: eq.id } }),
-        this.prisma.equipo.delete({ where: { id: eq.id } }),
-      ]);
+      // ✅ Transacción interactiva en vez del array-batch: mismo resultado,
+      // evita el warning de pg "client is already executing a query".
+      await this.prisma.$transaction(async (tx) => {
+        await tx.equipo_miembro.deleteMany({ where: { id_equipo: eq.id } });
+        await tx.equipo.delete({ where: { id: eq.id } });
+      });
       this.gateway.notificarEquipoEliminado(eq.id.toString());
     }
     return { equiposEliminados: equipos.length };

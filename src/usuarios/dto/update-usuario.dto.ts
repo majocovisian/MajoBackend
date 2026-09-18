@@ -28,7 +28,7 @@ export class UpdateUsuarioDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
-  url_foto_perfil?: string;
+  url_foto_perfil?: string | null;
 
   @IsOptional()
   @IsNumber()

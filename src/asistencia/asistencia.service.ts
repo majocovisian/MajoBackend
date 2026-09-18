@@ -305,9 +305,9 @@ export class AsistenciaService {
 
       if (
         !reg.acepto_extras &&
-        ahora.getTime() >= salidaProg.getTime() + 10 * 60000
+        ahora.getTime() >= salidaProg.getTime() + 60 * 60000
       ) {
-        // ✅ 10 min sin respuesta → salida A LA HORA PROGRAMADA (no cuentan esos 10 min)
+        // ✅ 1 hora sin respuesta → salida A LA HORA PROGRAMADA (no cuentan esos minutos)
         await this.prisma.horario_registro.update({
           where: { id: reg.id },
           data: { salida: salidaProg, salida_automatica: true },

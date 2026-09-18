@@ -233,8 +233,10 @@ export class UsuariosService {
     const bancoData: any = {};
     const practicanteData: any = {};
 
-    if (dto.nombres !== undefined) detalleData.nombres = dto.nombres;
-    if (dto.apellidos !== undefined) detalleData.apellidos = dto.apellidos;
+    if (dto.nombres !== undefined)
+      detalleData.nombres = dto.nombres?.trim().toUpperCase() ?? null;
+    if (dto.apellidos !== undefined)
+      detalleData.apellidos = dto.apellidos?.trim().toUpperCase() ?? null;
     if (dto.fecha_nacimiento !== undefined)
       detalleData.fecha_nacimiento = dto.fecha_nacimiento
         ? new Date(dto.fecha_nacimiento)

@@ -432,6 +432,7 @@ export class ChatService {
                 usuario: {
                   select: {
                     id: true,
+                    ultimo_login: true, // ✅ fallback de "última vez" si nunca se lo vio conectado en esta instancia
                     usuario_detalle: {
                       select: {
                         nombres: true,
@@ -525,6 +526,24 @@ export class ChatService {
             this.esAdminBloqueante(part.usuario as any),
         );
 
+      // ✅ "Última vez conectado" del otro participante (solo directos).
+      // Si está conectado AHORA MISMO devolvemos null: el frontend ya sabe
+      // que está en línea por el propio socket, y publicar aquí un dato
+      // "última conexión" sería directamente falso. Si no está conectado,
+      // preferimos el momento exacto en que se desconectó (si esta misma
+      // instancia del backend lo vio pasar) y solo si nunca lo vimos caemos
+      // al ultimo_login de la BD como aproximación.
+      let otroUltimaConexion: string | null = null;
+      if (p.conversacion.tipo === 'directo' && otroParticipante) {
+        const otroId = Number(otroParticipante.id_empleado);
+        if (!this.chatGateway.estaConectado(otroId)) {
+          const enMemoria = this.chatGateway.obtenerUltimaConexion(otroId);
+          otroUltimaConexion = enMemoria
+            ? enMemoria.toISOString()
+            : (otroParticipante.usuario?.ultimo_login?.toISOString() ?? null);
+        }
+      }
+
       let nombreMostrar = p.conversacion.nombre;
       let fotoMostrar = null;
 
@@ -580,6 +599,7 @@ export class ChatService {
           ? Number(p.ultimo_mensaje_leido_id)
           : null,
         tiene_admin_en_chat: tieneAdminEnChat, // ✅ NUEVO
+        otro_participante_ultimo_login: otroUltimaConexion,
         // `p` es la fila de chat_participante DEL PROPIO usuario que pidió
         // la lista, así que su `rol` es el rol del usuario actual en este
         // grupo (no el de otro miembro).

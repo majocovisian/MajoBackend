@@ -377,6 +377,10 @@ export class EmpleadosService {
   }
 
   async crearDirecto(dto: any, creadoPor: string | null = null) {
+    dto.nombres = (dto.nombres || '').trim().toUpperCase();
+    dto.apellidos = (dto.apellidos || '').trim().toUpperCase();
+    dto.usuarioRed = (dto.usuarioRed || '').trim().toUpperCase();
+
     if (!dto.usuarioRed || !dto.nombres || !dto.apellidos)
       throw new BadRequestException(
         'usuarioRed, nombres y apellidos son obligatorios',

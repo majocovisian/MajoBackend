@@ -1239,12 +1239,16 @@ export class EstadisticasService {
       new Date(
         `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
       );
-    await this.prisma.$transaction([
-      this.prisma.horario_registro.delete({ where: { id: idBigInt } }),
-      this.prisma.reporte_diario_empleado.deleteMany({
+    // ✅ Transacción interactiva en vez del array-batch: mismo resultado,
+    // evita el warning de pg "client is already executing a query" que
+    // puede salir cuando el adapter manda varias sentencias del batch
+    // seguidas por la misma conexión reservada.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.horario_registro.delete({ where: { id: idBigInt } });
+      await tx.reporte_diario_empleado.deleteMany({
         where: { id_empleado: registro.id_empleado, fecha: fechaEfectiva },
-      }),
-    ]);
+      });
+    });
     this.gateway.notificarRegistroEliminado({
       id: registroId,
       id_empleado: registro.id_empleado.toString(),

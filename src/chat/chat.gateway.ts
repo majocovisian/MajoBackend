@@ -57,6 +57,17 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   // metiendo eventos en loop.
   private readonly historialEventos = new Map<string, number[]>();
 
+  // Presencia en memoria (mismo criterio que el rate limiting: no sirve
+  // multi-instancia, pero es lo consistente con el resto del gateway).
+  // idEmpleado -> ids de sockets abiertos (varias pestañas/dispositivos
+  // cuentan como un solo usuario "en línea").
+  private readonly usuariosConectados = new Map<number, Set<string>>();
+  // idEmpleado -> última vez que se quedó sin sockets abiertos. Fallback
+  // para "visto por última vez" cuando el usuario está offline y no se ha
+  // reconectado desde que arrancó esta instancia (ahí el frontend cae a
+  // ultimo_login).
+  private readonly ultimaConexion = new Map<number, Date>();
+
   constructor(
     private jwtService: JwtService,
     @Inject(forwardRef(() => ChatService))
@@ -91,6 +102,30 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // Guardar ID en datos del socket para uso posterior
       (client as any).userId = idEmpleado;
 
+      // Presencia: registrar este socket como una pestaña/dispositivo más
+      // de idEmpleado. Si ya tenía otras pestañas abiertas no es una nueva
+      // conexión desde cero, así que no volvemos a avisar "se conectó".
+      const yaEstabaConectado = this.usuariosConectados.has(idEmpleado);
+      if (!yaEstabaConectado) {
+        this.usuariosConectados.set(idEmpleado, new Set());
+      }
+      this.usuariosConectados.get(idEmpleado)!.add(client.id);
+      this.ultimaConexion.delete(idEmpleado);
+
+      // Snapshot inicial SOLO para el cliente que se acaba de conectar: sin
+      // esto, quien abre el chat no ve en línea a nadie que ya estuviera
+      // conectado antes, porque "usuario_conectado" ya se emitió en el
+      // pasado y este cliente no estaba para recibirlo.
+      client.emit('usuarios_en_linea_inicial', {
+        ids: Array.from(this.usuariosConectados.keys()).filter(
+          (id) => id !== idEmpleado,
+        ),
+      });
+
+      if (!yaEstabaConectado) {
+        this.server.emit('usuario_conectado', { idEmpleado });
+      }
+
       this.logger.log(`Usuario ${idEmpleado} autenticado y conectado a user_${idEmpleado}`);
     } catch (error: unknown) {
       const errorName = error instanceof Error ? error.name : '';
@@ -104,8 +139,27 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   handleDisconnect(client: Socket) {
-    this.historialEventos.delete(`${(client as any).userId}`);
+    const idEmpleado = (client as any).userId;
+    this.historialEventos.delete(`${idEmpleado}`);
     this.logger.log(`Cliente desconectado: ${client.id}`);
+
+    if (!idEmpleado) return;
+
+    const sockets = this.usuariosConectados.get(idEmpleado);
+    if (!sockets) return;
+    sockets.delete(client.id);
+
+    // Solo avisamos "se desconectó" cuando cerró la ÚLTIMA pestaña/sesión
+    // activa - si todavía tiene otra abierta, para el resto sigue en línea.
+    if (sockets.size === 0) {
+      this.usuariosConectados.delete(idEmpleado);
+      const ahora = new Date();
+      this.ultimaConexion.set(idEmpleado, ahora);
+      this.server.emit('usuario_desconectado', {
+        idEmpleado,
+        ultimaConexion: ahora.toISOString(),
+      });
+    }
   }
 
   /**
@@ -399,6 +453,18 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.emitirAUsuario(idEmpleado, 'agregado_a_conversacion', {
       id_conversacion: idConversacion,
     });
+  }
+
+  /** true si el usuario tiene al menos un socket abierto ahora mismo. */
+  estaConectado(idEmpleado: number): boolean {
+    return this.usuariosConectados.has(idEmpleado);
+  }
+
+  /** Última vez que se quedó sin sockets abiertos desde que esta instancia
+   * arrancó. null si nunca se desconectó estando esta instancia arriba (el
+   * llamador debe caer a `ultimo_login` de la BD como aproximación). */
+  obtenerUltimaConexion(idEmpleado: number): Date | null {
+    return this.ultimaConexion.get(idEmpleado) ?? null;
   }
 
   private toBigInt(value: number | string): bigint {

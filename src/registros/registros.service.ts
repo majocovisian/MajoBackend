@@ -94,6 +94,10 @@ export class RegistrosService {
   }
 
   async registrar(dto: any) {
+    dto.nombres = (dto.nombres || '').trim().toUpperCase();
+    dto.apellidos = (dto.apellidos || '').trim().toUpperCase();
+    dto.usuarioRed = (dto.usuarioRed || '').trim().toUpperCase();
+
     const vigente = await this.leerCodigo();
     if (
       !vigente ||
@@ -202,17 +206,19 @@ export class RegistrosService {
     if (!(await this.prisma.usuario.findUnique({ where: { id: bid } })))
       throw new NotFoundException('Usuario no encontrado');
 
-    await this.prisma.$transaction([
-      this.prisma.usuario_hijo.deleteMany({ where: { id_empleado: bid } }),
-      this.prisma.usuario_practicante.deleteMany({
-        where: { id_empleado: bid },
-      }),
-      this.prisma.usuario_banco.deleteMany({ where: { id_empleado: bid } }),
-      this.prisma.usuario_contacto.deleteMany({ where: { id_empleado: bid } }),
-      this.prisma.usuario_identidad.deleteMany({ where: { id_empleado: bid } }),
-      this.prisma.usuario_detalle.deleteMany({ where: { id_empleado: bid } }),
-      this.prisma.usuario.delete({ where: { id: bid } }),
-    ]);
+    // ✅ Transacción interactiva en vez del array-batch: mismo resultado,
+    // pero evita que Prisma dispare varias sentencias seguidas sobre la
+    // misma conexión reservada (fuente típica del warning de pg "client is
+    // already executing a query").
+    await this.prisma.$transaction(async (tx) => {
+      await tx.usuario_hijo.deleteMany({ where: { id_empleado: bid } });
+      await tx.usuario_practicante.deleteMany({ where: { id_empleado: bid } });
+      await tx.usuario_banco.deleteMany({ where: { id_empleado: bid } });
+      await tx.usuario_contacto.deleteMany({ where: { id_empleado: bid } });
+      await tx.usuario_identidad.deleteMany({ where: { id_empleado: bid } });
+      await tx.usuario_detalle.deleteMany({ where: { id_empleado: bid } });
+      await tx.usuario.delete({ where: { id: bid } });
+    });
 
     this.gateway.notificar('solicitudes_cambio', {});
     this.gateway.notificar('empleados_cambio', { action: 'borrado' });
