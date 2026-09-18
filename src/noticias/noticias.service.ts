@@ -29,6 +29,10 @@ export class NoticiasService {
         private readonly notificacionesGateway: NotificacionesGateway,
     ) { }
 
+    private get db(): any {
+        return this.prisma;
+    }
+
     // ==========================================
     // --- MÉTODOS PRIVADOS AUXILIARES ---
     // ==========================================
@@ -53,7 +57,9 @@ export class NoticiasService {
     }
 
     private normalizeRol(rol?: string): string {
-        return rol?.toLowerCase().trim() || '';
+        const lower = rol?.toLowerCase().trim() || '';
+        if (lower.includes('admin') || lower.includes('administrador')) return 'admin';
+        return lower;
     }
 
     private parseId(id: string): bigint {
@@ -77,6 +83,64 @@ export class NoticiasService {
         throw error;
     }
 
+    private async ensureUsuarioDetalle(usuarioId: bigint) {
+        let detalle = await this.db.usuario_detalle.findUnique({
+            where: { id_empleado: usuarioId },
+        });
+
+        if (!detalle) {
+            const userObj = await this.db.usuario.findUnique({
+                where: { id: usuarioId },
+            });
+            if (!userObj) {
+                throw new NotFoundException('Usuario no encontrado');
+            }
+            const primerRol = await this.db.rol.findFirst();
+            if (!primerRol) {
+                throw new BadRequestException('No existe un rol configurado en la base de datos');
+            }
+            detalle = await this.db.usuario_detalle.create({
+                data: {
+                    usuario: { connect: { id: usuarioId } },
+                    nombres: userObj.usuario || 'Usuario',
+                    apellidos: '',
+                    rol: { connect: { id: primerRol.id } },
+                },
+            });
+        }
+        return detalle;
+    }
+
+    private formatChiste(chiste: any, miReaccion: string | null = null) {
+        const nombres = chiste.usuarioDetalle?.nombres;
+        const apellidos = chiste.usuarioDetalle?.apellidos || '';
+        const author = nombres ? `${nombres} ${apellidos}`.trim() : 'Usuario';
+        const initials = nombres
+            ? nombres
+                .split(' ')
+                .map((n: string) => n[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase()
+            : 'U';
+
+        const totalComentarios = chiste.comentarios?.length ?? chiste._count?.comentarios ?? 0;
+
+        const base = this.serializeBigInt(chiste) as Record<string, unknown>;
+        delete base.comentarios;
+        delete base._count;
+        delete base.usuarioDetalle;
+
+        return {
+            ...base,
+            author,
+            initials,
+            photo: chiste.usuarioDetalle?.url_foto_perfil || null,
+            totalComentarios,
+            miReaccion,
+        };
+    }
+
     // ==========================================
     // --- NOTICIAS ---
     // ==========================================
@@ -86,7 +150,7 @@ export class NoticiasService {
             const inicioHoy = new Date();
             inicioHoy.setHours(0, 0, 0, 0);
 
-            const noticias = await this.prisma.noticia.findMany({
+            const noticias = await this.db.noticia.findMany({
                 where: {
                     activa: true,
                     OR: [
@@ -112,7 +176,7 @@ export class NoticiasService {
 
         try {
             const { fechaVencimiento, ...restoDto } = dto;
-            const nuevaNoticia = await this.prisma.noticia.create({
+            const nuevaNoticia = await this.db.noticia.create({
                 data: {
                     ...restoDto,
                     fechaVencimiento: fechaVencimiento
@@ -152,14 +216,14 @@ export class NoticiasService {
         }
 
         try {
-            const dataToUpdate: Prisma.noticiaUpdateInput = { ...dto };
+            const dataToUpdate: any = { ...dto };
             if (dto.fechaVencimiento !== undefined) {
                 dataToUpdate.fechaVencimiento = dto.fechaVencimiento
                     ? new Date(dto.fechaVencimiento)
                     : null;
             }
 
-            const actualizada = await this.prisma.noticia.update({
+            const actualizada = await this.db.noticia.update({
                 where: { id: this.parseId(id) },
                 data: dataToUpdate,
             });
@@ -179,7 +243,7 @@ export class NoticiasService {
         }
 
         try {
-            await this.prisma.noticia.delete({
+            await this.db.noticia.delete({
                 where: { id: this.parseId(id) },
             });
             this.logger.log(`Noticia eliminada: ${id}`);
@@ -197,7 +261,7 @@ export class NoticiasService {
         try {
             const idEmpleado = BigInt(idUsuarioRaw);
 
-            const notificaciones = await this.prisma.notificacion.findMany({
+            const notificaciones = await this.db.notificacion.findMany({
                 where: {
                     id_empleado: idEmpleado,
                 },
@@ -218,7 +282,7 @@ export class NoticiasService {
         try {
             const idEmpleado = BigInt(idUsuarioRaw);
 
-            const count = await this.prisma.notificacion.count({
+            const count = await this.db.notificacion.count({
                 where: {
                     id_empleado: idEmpleado,
                     leida: false,
@@ -237,7 +301,7 @@ export class NoticiasService {
         idUsuarioRaw: string | bigint,
     ) {
         try {
-            await this.prisma.notificacion.update({
+            await this.db.notificacion.update({
                 where: {
                     id: this.parseId(notificacionId),
                     id_empleado: BigInt(idUsuarioRaw),
@@ -259,7 +323,7 @@ export class NoticiasService {
     private async limpiarChistesExpirados() {
         try {
             const hace2Dias = new Date(Date.now() - 48 * 60 * 60 * 1000);
-            await this.prisma.chiste.deleteMany({
+            await this.db.chiste.deleteMany({
                 where: {
                     estado: 'pendiente',
                     createdAt: { lt: hace2Dias },
@@ -278,7 +342,7 @@ export class NoticiasService {
             const rol = this.normalizeRol(rolRaw);
 
             // Chistes aprobados dentro de los últimos 7 días (o desocultables para admin)
-            const whereClause: Prisma.chisteWhereInput = rol === 'admin'
+            const whereClause: any = rol === 'admin'
                 ? {
                     OR: [
                         { estado: 'aprobado' },
@@ -294,13 +358,11 @@ export class NoticiasService {
                     ],
                 };
 
-            const chistes = await this.prisma.chiste.findMany({
+            const chistes = await this.db.chiste.findMany({
                 where: whereClause,
                 include: {
                     usuarioDetalle: true,
-                    _count: {
-                        select: { comentarios: true },
-                    },
+                    comentarios: { select: { id: true } },
                 },
                 orderBy: { id: 'desc' },
             });
@@ -314,68 +376,48 @@ export class NoticiasService {
                 }
             }
 
-            // Si hay usuario autenticado, buscar su reaccion en cada chiste
+            // Si hay usuario autenticado, buscar su reacción en cada chiste
             let reaccionesUsuarioMap = new Map<string, string>();
             if (usuarioId && chistes.length > 0) {
-                const idsChistes = chistes.map((c) => c.id);
-                const reacciones = await this.prisma.chiste_reaccion.findMany({
+                const idsChistes = chistes.map((c: any) => c.id);
+                const reacciones = await this.db.chiste_reaccion.findMany({
                     where: {
                         id_empleado: usuarioId,
                         id_chiste: { in: idsChistes },
                     },
                 });
-                reacciones.forEach((r) => {
+                reacciones.forEach((r: any) => {
                     reaccionesUsuarioMap.set(r.id_chiste.toString(), r.tipo);
                 });
             }
 
-            const chistesFormateados = chistes.map((chiste) => {
-                const authorName = chiste.usuarioDetalle?.nombres
-                    ? `${chiste.usuarioDetalle.nombres} ${chiste.usuarioDetalle.apellidos || ''}`.trim()
-                    : 'Usuario';
-                const initials = chiste.usuarioDetalle?.nombres
-                    ? chiste.usuarioDetalle.nombres
-                        .split(' ')
-                        .map((n) => n[0])
-                        .join('')
-                        .slice(0, 2)
-                        .toUpperCase()
-                    : 'U';
-
-                return {
-                    ...this.serializeBigInt(chiste) as Record<string, unknown>,
-                    author: authorName,
-                    initials,
-                    photo: chiste.usuarioDetalle?.url_foto_perfil || null,
-                    totalComentarios: chiste._count.comentarios,
-                    miReaccion: reaccionesUsuarioMap.get(chiste.id.toString()) || null,
-                };
-            });
+            const chistesFormateados = chistes.map((chiste: any) =>
+                this.formatChiste(
+                    chiste,
+                    reaccionesUsuarioMap.get(chiste.id.toString()) || null,
+                ),
+            );
 
             // Chiste pendiente propio (si el usuario subió uno recientemente)
             let miChistePendiente: Record<string, unknown> | null = null;
             if (usuarioId) {
-                const pendiente = await this.prisma.chiste.findFirst({
+                const pendiente = await this.db.chiste.findFirst({
                     where: {
                         id_empleado: usuarioId,
                         estado: 'pendiente',
                     },
-                    include: { usuarioDetalle: true },
+                    include: { usuarioDetalle: true, comentarios: { select: { id: true } } },
                     orderBy: { id: 'desc' },
                 });
                 if (pendiente) {
-                    miChistePendiente = this.serializeBigInt({
-                        ...pendiente,
-                        author: `${pendiente.usuarioDetalle?.nombres || ''} ${pendiente.usuarioDetalle?.apellidos || ''}`.trim(),
-                        photo: pendiente.usuarioDetalle?.url_foto_perfil || null,
-                    }) as Record<string, unknown>;
+                    miChistePendiente = this.formatChiste(pendiente);
                 }
             }
 
             // Conteo de solicitudes pendientes para admin
             let solicitudesPendientesCount = 0;
             if (rol === 'admin') {
-                solicitudesPendientesCount = await this.prisma.chiste.count({
+                solicitudesPendientesCount = await this.db.chiste.count({
                     where: { estado: 'pendiente' },
                 });
             }
@@ -403,13 +445,7 @@ export class NoticiasService {
             throw new BadRequestException('El usuario no es válido');
         }
 
-        const usuarioExiste = await this.prisma.usuario_detalle.findUnique({
-            where: { id_empleado: usuarioId },
-        });
-
-        if (!usuarioExiste) {
-            throw new NotFoundException('Usuario no encontrado');
-        }
+        await this.ensureUsuarioDetalle(usuarioId);
 
         const rol = this.normalizeRol(rolRaw);
         let estado: EstadoChiste = 'pendiente';
@@ -432,7 +468,7 @@ export class NoticiasService {
         }
 
         try {
-            const nuevoChiste = await this.prisma.chiste.create({
+            const nuevoChiste = await this.db.chiste.create({
                 data: {
                     text: dto.text,
                     rolAutor: rol,
@@ -443,14 +479,10 @@ export class NoticiasService {
                         connect: { id_empleado: usuarioId },
                     },
                 },
-                include: { usuarioDetalle: true },
+                include: { usuarioDetalle: true, comentarios: { select: { id: true } } },
             });
 
-            const serializado = {
-                ...this.serializeBigInt(nuevoChiste) as Record<string, unknown>,
-                author: `${nuevoChiste.usuarioDetalle?.nombres || ''} ${nuevoChiste.usuarioDetalle?.apellidos || ''}`.trim(),
-                photo: nuevoChiste.usuarioDetalle?.url_foto_perfil || null,
-            };
+            const serializado = this.formatChiste(nuevoChiste);
 
             this.notificacionesGateway.emitChisteCreado(serializado);
             this.logger.log(`Chiste creado por usuario ${usuarioId}: ${nuevoChiste.id}`);
@@ -465,7 +497,7 @@ export class NoticiasService {
         const usuarioId = BigInt(idUsuarioRaw);
         const chisteId = this.parseId(id);
 
-        const chiste = await this.prisma.chiste.findUnique({
+        const chiste = await this.db.chiste.findUnique({
             where: { id: chisteId },
         });
 
@@ -477,7 +509,7 @@ export class NoticiasService {
             throw new BadRequestException('Solo se pueden cancelar chistes pendientes de aprobación');
         }
 
-        await this.prisma.chiste.delete({ where: { id: chisteId } });
+        await this.db.chiste.delete({ where: { id: chisteId } });
         this.notificacionesGateway.emitChisteEliminado({ id, id_empleado: usuarioId.toString() });
         return { message: 'Chiste cancelado correctamente' };
     }
@@ -489,17 +521,13 @@ export class NoticiasService {
 
         await this.limpiarChistesExpirados();
 
-        const solicitudes = await this.prisma.chiste.findMany({
+        const solicitudes = await this.db.chiste.findMany({
             where: { estado: 'pendiente' },
-            include: { usuarioDetalle: true },
+            include: { usuarioDetalle: true, comentarios: { select: { id: true } } },
             orderBy: { id: 'desc' },
         });
 
-        const formateadas = solicitudes.map((chiste) => ({
-            ...this.serializeBigInt(chiste) as Record<string, unknown>,
-            author: `${chiste.usuarioDetalle?.nombres || ''} ${chiste.usuarioDetalle?.apellidos || ''}`.trim(),
-            photo: chiste.usuarioDetalle?.url_foto_perfil || null,
-        }));
+        const formateadas = solicitudes.map((chiste: any) => this.formatChiste(chiste));
 
         return {
             solicitudes: formateadas,
@@ -519,27 +547,26 @@ export class NoticiasService {
         const chisteId = this.parseId(id);
 
         try {
-            const dataUpdate: Prisma.chisteUpdateInput = {
-                estado: estado === 'oculto' ? undefined : estado,
-                oculto: estado === 'oculto' ? true : false,
+            const dataUpdate: any = {
+                oculto: estado === 'oculto',
                 motivoRevision: estado === 'rechazado' ? 'Rechazado por administración.' : null,
             };
+
+            if (estado !== 'oculto') {
+                dataUpdate.estado = estado;
+            }
 
             if (estado === 'aprobado') {
                 dataUpdate.fechaAprobacion = new Date();
             }
 
-            const chisteActualizado = await this.prisma.chiste.update({
+            const chisteActualizado = await this.db.chiste.update({
                 where: { id: chisteId },
                 data: dataUpdate,
-                include: { usuarioDetalle: true },
+                include: { usuarioDetalle: true, comentarios: { select: { id: true } } },
             });
 
-            const serializado = {
-                ...this.serializeBigInt(chisteActualizado) as Record<string, unknown>,
-                author: `${chisteActualizado.usuarioDetalle?.nombres || ''} ${chisteActualizado.usuarioDetalle?.apellidos || ''}`.trim(),
-                photo: chisteActualizado.usuarioDetalle?.url_foto_perfil || null,
-            };
+            const serializado = this.formatChiste(chisteActualizado);
 
             this.notificacionesGateway.emitChisteEstadoCambiado(serializado);
             this.logger.log(`Chiste ${id} cambiado a estado: ${estado}`);
@@ -557,12 +584,14 @@ export class NoticiasService {
         const usuarioId = BigInt(idUsuarioRaw);
         const chisteId = this.parseId(id);
 
-        const chiste = await this.prisma.chiste.findUnique({
+        await this.ensureUsuarioDetalle(usuarioId);
+
+        const chiste = await this.db.chiste.findUnique({
             where: { id: chisteId },
         });
         if (!chiste) throw new NotFoundException('Chiste no encontrado');
 
-        const reaccionExistente = await this.prisma.chiste_reaccion.findUnique({
+        const reaccionExistente = await this.db.chiste_reaccion.findUnique({
             where: {
                 id_chiste_id_empleado: {
                     id_chiste: chisteId,
@@ -571,57 +600,54 @@ export class NoticiasService {
             },
         });
 
-        let likes = chiste.likes;
-        let dislikes = chiste.dislikes;
         let nuevaReaccion: string | null = tipo;
 
         if (reaccionExistente) {
             if (reaccionExistente.tipo === tipo) {
-                // Quitar reacción
-                await this.prisma.chiste_reaccion.delete({
+                // Quitar reacción del usuario
+                await this.db.chiste_reaccion.delete({
                     where: { id: reaccionExistente.id },
                 });
-                if (tipo === 'like') likes = Math.max(0, likes - 1);
-                else dislikes = Math.max(0, dislikes - 1);
                 nuevaReaccion = null;
             } else {
                 // Cambiar tipo de reacción (de like a dislike o viceversa)
-                await this.prisma.chiste_reaccion.update({
+                await this.db.chiste_reaccion.update({
                     where: { id: reaccionExistente.id },
                     data: { tipo },
                 });
-                if (tipo === 'like') {
-                    likes += 1;
-                    dislikes = Math.max(0, dislikes - 1);
-                } else {
-                    dislikes += 1;
-                    likes = Math.max(0, dislikes - 1);
-                }
             }
         } else {
             // Crear nueva reacción
-            await this.prisma.chiste_reaccion.create({
+            await this.db.chiste_reaccion.create({
                 data: {
                     id_chiste: chisteId,
                     id_empleado: usuarioId,
                     tipo,
                 },
             });
-            if (tipo === 'like') likes += 1;
-            else dislikes += 1;
         }
 
-        const actualizado = await this.prisma.chiste.update({
+        // Conteo exacto (Ground Truth) desde la tabla de reacciones
+        const totalLikes = await this.db.chiste_reaccion.count({
+            where: { id_chiste: chisteId, tipo: 'like' },
+        });
+        const totalDislikes = await this.db.chiste_reaccion.count({
+            where: { id_chiste: chisteId, tipo: 'dislike' },
+        });
+
+        const actualizado = await this.db.chiste.update({
             where: { id: chisteId },
-            data: { likes, dislikes },
+            data: { likes: totalLikes, dislikes: totalDislikes },
         });
 
         const resultPayload = {
             id: actualizado.id.toString(),
-            likes: actualizado.likes,
-            dislikes: actualizado.dislikes,
+            id_chiste: actualizado.id.toString(),
+            likes: totalLikes,
+            dislikes: totalDislikes,
             id_empleado: usuarioId.toString(),
             tipo: nuevaReaccion,
+            miReaccion: nuevaReaccion,
         };
 
         this.notificacionesGateway.emitChisteReaccionado(resultPayload);
@@ -630,17 +656,27 @@ export class NoticiasService {
 
     async getComentariosChiste(id: string) {
         const chisteId = this.parseId(id);
-        const comentarios = await this.prisma.chiste_comentario.findMany({
+        const comentarios = await this.db.chiste_comentario.findMany({
             where: { id_chiste: chisteId },
             include: { usuario: true },
             orderBy: { createdAt: 'asc' },
         });
 
-        const formateados = comentarios.map((c) => ({
-            ...this.serializeBigInt(c) as Record<string, unknown>,
-            author: `${c.usuario?.nombres || ''} ${c.usuario?.apellidos || ''}`.trim(),
-            photo: c.usuario?.url_foto_perfil || null,
-        }));
+        const formateados = comentarios.map((c: any) => {
+            const nombres = c.usuario?.nombres;
+            const apellidos = c.usuario?.apellidos || '';
+            const author = nombres ? `${nombres} ${apellidos}`.trim() : 'Usuario';
+            const initials = nombres
+                ? nombres.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
+                : 'U';
+
+            return {
+                ...this.serializeBigInt(c) as Record<string, unknown>,
+                author,
+                initials,
+                photo: c.usuario?.url_foto_perfil || null,
+            };
+        });
 
         return formateados;
     }
@@ -657,12 +693,14 @@ export class NoticiasService {
         const usuarioId = BigInt(idUsuarioRaw);
         const chisteId = this.parseId(id);
 
-        const chiste = await this.prisma.chiste.findUnique({
+        await this.ensureUsuarioDetalle(usuarioId);
+
+        const chiste = await this.db.chiste.findUnique({
             where: { id: chisteId },
         });
         if (!chiste) throw new NotFoundException('Chiste no encontrado');
 
-        const nuevoComentario = await this.prisma.chiste_comentario.create({
+        const nuevoComentario = await this.db.chiste_comentario.create({
             data: {
                 id_chiste: chisteId,
                 id_empleado: usuarioId,
@@ -671,9 +709,17 @@ export class NoticiasService {
             include: { usuario: true },
         });
 
+        const nombres = nuevoComentario.usuario?.nombres;
+        const apellidos = nuevoComentario.usuario?.apellidos || '';
+        const author = nombres ? `${nombres} ${apellidos}`.trim() : 'Usuario';
+        const initials = nombres
+            ? nombres.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
+            : 'U';
+
         const formateado = {
             ...this.serializeBigInt(nuevoComentario) as Record<string, unknown>,
-            author: `${nuevoComentario.usuario?.nombres || ''} ${nuevoComentario.usuario?.apellidos || ''}`.trim(),
+            author,
+            initials,
             photo: nuevoComentario.usuario?.url_foto_perfil || null,
         };
 
@@ -687,7 +733,7 @@ export class NoticiasService {
 
     async findCumpleanos() {
         try {
-            const rawCumpleanos = await this.prisma.usuario_detalle.findMany({
+            const rawCumpleanos = await this.db.usuario_detalle.findMany({
                 where: {
                     fecha_nacimiento: {
                         not: null,
@@ -712,7 +758,7 @@ export class NoticiasService {
                 },
             });
 
-            const cumpleanos = rawCumpleanos.filter((emp) => {
+            const cumpleanos = rawCumpleanos.filter((emp: any) => {
                 const estado = (emp.usuario?.estado ?? '')
                     .toString()
                     .trim()
@@ -721,7 +767,7 @@ export class NoticiasService {
                 return true;
             });
 
-            const formatted = cumpleanos.map((emp) => {
+            const formatted = cumpleanos.map((emp: any) => {
                 const fechaNacimiento = emp.fecha_nacimiento
                     ? emp.fecha_nacimiento.toISOString().split('T')[0]
                     : null;
@@ -755,9 +801,10 @@ export class NoticiasService {
         }
 
         try {
-            await this.prisma.chiste.delete({
+            await this.db.chiste.delete({
                 where: { id: this.parseId(id) },
             });
+            this.notificacionesGateway.emitChisteEliminado({ id });
             this.logger.log(`Chiste eliminado: ${id}`);
             return { message: 'Chiste eliminado correctamente' };
         } catch (error) {
@@ -773,7 +820,8 @@ export class NoticiasService {
         }
 
         try {
-            await this.prisma.chiste.deleteMany({});
+            await this.db.chiste.deleteMany({});
+            this.notificacionesGateway.emitChisteEliminado({ id: 'all' });
             this.logger.log('Todos los chistes han sido eliminados');
             return {
                 message: 'Todos los chistes han sido eliminados para el nuevo mes',
