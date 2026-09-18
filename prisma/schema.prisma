@@ -695,7 +695,9 @@ model usuario_detalle {
   rol              rol            @relation(fields: [id_rol], references: [id], onUpdate: NoAction, map: "fk_detalle_rol")
   tipo_empleado    tipo_empleado? @relation(fields: [id_tipo_empleado], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_detalle_tipo_empleado")
   usuario          usuario        @relation(fields: [id_empleado], references: [id], onUpdate: NoAction, map: "fk_detalle_usuario")
-  chistes          chiste[]
+  chistes             chiste[]
+  chistes_comentarios chiste_comentario[]
+  chistes_reacciones  chiste_reaccion[]
 
   @@index([apellidos], map: "idx_usuario_detalle_apellidos")
   @@index([id_campana], map: "idx_usuario_detalle_campana")
@@ -911,16 +913,42 @@ model noticia {
 }
 
 model chiste {
-  id             BigInt          @id @default(autoincrement())
-  text           String          @db.Text
-  id_empleado    BigInt
-  rolAutor       String
-  estado         String
-  motivoRevision String?         @db.Text
-  likes          Int             @default(0)
-  dislikes       Int             @default(0)
-  createdAt      DateTime        @default(now())
-  usuarioDetalle usuario_detalle @relation(fields: [id_empleado], references: [id_empleado])
+  id              BigInt              @id @default(autoincrement())
+  text            String              @db.Text
+  id_empleado     BigInt
+  rolAutor        String
+  estado          String
+  motivoRevision  String?             @db.Text
+  likes           Int                 @default(0)
+  dislikes        Int                 @default(0)
+  oculto          Boolean             @default(false)
+  fechaAprobacion DateTime?
+  createdAt       DateTime            @default(now())
+  usuarioDetalle  usuario_detalle     @relation(fields: [id_empleado], references: [id_empleado])
+  comentarios     chiste_comentario[]
+  reacciones      chiste_reaccion[]
+}
+
+model chiste_comentario {
+  id          BigInt          @id @default(autoincrement())
+  id_chiste   BigInt
+  id_empleado BigInt
+  comentario  String          @db.Text
+  createdAt   DateTime        @default(now())
+  chiste      chiste          @relation(fields: [id_chiste], references: [id], onDelete: Cascade)
+  usuario     usuario_detalle @relation(fields: [id_empleado], references: [id_empleado], onDelete: Cascade)
+}
+
+model chiste_reaccion {
+  id          BigInt          @id @default(autoincrement())
+  id_chiste   BigInt
+  id_empleado BigInt
+  tipo        String
+  createdAt   DateTime        @default(now())
+  chiste      chiste          @relation(fields: [id_chiste], references: [id], onDelete: Cascade)
+  usuario     usuario_detalle @relation(fields: [id_empleado], references: [id_empleado], onDelete: Cascade)
+
+  @@unique([id_chiste, id_empleado])
 }
 
 model notificacion {

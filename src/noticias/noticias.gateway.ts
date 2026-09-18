@@ -61,6 +61,27 @@ export class NotificacionesGateway
         this.server.emit('anuncio_publicado', payload);
     }
 
+    // Métodos en tiempo real para Chistes
+    emitChisteCreado(payload: any) {
+        this.server.emit('chiste_creado', payload);
+    }
+
+    emitChisteEstadoCambiado(payload: any) {
+        this.server.emit('chiste_estado_cambiado', payload);
+    }
+
+    emitChisteReaccionado(payload: any) {
+        this.server.emit('chiste_reaccionado', payload);
+    }
+
+    emitChisteComentarioCreado(payload: any) {
+        this.server.emit('chiste_comentario_creado', payload);
+    }
+
+    emitChisteEliminado(payload: any) {
+        this.server.emit('chiste_eliminado', payload);
+    }
+
     // Evento para que el cliente se una a una "sala" de usuario
     @SubscribeMessage('join_user_room')
     handleJoinUserRoom(

@@ -106,9 +106,11 @@ export class NoticiasController {
   // --- CHISTES ---
   // ==========================================
 
+  @UseGuards(JwtAuthGuard)
   @Get('chistes')
-  getChistes(@CurrentUser() user?: UserPayload) {
-    return this.noticiasService.getChistes(user?.rol);
+  getChistes(@CurrentUser() user: UserPayload) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.getChistes(usuarioId, user.rol);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -122,13 +124,57 @@ export class NoticiasController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Delete('chistes/:id/cancelar')
+  async cancelarChistePropio(
+    @Param('id') id: string,
+    @CurrentUser() user: UserPayload,
+  ) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.cancelarChistePropio(id, usuarioId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('chistes/solicitudes')
+  async getSolicitudesChistes(@CurrentUser() user: UserPayload) {
+    return this.noticiasService.getSolicitudesChistes(user.rol);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Patch('chistes/:id/estado')
   async cambiarEstadoChiste(
     @Param('id') id: string,
-    @Body('estado') estado: 'aprobado' | 'rechazado',
+    @Body('estado') estado: 'aprobado' | 'rechazado' | 'oculto',
     @CurrentUser() user: UserPayload,
   ) {
     return this.noticiasService.cambiarEstadoChiste(id, estado, user.rol);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('chistes/:id/reaccion')
+  async reaccionarChiste(
+    @Param('id') id: string,
+    @Body('tipo') tipo: 'like' | 'dislike',
+    @CurrentUser() user: UserPayload,
+  ) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.reaccionarChiste(id, tipo, usuarioId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('chistes/:id/comentarios')
+  async getComentariosChiste(@Param('id') id: string) {
+    return this.noticiasService.getComentariosChiste(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('chistes/:id/comentarios')
+  async agregarComentarioChiste(
+    @Param('id') id: string,
+    @Body('comentario') comentario: string,
+    @CurrentUser() user: UserPayload,
+  ) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.agregarComentarioChiste(id, comentario, usuarioId);
   }
 
   // IMPORTANTE: Definir la ruta específica ANTES de la parametrizada (:id)
