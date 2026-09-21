@@ -74,6 +74,18 @@ export class BanosController {
     return this.banosService.obtenerExcesoDiario(BigInt(idEmpleado));
   }
 
+  @Get('historial-hoy')
+  @UseGuards(JwtAuthGuard)
+  historialHoy(@Req() req: any) {
+    const rol = (req.user?.rol ?? '').toLowerCase().trim();
+    if (!['admin', 'supervisor'].includes(rol)) {
+      throw new ForbiddenException(
+        'Solo administradores o supervisores pueden ver el historial de baños',
+      );
+    }
+    return this.banosService.obtenerHistorialHoy();
+  }
+
   @Post(':id/ocupar')
   @UseGuards(JwtAuthGuard)
   ocuparPorId(@Req() req: any, @Param('id') id: string) {

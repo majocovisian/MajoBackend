@@ -48,6 +48,15 @@ export class BanosService {
     return config['bano_maximo_minutos'] ?? 20;
   }
 
+  /** Tiempo ilimitado para administradores: sin auto-liberación ni exceso. */
+  private async esAdmin(idEmpleado: bigint): Promise<boolean> {
+    const detalle = await this.prisma.usuario_detalle.findUnique({
+      where: { id_empleado: idEmpleado },
+      include: { rol: true },
+    });
+    return (detalle?.rol?.nombre ?? '').toLowerCase() === 'admin';
+  }
+
   private emitir(tipo: string, payload: any) {
     try {
       this.gateway?.notificarCambio(tipo, payload);
@@ -267,11 +276,16 @@ export class BanosService {
       throw new BadRequestException('Este baño está en mantenimiento');
     }
     const hoy = this.soloFecha(this.ahoraPeru());
-    const registro = await this.prisma.horario_registro.findFirst({
-      where: { id_empleado: idEmpleado, fecha: hoy },
-    });
-    if (!registro?.entrada) {
-      throw new BadRequestException('Debe marcar entrada antes de ir al baño');
+    // ✅ El admin puede ir al baño sin haber marcado entrada
+    if (!(await this.esAdmin(idEmpleado))) {
+      const registro = await this.prisma.horario_registro.findFirst({
+        where: { id_empleado: idEmpleado, fecha: hoy },
+      });
+      if (!registro?.entrada) {
+        throw new BadRequestException(
+          'Debe marcar entrada antes de ir al baño',
+        );
+      }
     }
     const turnoActivoBano = await this.prisma.bano_turno.findFirst({
       where: { id_bano: idBano, hora_fin: null },
@@ -346,10 +360,12 @@ export class BanosService {
       throw new BadRequestException('No tienes ningún baño ocupado');
     }
     const limite = await this.getLimiteDiario();
+    const esAdmin = await this.esAdmin(idEmpleado);
     const { turnoCerrado, diarioActual } = await this.cerrarTurno(
       turno,
       new Date(),
       limite,
+      esAdmin,
     );
     const banoLiberado = await this.prisma.bano.findUnique({
       where: { id: turno.id_bano! },
@@ -366,7 +382,12 @@ export class BanosService {
     });
   }
 
-  private async cerrarTurno(turno: any, ahora: Date, limite: number) {
+  private async cerrarTurno(
+    turno: any,
+    ahora: Date,
+    limite: number,
+    esAdmin = false,
+  ) {
     const duracionMin = Math.floor(
       (ahora.getTime() - new Date(turno.hora_inicio).getTime()) / 60000,
     );
@@ -379,6 +400,7 @@ export class BanosService {
       data: { estado: 'disponible' },
     });
     const hoy = this.soloFecha(ahora);
+    // ✅ Administradores: tiempo ilimitado, nunca acumulan exceso
     await this.prisma.bano_diario.upsert({
       where: {
         id_empleado_fecha: { id_empleado: turno.id_empleado, fecha: hoy },
@@ -387,7 +409,7 @@ export class BanosService {
         id_empleado: turno.id_empleado,
         fecha: hoy,
         tiempo_total: duracionMin,
-        exceso: Math.max(0, duracionMin - limite),
+        exceso: esAdmin ? 0 : Math.max(0, duracionMin - limite),
       },
       update: { tiempo_total: { increment: duracionMin } },
     });
@@ -395,10 +417,9 @@ export class BanosService {
       where: { id_empleado: turno.id_empleado, fecha: hoy },
     });
     if (diarioActual) {
-      const excesoAcumulado = Math.max(
-        0,
-        (diarioActual.tiempo_total ?? 0) - limite,
-      );
+      const excesoAcumulado = esAdmin
+        ? 0
+        : Math.max(0, (diarioActual.tiempo_total ?? 0) - limite);
       await this.prisma.bano_diario.update({
         where: { id: diarioActual.id },
         data: { exceso: excesoAcumulado },
@@ -472,6 +493,49 @@ export class BanosService {
     };
   }
 
+  /** Historial de uso de baños del día de HOY (solo hoy), para admin/supervisor. */
+  async obtenerHistorialHoy() {
+    const hoy = this.soloFecha(this.ahoraPeru());
+    const ahora = new Date();
+    const turnos = await this.prisma.bano_turno.findMany({
+      where: { fecha: hoy },
+      include: {
+        bano: true,
+        usuario: {
+          include: {
+            usuario_detalle: { include: { rol: true } },
+          },
+        },
+      },
+      orderBy: { hora_inicio: 'desc' },
+    });
+
+    const resultado = turnos.map((t) => {
+      const detalle = t.usuario?.usuario_detalle;
+      const enCurso = !t.hora_fin;
+      const inicioMs = new Date(t.hora_inicio).getTime();
+      const finMs = t.hora_fin ? new Date(t.hora_fin).getTime() : ahora.getTime();
+      const duracionSegundos = Math.max(0, Math.floor((finMs - inicioMs) / 1000));
+
+      return {
+        id: t.id,
+        id_empleado: t.id_empleado,
+        nombre_completo: detalle
+          ? `${detalle.nombres} ${detalle.apellidos}`.trim()
+          : 'Empleado',
+        foto_perfil: detalle?.url_foto_perfil ?? null,
+        rol: detalle?.rol?.nombre ?? '—',
+        bano_nombre: t.bano?.nombre ?? '—',
+        hora_inicio: t.hora_inicio,
+        hora_fin: t.hora_fin,
+        duracion_segundos: duracionSegundos,
+        en_curso: enCurso,
+      };
+    });
+
+    return this.serializar(resultado);
+  }
+
   async obtenerExcesoMensual(
     idEmpleado: bigint,
     mesStr: string,
@@ -500,10 +564,18 @@ export class BanosService {
     const ahora = new Date();
     const turnosActivos = await this.prisma.bano_turno.findMany({
       where: { hora_fin: null },
-      include: { bano: true },
+      include: {
+        bano: true,
+        usuario: { include: { usuario_detalle: { include: { rol: true } } } },
+      },
     });
     const resultados: any[] = [];
     for (const turno of turnosActivos) {
+      // ✅ Administradores: tiempo ilimitado, nunca se liberan automáticamente
+      const esAdmin =
+        (turno.usuario?.usuario_detalle?.rol?.nombre ?? '').toLowerCase() ===
+        'admin';
+      if (esAdmin) continue;
       const duracionMin = Math.floor(
         (ahora.getTime() - new Date(turno.hora_inicio).getTime()) / 60000,
       );
