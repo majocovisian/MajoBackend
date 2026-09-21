@@ -1,4 +1,3 @@
-// src/documentos/documentos.service.ts
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
@@ -45,6 +44,7 @@ export class DocumentosService {
       supervisor: doc.usuario.usuario_detalle
         ? `${doc.usuario.usuario_detalle.nombres} ${doc.usuario.usuario_detalle.apellidos}`.trim()
         : doc.usuario.usuario,
+      foto: doc.usuario.usuario_detalle?.url_foto_perfil ?? null,
     }));
   }
 
@@ -58,7 +58,6 @@ export class DocumentosService {
       throw new ForbiddenException('Solo puedes consultar tus documentos');
     }
 
-    // ✅✅ Scope fusionado: supervisores de su equipo + los del grupo fusionado
     const ids = await this.getSupervisoresDelScope(empleadoId);
     const consultaPropiaSupervisor = rol === 'supervisor' && empleadoId === usuarioId;
     if (rol === 'supervisor' && !consultaPropiaSupervisor && !ids.includes(usuarioId)) {
@@ -113,7 +112,6 @@ export class DocumentosService {
     return zip.toBuffer();
   }
 
-  // Registra un nuevo documento en la BD (después de subirlo a storage)
   async crearDocumento(user: any, dto: CrearDocumentoDto, archivo?: Express.Multer.File) {
     if (this.normalizarRol(user) !== 'supervisor') {
       throw new ForbiddenException('Solo los supervisores pueden subir documentos');
@@ -130,7 +128,6 @@ export class DocumentosService {
     });
   }
 
-  // Elimina un documento solo si pertenece al empleado (seguridad)
   async eliminarDocumento(user: any, docId: bigint) {
     const rol = this.normalizarRol(user);
     const idEmpleado = BigInt(user.id_empleado ?? user.id);
@@ -142,9 +139,7 @@ export class DocumentosService {
     });
   }
 
-  // ✅✅ Supervisores visibles de un empleado: su equipo + equipos del grupo fusionado
   private async getSupervisoresDelScope(empleadoId: bigint): Promise<bigint[]> {
-    // 1) Equipos del empleado
     const misEquipos = await this.prisma.equipo_miembro.findMany({
       where: { id_empleado: empleadoId },
       select: { id_equipo: true },
@@ -152,14 +147,12 @@ export class DocumentosService {
     const equipoIds = misEquipos.map((e) => e.id_equipo);
     if (equipoIds.length === 0) return [];
 
-    // 2) ¿Pertenece a algún grupo fusionado?
     const vinculos = await this.prisma.grupo_fusionado_equipo.findMany({
       where: { id_equipo: { in: equipoIds } },
       select: { id_grupo: true },
     });
     const grupoIds = [...new Set(vinculos.map((v) => v.id_grupo))];
 
-    // 3) Todos los equipos del grupo (si no hay fusión, solo los suyos)
     let todosEquipoIds = equipoIds;
     if (grupoIds.length > 0) {
       const hermanos = await this.prisma.grupo_fusionado_equipo.findMany({
@@ -171,7 +164,6 @@ export class DocumentosService {
       ];
     }
 
-    // 4) Supervisores de esos equipos = autores visibles
     const equipos = await this.prisma.equipo.findMany({
       where: { id: { in: todosEquipoIds } },
       select: { supervisor_id: true },

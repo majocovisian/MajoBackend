@@ -124,7 +124,6 @@ export class AuthService {
       throw new UnauthorizedException('Tu cuenta no está activa');
     }
 
-    // ✅ CORRECCIÓN: Usar trim() para eliminar espacios en blanco
     const userPassword = String(user.password).trim();
     const inputPassword = String(pass).trim();
 
@@ -147,7 +146,6 @@ export class AuthService {
     };
   }
 
-  // TU CÓDIGO ORIGINAL CONSERVADO INTACTO
   login(user: JwtPayload) {
     const payload: JwtPayload = {
       id: user.id,
@@ -162,7 +160,6 @@ export class AuthService {
     };
   }
 
-  // TU CÓDIGO ORIGINAL CONSERVADO INTACTO
   async getFullProfile(id: number) {
     const user = await this.prisma.usuario.findUnique({
       where: { id },

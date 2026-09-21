@@ -95,10 +95,6 @@ export class ChatService {
       );
     }
 
-    // ✅ Solo ADMIN/SUPERVISOR pueden crear grupos. El botón ya está oculto
-    // para el resto en el frontend, pero eso es cosmético - la validación
-    // real tiene que vivir acá, porque cualquiera puede pegarle directo al
-    // endpoint.
     if (dto.tipo === 'grupo') {
       const rolCreador = await this.obtenerRolUsuario(idCreador);
       if (rolCreador !== 'ADMIN' && rolCreador !== 'SUPERVISOR') {
@@ -108,7 +104,6 @@ export class ChatService {
       }
     }
 
-    // Normalizar participantes: asegurar que el creador esté y eliminar duplicados
     const participantesUnicos = Array.from(
       new Set([idCreador, ...(dto.participantes || [])]),
     );
@@ -181,7 +176,6 @@ export class ChatService {
     idCreador: number,
     participantesUnicos: number[],
   ) {
-    // LÓGICA ANTI-DUPLICADOS PARA CHATS DIRECTOS
     if (dto.tipo === 'directo' && participantesUnicos.length === 2) {
       const idsOrdenados = participantesUnicos
         .map((id) => this.toBigInt(id))
@@ -200,7 +194,7 @@ export class ChatService {
         include: {
           chat_participante: {
             where: { activo: true },
-            select: { id_empleado: true, eliminado_para_mi: true }, // ✅ Traemos el flag de oculto
+            select: { id_empleado: true, eliminado_para_mi: true },
           },
         },
       });
@@ -221,7 +215,6 @@ export class ChatService {
       });
 
       if (chatExistente) {
-        // ✅ REACTIVACIÓN AUTOMÁTICA SI EL CREADOR TENÍA EL CHAT OCULTO
         const miParticipacion = chatExistente.chat_participante.find(
           (p) => Number(p.id_empleado) === idCreador,
         );
@@ -239,7 +232,6 @@ export class ChatService {
           });
         }
 
-        // Retornamos la conversación ya reactivada y lista para mostrar
         const conversacionExistente = await tx.chat_conversacion.findUnique({
           where: { id: chatExistente.id },
           include: {
@@ -281,22 +273,16 @@ export class ChatService {
 
         return serializarBigInt({
           ...conversacionExistente,
-          // ✅ A diferencia de obtenerConversaciones, acá `resultado`/
-          // `conversacionExistente` solo traen la relación cruda
-          // chat_participante - sin este campo el frontend recibe un
-          // objeto sin `participantes` justo al crear el chat (antes de
-          // que cargarConversaciones() lo reemplace por el bien formado).
           participantes: conversacionExistente.chat_participante.map((part) =>
             Number(part.id_empleado),
           ),
           tiene_admin_en_chat: tieneAdminEnChat,
-          es_admin_grupo: false, // este branch es siempre chat directo
+          es_admin_grupo: false,
           es_creador_grupo: false,
         });
       }
     }
 
-    // CREAR NUEVO SI NO EXISTE O ES GRUPO
     const resultado = await tx.chat_conversacion.create({
       data: {
         tipo: dto.tipo,
@@ -337,7 +323,6 @@ export class ChatService {
       },
     });
 
-    // FIX VISUAL: Construir nombre si es chat directo y viene vacío
     if (dto.tipo === 'directo' && !resultado.nombre) {
       const otroParticipante = resultado.chat_participante.find(
         (p) => Number(p.id_empleado) !== idCreador,
@@ -357,8 +342,6 @@ export class ChatService {
       }
     }
 
-    // Igual que en enviarMensaje: el flag solo tiene sentido en chats
-    // directos, un grupo nunca bloquea el input por tener un admin dentro.
     const tieneAdminEnChatNuevo =
       dto.tipo === 'directo' &&
       resultado.chat_participante.some(
@@ -368,8 +351,6 @@ export class ChatService {
           this.esAdminBloqueante(part.usuario as any),
       );
 
-    // El creador de un grupo siempre queda con rol 'creador' (ver el .create
-    // de arriba); en un chat directo su rol siempre es 'miembro'.
     const miParticipacion = resultado.chat_participante.find(
       (p) => Number(p.id_empleado) === idCreador,
     );
@@ -401,7 +382,7 @@ export class ChatService {
       where: {
         id_empleado: this.toBigInt(idEmpleado),
         activo: true,
-        eliminado_para_mi: false, // ✅ SOLO mostrar chats no ocultos
+        eliminado_para_mi: false,
       },
       include: {
         conversacion: {
@@ -432,13 +413,13 @@ export class ChatService {
                 usuario: {
                   select: {
                     id: true,
-                    ultimo_login: true, // ✅ fallback de "última vez" si nunca se lo vio conectado en esta instancia
+                    ultimo_login: true,
                     usuario_detalle: {
                       select: {
                         nombres: true,
                         apellidos: true,
                         url_foto_perfil: true,
-                        rol: { select: { nombre: true } }, // ✅ necesario para tiene_admin_en_chat
+                        rol: { select: { nombre: true } },
                       },
                     },
                   },
@@ -508,15 +489,10 @@ export class ChatService {
       const ultimoMensaje = p.conversacion.chat_mensaje[0];
       const noLeidos = conteosNoLeidos[Number(p.conversacion.id)] || 0;
 
-      // Identificar al OTRO participante
       const otroParticipante = p.conversacion.chat_participante.find(
         (part) => Number(part.id_empleado) !== idEmpleado,
       );
 
-      // ✅ FLAG CALCULADO EN SERVIDOR: usa el MISMO criterio que enviarMensaje
-      // para que el bloqueo del input en frontend nunca se desincronice del
-      // backend, y sin depender de listas cargadas lateralmente en el cliente.
-      // Solo aplica a directos - un grupo con un admin adentro no bloquea.
       const tieneAdminEnChat =
         p.conversacion.tipo === 'directo' &&
         p.conversacion.chat_participante.some(
@@ -526,13 +502,6 @@ export class ChatService {
             this.esAdminBloqueante(part.usuario as any),
         );
 
-      // ✅ "Última vez conectado" del otro participante (solo directos).
-      // Si está conectado AHORA MISMO devolvemos null: el frontend ya sabe
-      // que está en línea por el propio socket, y publicar aquí un dato
-      // "última conexión" sería directamente falso. Si no está conectado,
-      // preferimos el momento exacto en que se desconectó (si esta misma
-      // instancia del backend lo vio pasar) y solo si nunca lo vimos caemos
-      // al ultimo_login de la BD como aproximación.
       let otroUltimaConexion: string | null = null;
       if (p.conversacion.tipo === 'directo' && otroParticipante) {
         const otroId = Number(otroParticipante.id_empleado);
@@ -548,19 +517,16 @@ export class ChatService {
       let fotoMostrar = null;
 
       if (p.conversacion.tipo === 'directo') {
-        // ✅ CORRECCIÓN: Solo usar datos del remitente si NO soy yo quien escribió
         if (ultimoMensaje?.remitente?.usuario_detalle) {
           const esMiPropioMensaje =
             Number(ultimoMensaje.remitente.id) === idEmpleado;
 
           if (!esMiPropioMensaje) {
-            // Si el último mensaje es de OTRA persona, uso sus datos
             const { nombres, apellidos, url_foto_perfil } =
               ultimoMensaje.remitente.usuario_detalle;
             nombreMostrar = `${nombres} ${apellidos}`.trim() || nombreMostrar;
             fotoMostrar = url_foto_perfil;
           } else {
-            // Si el último mensaje es MÍO, busco al otro participante para mostrar SU foto/nombre
             if (otroParticipante?.usuario?.usuario_detalle) {
               const { nombres, apellidos, url_foto_perfil } =
                 otroParticipante.usuario.usuario_detalle;
@@ -570,7 +536,6 @@ export class ChatService {
             }
           }
         }
-        // Fallback: Si no hay mensajes, usar al otro participante
         else if (otroParticipante?.usuario?.usuario_detalle) {
           const { nombres, apellidos, url_foto_perfil } =
             otroParticipante.usuario.usuario_detalle;
@@ -578,7 +543,6 @@ export class ChatService {
           fotoMostrar = url_foto_perfil;
         }
       } else {
-        // Para GRUPOS: mantener el nombre asignado y usar avatar del grupo
         fotoMostrar = p.conversacion.url_avatar;
       }
 
@@ -598,11 +562,8 @@ export class ChatService {
         ultimo_mensaje_leido_id: p.ultimo_mensaje_leido_id
           ? Number(p.ultimo_mensaje_leido_id)
           : null,
-        tiene_admin_en_chat: tieneAdminEnChat, // ✅ NUEVO
+        tiene_admin_en_chat: tieneAdminEnChat,
         otro_participante_ultimo_login: otroUltimaConexion,
-        // `p` es la fila de chat_participante DEL PROPIO usuario que pidió
-        // la lista, así que su `rol` es el rol del usuario actual en este
-        // grupo (no el de otro miembro).
         es_admin_grupo:
           p.conversacion.tipo === 'grupo' &&
           this.puedeGestionarGrupo(p.rol),
@@ -636,7 +597,6 @@ export class ChatService {
     const idConv = this.toBigInt(dto.id_conversacion);
     const idRem = this.toBigInt(idRemitente);
 
-    // ✅ VALIDACIÓN DE PARTICIPANTE
     const participante = await this.prisma.chat_participante.findFirst({
       where: { id_conversacion: idConv, id_empleado: idRem },
     });
@@ -644,11 +604,6 @@ export class ChatService {
       throw new ForbiddenException('No eres participante de esta conversación');
     }
 
-    // ✅ VALIDACIÓN SELECTIVA: el bloqueo "no puedes hablarle a un admin sin
-    // permiso" es una regla de chats DIRECTOS (hablar 1 a 1 con el admin).
-    // En un GRUPO donde el admin es un miembro más, no tiene sentido
-    // silenciar a todo el resto por su presencia - ahí se habla con el
-    // grupo, no directamente con él, así que el grupo se salta esta regla.
     const conversacion = await this.prisma.chat_conversacion.findUnique({
       where: { id: idConv },
       select: { tipo: true },
@@ -667,7 +622,6 @@ export class ChatService {
         },
       });
 
-      // Verificamos si hay algún ADMINISTRADOR (no Supervisor) distinto al remitente
       const hayAdminEnChat = participantesChat.some(
         (p) =>
           Number(p.id_empleado) !== idRemitente &&
@@ -689,7 +643,6 @@ export class ChatService {
         const esAdminOSupervisor =
           rolRemitente === 'ADMIN' || rolRemitente === 'SUPERVISOR';
 
-        // ✅ Solo bloqueamos si NO es Admin/Supervisor Y NO tiene permiso explícito
         if (!esAdminOSupervisor && !remitenteData?.permiso_chat_admin) {
           throw new ForbiddenException(
             'No tienes permiso para comunicarte con administradores. Solicita acceso a tu supervisor.',
@@ -698,7 +651,6 @@ export class ChatService {
       }
     }
 
-    // ✅ REACTIVACIÓN AUTOMÁTICA DE CHATS OCULTOS
     await this.prisma.chat_participante.updateMany({
       where: {
         id_conversacion: idConv,
@@ -849,11 +801,6 @@ export class ChatService {
       },
     });
 
-    // Solo marcamos como leído al traer la página más reciente (sin
-    // cursor). Si se marcara también al paginar hacia atrás, el id más
-    // nuevo de una página VIEJA es menor que el ya guardado y retrocedería
-    // ultimo_mensaje_leido_id, resucitando mensajes ya leídos como no
-    // leídos.
     if (mensajes.length > 0 && !antesDeId) {
       await this.prisma.chat_participante.updateMany({
         where: { id_conversacion: idConv, id_empleado: idEmp },
@@ -877,12 +824,6 @@ export class ChatService {
     });
     if (!mensaje) throw new NotFoundException('Mensaje no encontrado');
 
-    // ✅ Antes esto no validaba nada: cualquier usuario autenticado podía
-    // editar/borrar/fijar CUALQUIER mensaje de CUALQUIER conversación
-    // mandando el id por socket. Acá replicamos exactamente lo que ya
-    // asume el frontend (MessageBubble.tsx): editar el texto solo el
-    // autor; anular/fijar el autor o un admin (moderación) - y siempre
-    // hace falta ser participante de esa conversación.
     const participante = await this.prisma.chat_participante.findFirst({
       where: { id_conversacion: mensaje.id_conversacion, id_empleado: idUsr },
     });
@@ -966,7 +907,6 @@ export class ChatService {
     if (!permitido) {
       await this.ocultarConversacionesConAdmin(idEmpleado);
     } else {
-      // ✅ NUEVO: si se otorga el permiso, restauramos lo que se había ocultado
       await this.restaurarConversacionesConAdmin(idEmpleado);
     }
     this.chatGateway.emitirCambioPermiso(idEmpleado, permitido);
@@ -1083,9 +1023,6 @@ export class ChatService {
     });
 
     idsConversacionesAdmin.forEach((idConv) => {
-      // Notificamos al gateway/frontend que este chat vuelve a estar visible.
-      // Reutilizamos el flujo de refresco vía permiso_admin_actualizado
-      // (el frontend hace cargarConversaciones() al recibir ese evento).
     });
   }
 
@@ -1161,11 +1098,6 @@ export class ChatService {
         'Solo el creador o un admin del grupo puede agregar miembros',
       );
     }
-    // ⚠️ NO usar createMany({skipDuplicates:true}) acá: si la persona ya
-    // tenía una fila (porque salió o la expulsaron antes), la restricción
-    // única hace que se omita en silencio y nunca se reactiva - parecía
-    // agregada en el momento pero no quedaba guardado (#chat-f5-desaparece).
-    // upsert por cada uno sí reactiva la fila existente o crea una nueva.
     await Promise.all(
       dto.participantes.map((id) =>
         this.prisma.chat_participante.upsert({
@@ -1189,10 +1121,6 @@ export class ChatService {
       ),
     );
 
-    // ✅ Sin esto, a un miembro agregado no le aparecía la conversación
-    // hasta recargar la página o recibir un mensaje: createMany solo toca
-    // la BD, nadie le avisaba a su sesión (si estaba conectada) que tenía
-    // un chat nuevo para refrescar su lista.
     dto.participantes.forEach((id) => {
       this.chatGateway.emitirAgregadoAConversacion(id, idConversacion);
     });
@@ -1221,8 +1149,6 @@ export class ChatService {
     const objetivo = await this.prisma.chat_participante.findFirst({
       where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
     });
-    // ✅ Ni el creador se puede sacar por acá (usa "salir del grupo"), ni un
-    // admin promovido puede expulsar al creador - esa posición no se toca.
     if (objetivo?.rol === 'creador') {
       throw new ForbiddenException('No se puede expulsar al creador del grupo');
     }
@@ -1317,9 +1243,6 @@ export class ChatService {
     const participante = await this.prisma.chat_participante.findFirst({
       where: { id_conversacion: idConv, id_empleado: this.toBigInt(idEmpleado) },
     });
-    // ⚠️ A propósito NO usa puedeGestionarGrupo: un admin promovido puede
-    // editar/agregar/expulsar, pero borrar el grupo entero es un poder que
-    // el creador nunca delega.
     if (!participante || participante.rol !== 'creador') {
       throw new ForbiddenException(
         'Solo el creador del grupo puede eliminarlo definitivamente',
@@ -1363,9 +1286,6 @@ export class ChatService {
     if (mensajesAEliminar.length === 0) return 0;
     const idsAEliminar = mensajesAEliminar.map((m) => m.id);
 
-    // ✅ El cascade de Prisma solo borra las filas de chat_adjunto; los
-    // archivos físicos en uploads/chat quedan huérfanos si no se borran
-    // aparte. Capturamos sus URLs ANTES de eliminar los mensajes.
     const adjuntosAEliminar = await this.prisma.chat_adjunto.findMany({
       where: { id_mensaje: { in: idsAEliminar } },
       select: { url: true },
@@ -1419,19 +1339,11 @@ export class ChatService {
     idConversacion: number,
     idEmpleado: number,
   ) {
-    // ✅ Mismo criterio que el botón en el frontend (esAdminGlobal incluye
-    // SUPERVISOR) - antes esto solo chequeaba ADMIN y el botón ya se
-    // mostraba también a SUPERVISOR, causando un 403 silencioso.
     const rol = await this.obtenerRolUsuario(idEmpleado);
     if (rol !== 'ADMIN' && rol !== 'SUPERVISOR')
       throw new ForbiddenException(
         'Solo un administrador o supervisor puede eliminar la conversación para todos',
       );
-    // ✅ En este chat no hay borrado real: "para todos" oculta la
-    // conversación para cada participante activo, igual que "para mí". Los
-    // mensajes se conservan y la conversación se reactiva sola en cuanto
-    // alguien vuelva a escribir ahí (ver la reactivación automática en
-    // enviarMensaje / crearConversacion).
     await this.prisma.chat_participante.updateMany({
       where: {
         id_conversacion: this.toBigInt(idConversacion),

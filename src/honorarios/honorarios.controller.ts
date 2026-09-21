@@ -50,7 +50,6 @@ export class HonorariosController {
     return rol?.toLowerCase() === 'admin';
   }
 
-  // ─── Subir PDF + Foto opcional ───
   @Post('subir')
   @UseInterceptors(
     FilesInterceptor('archivos', 2, {
@@ -62,7 +61,6 @@ export class HonorariosController {
         },
       }),
       fileFilter: (_req, file, cb) => {
-        // ✅ CORREGIDO: escapamos el punto con \.
         const allowed = /\.(pdf|jpg|jpeg|png|webp)$/i;
         if (!allowed.test(extname(file.originalname))) {
           return cb(new BadRequestException('Solo PDF e imágenes'), false);
@@ -75,7 +73,7 @@ export class HonorariosController {
   async subirRecibo(
     @Req() req: any,
     @UploadedFiles() archivos: Express.Multer.File[],
-    @Body() body: UploadHonorarioDto, // ✅ Ahora usamos el DTO
+    @Body() body: UploadHonorarioDto,
   ) {
     const userId = req.user?.id;
     const userRol = req.user?.rol;
@@ -93,7 +91,6 @@ export class HonorariosController {
       throw new BadRequestException('Debes subir un archivo PDF');
     }
 
-    // El DTO ya valida mes y anio, pero por seguridad validamos de nuevo
     const mesNum = Number(body.mes);
     const anioNum = Number(body.anio);
 
@@ -101,7 +98,6 @@ export class HonorariosController {
       throw new BadRequestException('Mes y año inválidos');
     }
 
-    // Determinar para quién se sube
     let targetEmpleadoId: number;
     if (body.empleadoId && this.isAdmin(userRol)) {
       targetEmpleadoId = Number(body.empleadoId);
@@ -109,7 +105,6 @@ export class HonorariosController {
       targetEmpleadoId = Number(userId);
     }
 
-    // Validar mes actual (solo para no-admins)
     if (!this.isAdmin(userRol)) {
       const ahora = new Date();
       const mesActual = ahora.getMonth() + 1;
@@ -122,11 +117,9 @@ export class HonorariosController {
       }
     }
 
-    // Obtener datos del empleado para el nombre del archivo
     const empleado = await this.service.getEmpleadoInfo(targetEmpleadoId);
     if (!empleado) throw new NotFoundException('Empleado no encontrado');
 
-    // Construir nombre: APELLIDO_NOMBRE_MES_AÑO.pdf
     const apellido = (empleado.apellidos || 'SIN_APELLIDO')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -154,7 +147,6 @@ export class HonorariosController {
     });
   }
 
-  // ─── EMPLEADO: Mi estado del mes actual ───
   @Get('mi-estado')
   async miEstado(@Req() req: any) {
     const userId = req.user?.id;
@@ -162,7 +154,6 @@ export class HonorariosController {
     return this.service.getMiEstado(Number(userId));
   }
 
-  // ─── EMPLEADO: Mis recibos históricos ───
   @Get('mis-recibos')
   async misRecibos(@Req() req: any) {
     const userId = req.user?.id;
@@ -170,7 +161,6 @@ export class HonorariosController {
     return this.service.getMisRecibos(Number(userId));
   }
 
-  // ─── ADMIN: Lista de todos los empleados con su estado ───
   @Get('lista')
   async lista(@Query('mes') mes?: string, @Query('anio') anio?: string) {
     const ahora = new Date();
@@ -180,7 +170,6 @@ export class HonorariosController {
     );
   }
 
-  // ─── Descargar un recibo individual ───
   @Get('descargar/:id')
   async descargar(
     @Param('id') id: string,
@@ -204,7 +193,6 @@ export class HonorariosController {
     res.download(filePath, recibo.nombre_original || 'recibo.pdf');
   }
 
-  // ─── Ver recibo en el navegador (inline) ───
   @Get('ver/:id')
   async ver(@Param('id') id: string, @Res() res: Response, @Req() req: any) {
     const recibo = await this.service.getReciboById(Number(id));
@@ -229,14 +217,12 @@ export class HonorariosController {
     createReadStream(filePath).pipe(res);
   }
 
-  // ─── Descargar ZIP (seleccionados o todos) ───
   @Post('descargar-zip')
   async descargarZip(
     @Body() body: { ids?: number[]; mes?: number; anio?: number },
     @Res() res: Response,
-    @Req() req: any, // ✅ Agregamos req para validar permisos
+    @Req() req: any,
   ) {
-    // 🔒 SEGURIDAD: Solo admin puede descargar ZIP (puede contener recibos de todos)
     if (!this.isAdmin(req.user?.rol)) {
       throw new ForbiddenException(
         'Solo administradores pueden descargar archivos en ZIP',
@@ -258,7 +244,6 @@ export class HonorariosController {
     res.send(zipBuffer);
   }
 
-  // ─── Eliminar recibo ───
   @Delete(':id')
   async eliminar(@Param('id') id: string, @Req() req: any) {
     const recibo = await this.service.getReciboById(Number(id));
@@ -266,7 +251,6 @@ export class HonorariosController {
 
     const userId = Number(req.user?.id);
 
-    // 🔒 SEGURIDAD: Solo admin o el dueño del recibo puede eliminarlo
     if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
       throw new ForbiddenException(
         'No tienes permiso para eliminar este recibo',

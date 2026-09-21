@@ -33,7 +33,7 @@ export class PracticanteController {
     return this.service.parar(this.idDe(user), tipo);
   }
 
-  @Post('reanudar') // ✅ NUEVO ENDPOINT
+  @Post('reanudar')
   reanudar(@CurrentUser() user: JwtPayload) {
     return this.service.reanudar(this.idDe(user));
   }

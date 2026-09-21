@@ -41,31 +41,14 @@ import { serializarBigInt } from '../common/utils/bigint.util';
   },
   transports: ['websocket', 'polling'],
 })
-// ✅ El ValidationPipe global de main.ts solo corre sobre controladores
-// REST - los gateways de WebSocket necesitan el suyo propio, si no los
-// DTOs de los @MessageBody() nunca se validan (ver Honesty note en el
-// chat con el usuario). whitelist+forbidNonWhitelisted además tira
-// cualquier campo extra que mande el cliente.
 @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(ChatGateway.name);
 
-  // Rate limiting simple en memoria por usuario. No sustituye a un límite
-  // real a nivel de infraestructura si algún día hay varias instancias del
-  // backend, pero corta el caso más común: un cliente (bug o intencional)
-  // metiendo eventos en loop.
   private readonly historialEventos = new Map<string, number[]>();
 
-  // Presencia en memoria (mismo criterio que el rate limiting: no sirve
-  // multi-instancia, pero es lo consistente con el resto del gateway).
-  // idEmpleado -> ids de sockets abiertos (varias pestañas/dispositivos
-  // cuentan como un solo usuario "en línea").
   private readonly usuariosConectados = new Map<number, Set<string>>();
-  // idEmpleado -> última vez que se quedó sin sockets abiertos. Fallback
-  // para "visto por última vez" cuando el usuario está offline y no se ha
-  // reconectado desde que arrancó esta instancia (ahí el frontend cae a
-  // ultimo_login).
   private readonly ultimaConexion = new Map<number, Date>();
 
   constructor(
@@ -86,7 +69,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
 
-      // Validar JWT usando la misma clave secreta que AuthModule
       const payload = this.jwtService.verify(token);
       const idEmpleado = Number(payload.id_empleado || payload.id);
 
@@ -96,15 +78,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
 
-      // Unir automáticamente a sala privada del usuario
       client.join(`user_${idEmpleado}`);
 
-      // Guardar ID en datos del socket para uso posterior
       (client as any).userId = idEmpleado;
 
-      // Presencia: registrar este socket como una pestaña/dispositivo más
-      // de idEmpleado. Si ya tenía otras pestañas abiertas no es una nueva
-      // conexión desde cero, así que no volvemos a avisar "se conectó".
       const yaEstabaConectado = this.usuariosConectados.has(idEmpleado);
       if (!yaEstabaConectado) {
         this.usuariosConectados.set(idEmpleado, new Set());
@@ -112,10 +89,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.usuariosConectados.get(idEmpleado)!.add(client.id);
       this.ultimaConexion.delete(idEmpleado);
 
-      // Snapshot inicial SOLO para el cliente que se acaba de conectar: sin
-      // esto, quien abre el chat no ve en línea a nadie que ya estuviera
-      // conectado antes, porque "usuario_conectado" ya se emitió en el
-      // pasado y este cliente no estaba para recibirlo.
       client.emit('usuarios_en_linea_inicial', {
         ids: Array.from(this.usuariosConectados.keys()).filter(
           (id) => id !== idEmpleado,
@@ -149,8 +122,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!sockets) return;
     sockets.delete(client.id);
 
-    // Solo avisamos "se desconectó" cuando cerró la ÚLTIMA pestaña/sesión
-    // activa - si todavía tiene otra abierta, para el resto sigue en línea.
     if (sockets.size === 0) {
       this.usuariosConectados.delete(idEmpleado);
       const ahora = new Date();
@@ -201,7 +172,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('enviar_mensaje')
   async manejarEnviarMensaje(
     @ConnectedSocket() client: Socket,
-    @MessageBody() dto: CrearMensajeDto, // ✅ Ya NO necesita idEmpleado
+    @MessageBody() dto: CrearMensajeDto,
   ) {
     const userId = (client as any).userId;
 
@@ -223,7 +194,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const mensaje = await this.chatService.enviarMensaje(dto, userId);
 
-      // Obtener participantes activos y enviar solo a ellos
       const participantes = await this.prisma.chat_participante.findMany({
         where: {
           id_conversacion: this.toBigInt(dto.id_conversacion),
@@ -258,7 +228,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         userId,
       );
 
-      // Emitir a todos los participantes de esa conversación
       const msg = await this.prisma.chat_mensaje.findUnique({
         where: { id: this.toBigInt(data.id_mensaje) },
         select: { id_conversacion: true },
@@ -298,7 +267,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       userId,
     );
 
-    // Notificar a otros participantes
     const participantes = await this.prisma.chat_participante.findMany({
       where: {
         id_conversacion: this.toBigInt(data.id_conversacion),
@@ -327,7 +295,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     if (this.estaLimitado(userId, 'escribiendo', 10, 10_000)) return;
 
-    // Enviar a otros participantes (no a sí mismo)
     const participantes = await this.prisma.chat_participante.findMany({
       where: {
         id_conversacion: this.toBigInt(data.id_conversacion),
@@ -345,9 +312,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
-  // ⚠️ Deshabilitado a propósito: las reacciones no van en el chat por
-  // ahora. Se dejan los listeners para responder con un error explícito en
-  // vez de dejar al cliente esperando un ack que nunca llega.
   @SubscribeMessage('agregar_reaccion')
   async manejarAgregarReaccion() {
     return { status: 'error', message: 'Las reacciones no están disponibles' };
@@ -396,8 +360,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         userId,
       );
 
-      // Ahora es un ocultamiento, no un borrado real: avisamos solo a los
-      // participantes de esa conversación, no a todo el que esté conectado.
       const participantes = await this.prisma.chat_participante.findMany({
         where: {
           id_conversacion: this.toBigInt(data.id_conversacion),

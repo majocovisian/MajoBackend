@@ -2,10 +2,6 @@ import { IsInt, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ActualizarMensajeDto } from './actualizar-mensaje.dto';
 
-// DTOs de los eventos del gateway que hasta ahora recibían un objeto
-// literal sin tipar (`data: { id_conversacion: number }`) - el
-// ValidationPipe global de Nest solo corre sobre controladores REST, así
-// que estos payloads de socket nunca pasaban por ninguna validación.
 
 export class MarcarLeidoDto {
   @Type(() => Number)

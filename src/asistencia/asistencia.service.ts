@@ -93,7 +93,6 @@ export class AsistenciaService {
       where: { id_empleado: idEmpleado, fecha: hoy },
     });
 
-    // ✅✅ CASO NUEVO: El SÍ guarda el instante exacto (las extras cuentan desde aquí)
     if (tipo === 'decision_extras' as any) {
       if (!registro) {
         throw new BadRequestException('Debe marcar entrada primero');
@@ -106,7 +105,6 @@ export class AsistenciaService {
       return { ok: true };
     }
 
-    // ✅✅ CASO NUEVO: Salida automática (10 min sin respuesta) A LA HORA PROGRAMADA
     if (tipo === 'salida_auto' as any) {
       if (!registro || registro.salida) return { ok: false };
       const prog = await this.getSalidaProgramada(idEmpleado, hoy);
@@ -234,8 +232,6 @@ export class AsistenciaService {
   }
 
   private calcularHorasExtras(idEmpleado: bigint, registro: any, fecha: Date, feriado: any): number {
-    // ⚠️ Este método se usa en otros lugares (estadísticas). Lo dejamos como antes.
-    // El cálculo OFICIAL de extras del día está en recalcularReporteDiario.
     if (!registro?.entrada || !registro?.salida) return 0;
     const regla = this.resolverReglaDiaSync(idEmpleado, registro, fecha);
     if (!regla?.hora_salida) return 0;
@@ -291,7 +287,6 @@ export class AsistenciaService {
     return resultados;
   }
 
-  // ✅✅ NUEVO CRON: cada 10 minutos, red de seguridad para salidas automáticas
   @Cron(CronExpression.EVERY_10_MINUTES)
   async procesarSalidasAutomaticasCron() {
     const hoy = this.soloFecha(this.ahoraPeru());
@@ -307,7 +302,6 @@ export class AsistenciaService {
         !reg.acepto_extras &&
         ahora.getTime() >= salidaProg.getTime() + 60 * 60000
       ) {
-        // ✅ 1 hora sin respuesta → salida A LA HORA PROGRAMADA (no cuentan esos minutos)
         await this.prisma.horario_registro.update({
           where: { id: reg.id },
           data: { salida: salidaProg, salida_automatica: true },
@@ -322,7 +316,6 @@ export class AsistenciaService {
           23, 50,
         )
       ) {
-        // ✅ Con extras → corte final del día 23:50
         await this.prisma.horario_registro.update({
           where: { id: reg.id },
           data: { salida: ahora, salida_automatica: true },
@@ -441,7 +434,6 @@ export class AsistenciaService {
     };
   }
 
-  // ✅ Calendario mensual completo + métricas + actividad reciente (para EmpleadoLibretaModal)
   async obtenerCalendarioMensual(idEmpleado: bigint, anio: number, mes: number) {
     const diasDelMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
     const hoy = this.soloFecha(this.ahoraPeru());
@@ -526,7 +518,6 @@ export class AsistenciaService {
       },
     });
 
-    // ✅✅ Salida programada (hora del día)
     const horarioVig = await this.getHorarioVigente(idEmpleado, fechaSolo);
     const diaVig = horarioVig?.horario_dias?.find(
       (d: any) => d.dia_semana === this.diaSemanaDe(fechaSolo),
@@ -545,7 +536,6 @@ export class AsistenciaService {
       }
     }
 
-    // ✅✅ NUEVO MODELO: extras cuentan desde el INSTANTE DEL SÍ (inicio_extras)
     const aceptoExtras = !!registro?.acepto_extras;
     const inicioExtrasMs = registro?.inicio_extras
       ? new Date(registro.inicio_extras).getTime()
@@ -557,16 +547,13 @@ export class AsistenciaService {
     let horasExtrasMin = 0;
 
     if (entradaMs !== null && salidaMs !== null) {
-      // ✅ LABORALES: tope en la hora programada (FINALIZADA, nunca tragan extras)
       const endLab = salidaProgMs !== null ? Math.min(salidaMs, salidaProgMs) : salidaMs;
       horasLaboralesMin = Math.max(
         0,
         Math.floor((endLab - entradaMs) / 60000) - durBreak - durAlmuerzo,
       );
 
-      // ✅✅ EXTRAS: SOLO desde el instante del SÍ hasta la salida
       if (aceptoExtras && inicioExtrasMs !== null) {
-        // Descontamos baños hechos DESPUÉS del instante del SÍ
         const banosExtras = await this.prisma.bano_turno.findMany({
           where: {
             id_empleado: idEmpleado,
@@ -590,7 +577,7 @@ export class AsistenciaService {
           Math.floor((salidaMs - inicioExtrasMs) / 60000) - minBanosExtras,
         );
       } else {
-        horasExtrasMin = 0; // sin SÍ no hay extras, aunque se quede tarde
+        horasExtrasMin = 0;
       }
     }
 

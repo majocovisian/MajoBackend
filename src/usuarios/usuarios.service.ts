@@ -382,8 +382,8 @@ export class UsuariosService {
         estado: true,
         ultimo_login: true,
         creado_en: true,
-        permiso_chat_admin: true, // 🔥 ESTO ERA LO QUE FALTABA
-        es_admin_chat: true, // 🔥 Útil para el filtro de Admins
+        permiso_chat_admin: true,
+        es_admin_chat: true,
         usuario_detalle: {
           select: {
             nombres: true,
@@ -417,8 +417,8 @@ export class UsuariosService {
       productividad: 0,
       ultimo_login: e.ultimo_login?.toISOString() || null,
       fechaRegistro: e.creado_en?.toISOString() || '',
-      permiso_chat_admin: e.permiso_chat_admin || false, // 🔥 DEVUELVE EL CAMPO
-      es_admin_chat: e.es_admin_chat || false, // 🔥 DEVUELVE EL CAMPO
+      permiso_chat_admin: e.permiso_chat_admin || false,
+      es_admin_chat: e.es_admin_chat || false,
     }));
   }
 }

@@ -1,4 +1,3 @@
-// src/asistencia/asistencia.controller.ts
 import { Controller, Get, Post, Body, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { AsistenciaService } from './asistencia.service';
 import { AsistenciaGateway } from './asistencia.gateway';

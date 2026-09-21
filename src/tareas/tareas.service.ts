@@ -404,7 +404,6 @@ export class TareasService {
     return mapeadas;
   }
 
-  // ✅✅ NUEVO: EDITAR TAREA
   async editar(
     id: string,
     dto: EditarTareaDto,
@@ -623,8 +622,6 @@ export class TareasService {
       if (!existente) {
         throw new NotFoundException(`Tarea ${id} no encontrada`);
       }
-      // ✅ Transacción interactiva en vez del array-batch: mismo resultado,
-      // evita el warning de pg "client is already executing a query".
       await this.prisma.$transaction(async (tx) => {
         await tx.tarea_comentario.deleteMany({ where: { id_tarea: tareaId } });
         await tx.tarea_evidencia.deleteMany({ where: { id_tarea: tareaId } });

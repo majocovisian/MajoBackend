@@ -33,7 +33,6 @@ export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {
     console.log(`[WS Tareas] Cliente desconectado: ${client.id}`);
   }
 
-  // Notificación global en tiempo real
   notificarCambio(action: 'INSERT' | 'UPDATE' | 'DELETE', tarea: any) {
     this.server.emit('tarea_actualizada', { action, tarea });
   }

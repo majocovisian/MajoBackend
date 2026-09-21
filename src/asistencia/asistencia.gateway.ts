@@ -1,4 +1,3 @@
-// src/asistencia/asistencia.gateway.ts
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -41,7 +40,6 @@ export class AsistenciaGateway
     console.log('[AsistenciaGateway] Inicializado');
     this.server.use((socket: Socket, next) => {
       try {
-        // ✅ Token desde cookie "token", handshake.auth o query (el que exista)
         let token: string | undefined;
 
         const rawCookies = socket.handshake.headers.cookie;
@@ -119,13 +117,11 @@ export class AsistenciaGateway
         BigInt(idRaw),
         payload.tipo,
       );
-      // respuesta al que marcó
       client.emit('asistencia:registro_actualizado', {
         id_empleado: String(idRaw),
         tipo: payload.tipo,
         registro,
       });
-      // aviso al resto + puente al panel admin
       this.notificarCambio(payload.tipo, BigInt(idRaw), registro);
       return { ok: true };
     } catch (error) {

@@ -73,12 +73,10 @@ export class PrismaService
     try {
       await this.$disconnect();
     } catch {
-      // Ignorar errores de desconexión
     }
     try {
       await this.pool.end();
     } catch {
-      // Ignorar cierres del pool durante el reinicio de NestJS watch
     }
   }
 }

@@ -66,7 +66,7 @@ export class HorariosService {
     });
 
     const completo = await this.conDias(creado.id);
-    this.gateway.notificarCambio('creado', completo); // 📡 tiempo real
+    this.gateway.notificarCambio('creado', completo);
     return completo;
   }
 
@@ -121,7 +121,7 @@ export class HorariosService {
     });
 
     const completo = await this.conDias(BigInt(id));
-    this.gateway.notificarCambio('actualizado', completo); // 📡 tiempo real
+    this.gateway.notificarCambio('actualizado', completo);
     return completo;
   }
 
@@ -135,11 +135,10 @@ export class HorariosService {
     });
 
     const completo = await this.conDias(BigInt(id));
-    this.gateway.notificarCambio('estado', completo); // 📡 tiempo real
+    this.gateway.notificarCambio('estado', completo);
     return completo;
   }
 
-  // Asignación: cierra periodo viejo (ayer) y abre nuevo (hoy)
   async asignarHorario(dto: AsignarHorarioDto) {
     const horario = await this.findById(dto.id_horario);
     if (horario.estado !== 'activo') {
@@ -152,7 +151,6 @@ export class HorariosService {
       : hoy;
 
     return this.prisma.$transaction(async (tx) => {
-      // cerrar periodo vigente
       const vigente = await tx.empleado_horario.findFirst({
         where: { id_empleado: BigInt(dto.id_empleado), fecha_fin: null },
       });
@@ -167,7 +165,6 @@ export class HorariosService {
         });
       }
 
-      // abrir periodo nuevo
       const nuevo = await tx.empleado_horario.create({
         data: {
           id_empleado: BigInt(dto.id_empleado),
@@ -176,7 +173,6 @@ export class HorariosService {
         },
       });
 
-      // sincronizar usuario_detalle
       await tx.usuario_detalle.update({
         where: { id_empleado: BigInt(dto.id_empleado) },
         data: {
@@ -189,7 +185,6 @@ export class HorariosService {
     });
   }
 
-  // Horario vigente en una fecha. NO filtra por estado (la historia necesita inactivos)
   async getHorarioVigente(idEmpleado: string | bigint, fecha?: Date) {
     const f = dayjs(fecha ?? new Date())
       .tz('America/Lima')

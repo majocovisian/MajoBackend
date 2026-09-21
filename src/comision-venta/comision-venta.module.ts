@@ -9,8 +9,6 @@ import { PrismaModule } from '../prisma/prisma.module';
 @Module({
   imports: [
     PrismaModule,
-    // Usamos la misma configuración que AuthModule:
-    // leemos JWT_SECRET desde las variables de entorno con ConfigService.
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({

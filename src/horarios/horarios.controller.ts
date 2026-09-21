@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import { Public } from '../common/decorators/public.decorator'; // ← 1. IMPORTAR ESTO
+import { Public } from '../common/decorators/public.decorator';
 import { HorariosService } from './horarios.service';
 import { CreateHorarioDto } from './dto/create-horario.dto';
 import { UpdateHorarioDto } from './dto/update-horario.dto';
@@ -15,7 +15,6 @@ export class HorariosController {
     return this.service.findAll(estado);
   }
 
-  // El resto de métodos se quedan igual (protegidos por el guard global)
   @Get('empleado/:idEmpleado/vigente')
   vigente(@Param('idEmpleado') id: string, @Query('fecha') fecha?: string) {
     return this.service.getHorarioVigente(

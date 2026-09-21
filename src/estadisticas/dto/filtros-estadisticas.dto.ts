@@ -10,7 +10,6 @@ import {
 import { Type } from 'class-transformer';
 
 export class FiltrosEstadisticasDto {
-  // ✅ FIX: solo dígitos → evita BigInt('abc') = 500
   @IsOptional()
   @IsString()
   @Matches(/^\d+$/, { message: 'empleadoId debe ser numérico' })

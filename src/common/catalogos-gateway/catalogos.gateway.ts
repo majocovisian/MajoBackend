@@ -27,12 +27,10 @@ export class CatalogosGateway
   @WebSocketServer()
   server: Server;
 
-  // ✅ Agregado: Igual que en TareasGateway
   handleConnection(client: Socket) {
     console.log(`[WS Catalogos] Cliente conectado: ${client.id}`);
   }
 
-  // ✅ Agregado: Igual que en TareasGateway
   handleDisconnect(client: Socket) {
     console.log(`[WS Catalogos] Cliente desconectado: ${client.id}`);
   }

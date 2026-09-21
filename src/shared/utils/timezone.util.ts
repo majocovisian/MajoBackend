@@ -1,4 +1,3 @@
-// src/shared/utils/timezone.util.ts
 import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz';
 
 export const PERU_TZ = 'America/Lima';

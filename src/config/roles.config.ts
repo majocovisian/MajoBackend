@@ -1,4 +1,3 @@
-// src/config/roles.config.ts
 
 /**
  * Roles que tienen permisos de supervisión/gestión de equipos
@@ -11,4 +10,3 @@ export const ROLES_SUPERVISORES = ['supervisor', 'administrador'];
  * (Todos menos los supervisores)
  */
 export const ROLES_MIEMBROS = ['empleado', 'practicante', 'analista'];
-// Ajusta según tus roles reales en la BD

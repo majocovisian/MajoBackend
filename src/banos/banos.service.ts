@@ -421,7 +421,6 @@ export class BanosService {
       this.prisma.bano_diario.findFirst({
         where: { id_empleado: idEmpleado, fecha: hoy },
       }),
-      // ✅ FUENTE REAL DE SEGUNDOS: todos los turnos del día (cerrados + activo)
       this.prisma.bano_turno.findMany({
         where: {
           id_empleado: idEmpleado,
@@ -436,7 +435,6 @@ export class BanosService {
       }),
     ]);
 
-    // ✅ Suma exacta: cada turno cerrado aporta (fin - inicio); el activo aporta (ahora - inicio)
     let usadoTotalSegundos = 0;
     for (const t of turnosHoy) {
       const inicio = new Date(t.hora_inicio).getTime();
@@ -459,19 +457,16 @@ export class BanosService {
     const excesoSegundos = Math.max(0, usadoTotalSegundos - limiteSegundos);
 
     return {
-      // compatibilidad
       tiempo_total_min: Math.floor(usadoTotalSegundos / 60),
       tiempo_total_hhmm: this.segundosAHHMMSS(usadoTotalSegundos),
       exceso_min: Math.floor(excesoSegundos / 60),
       exceso_hhmm: this.segundosAHHMMSS(excesoSegundos),
       limite_min: limite,
       restante_min: Math.floor(restanteSegundos / 60),
-      // ✅ precisos
       usado_total_segundos: usadoTotalSegundos,
       restante_segundos: restanteSegundos,
       exceso_segundos: excesoSegundos,
       turno_activo_segundos: turnoActivoSegundos,
-      // diario antiguo (por si lo usas en reportes)
       diario_tiempo_total_min: diario?.tiempo_total ?? 0,
       diario_exceso_min: diario?.exceso ?? 0,
     };
@@ -497,11 +492,6 @@ export class BanosService {
     return result._sum.exceso ?? 0;
   }
 
-  // ✅ Antes este método existía pero nada lo llamaba automáticamente - solo
-  // corría si un admin pegaba manualmente a POST /banos/liberacion-automatica.
-  // Con este @Cron corre solo cada 10 minutos, igual que el cron de
-  // asistencia (asistencia.service.ts), y cierra los turnos que llevan más
-  // de bano_liberacion_auto_minutos (config, default 120) abiertos.
   @Cron(CronExpression.EVERY_10_MINUTES)
   async procesarLiberacionAutomatica() {
     const config = await this.getConfig();

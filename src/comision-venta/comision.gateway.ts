@@ -36,7 +36,6 @@ export class ComisionGateway
     console.log(`[WS Comisiones] Cliente desconectado: ${client.id}`);
   }
 
-  // Estos nombres deben coincidir EXACTAMENTE con lo que escucha el frontend
   notificarVentaCreada(venta: any) {
     this.server.emit('comision:creada', venta);
   }

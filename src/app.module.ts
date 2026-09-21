@@ -45,8 +45,6 @@ import { MetaModule } from './meta/meta.module';
       isGlobal: true,
       envFilePath: '.env',
     }),
-    // Límite generoso a propósito (300 req/min por IP): corta abuso/bots
-    // sin molestar el uso normal del dashboard (polling, exports, etc).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     PrismaModule,
     AuthModule,

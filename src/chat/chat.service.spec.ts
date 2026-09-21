@@ -5,12 +5,6 @@ import {
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
 
-// Unit tests con Prisma completamente mockeado (sin DB real). Cubren los
-// tres puntos de autorización más sensibles del módulo de chat, que hasta
-// hace poco no tenían ningún test:
-//  1) actualizarMensaje - quién puede editar/anular/fijar un mensaje.
-//  2) crearConversacion - quién puede crear un grupo.
-//  3) enviarMensaje - el bloqueo de input hacia un admin sin permiso.
 
 function crearMockPrisma() {
   const mock: any = {
@@ -40,8 +34,6 @@ function crearMockPrisma() {
       update: jest.fn().mockResolvedValue({}),
     },
   };
-  // El callback de $transaction recibe un TransactionClient con la misma
-  // forma que el cliente normal - acá el mock se pasa a sí mismo.
   mock.$transaction = jest.fn((cb: any) => cb(mock));
   return mock;
 }
@@ -235,9 +227,6 @@ describe('ChatService', () => {
     });
 
     it('el ADMIN nunca se bloquea a sí mismo al escribirle a un empleado', async () => {
-      // Único "admin" en el chat es el propio remitente -> hayAdminEnChat
-      // (que excluye al remitente) da false, así que ni siquiera se
-      // consulta el permiso.
       mockParticipantesChat([
         { id_empleado: 1n, usuario: { usuario_detalle: { rol: { nombre: 'ADMIN' } } } },
         { id_empleado: 2n, usuario: { usuario_detalle: { rol: { nombre: 'EMPLEADO' } } } },
@@ -259,7 +248,6 @@ describe('ChatService', () => {
 
       await service.enviarMensaje(dto, 1);
       expect(prisma.chat_mensaje.create).toHaveBeenCalled();
-      // Ni siquiera hace falta consultar el permiso: en grupo la regla no aplica.
       expect(prisma.usuario.findUnique).not.toHaveBeenCalled();
     });
   });
@@ -346,8 +334,8 @@ describe('ChatService', () => {
 
     it('el creador SÍ puede otorgar admin a un miembro', async () => {
       prisma.chat_participante.findFirst
-        .mockResolvedValueOnce({ rol: 'creador' }) // solicitante
-        .mockResolvedValueOnce({ rol: 'miembro', activo: true }); // objetivo
+        .mockResolvedValueOnce({ rol: 'creador' })
+        .mockResolvedValueOnce({ rol: 'miembro', activo: true });
 
       await service.otorgarAdminGrupo(10, 2, 1, true);
 
@@ -385,8 +373,8 @@ describe('ChatService', () => {
   describe('expulsarMiembroGrupo - protección del creador', () => {
     it('un admin promovido no puede expulsar al creador del grupo', async () => {
       prisma.chat_participante.findFirst
-        .mockResolvedValueOnce({ rol: 'admin' }) // quien expulsa
-        .mockResolvedValueOnce({ rol: 'creador' }); // objetivo
+        .mockResolvedValueOnce({ rol: 'admin' })
+        .mockResolvedValueOnce({ rol: 'creador' });
 
       await expect(
         service.expulsarMiembroGrupo(10, 1, 2),

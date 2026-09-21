@@ -29,7 +29,6 @@ export class NotificacionesGateway
     @WebSocketServer()
     server: Server;
 
-    // Mapa de usuarios conectados: userId -> Set de socketIds
     private userSockets: Map<string, Set<string>> = new Map();
 
     handleConnection(client: Socket) {
@@ -56,12 +55,10 @@ export class NotificacionesGateway
         }
     }
 
-    // Método para emitir a TODOS los usuarios (cuando admin crea anuncio)
     emitAnuncioNuevo(payload: any) {
         this.server.emit('anuncio_publicado', payload);
     }
 
-    // Evento para que el cliente se una a una "sala" de usuario
     @SubscribeMessage('join_user_room')
     handleJoinUserRoom(
         @ConnectedSocket() client: Socket,

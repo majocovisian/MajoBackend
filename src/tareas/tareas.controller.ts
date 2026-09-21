@@ -49,7 +49,6 @@ export class TareasController {
     return this.tareasService.crear(dto);
   }
 
-  // ✅✅ NUEVO: EDITAR
   @Put(':id')
   async editarTarea(
     @Param('id') id: string,
@@ -116,7 +115,6 @@ export class TareasController {
     return this.tareasService.cancelar(id);
   }
 
-  // ✅✅ ELIMINAR blindado: solo admin/supervisor
   @Delete(':id')
   async eliminarTarea(
     @Param('id') id: string,

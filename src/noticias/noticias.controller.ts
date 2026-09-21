@@ -27,9 +27,6 @@ interface UserPayload {
 export class NoticiasController {
   constructor(private readonly noticiasService: NoticiasService) {}
 
-  // ==========================================
-  // --- NOTICIAS ---
-  // ==========================================
 
   @Get()
   async getNoticias() {
@@ -64,9 +61,6 @@ export class NoticiasController {
     return this.noticiasService.eliminarNoticia(id, user.rol);
   }
 
-  // ==========================================
-  // --- NOTIFICACIONES ---
-  // ==========================================
 
   @UseGuards(JwtAuthGuard)
   @Get('notificaciones')
@@ -92,9 +86,6 @@ export class NoticiasController {
     return this.noticiasService.marcarNotificacionLeida(id, usuarioId);
   }
 
-  // ==========================================
-  // --- CUMPLEAÑOS ---
-  // ==========================================
 
   @Get('cumpleanos')
   @Public()
@@ -102,9 +93,6 @@ export class NoticiasController {
     return this.noticiasService.findCumpleanos();
   }
 
-  // ==========================================
-  // --- CHISTES ---
-  // ==========================================
 
   @Get('chistes')
   getChistes(@CurrentUser() user?: UserPayload) {
@@ -131,7 +119,6 @@ export class NoticiasController {
     return this.noticiasService.cambiarEstadoChiste(id, estado, user.rol);
   }
 
-  // IMPORTANTE: Definir la ruta específica ANTES de la parametrizada (:id)
   @UseGuards(JwtAuthGuard)
   @Delete('chistes/todos/borrar')
   async eliminarTodosLosChistes(@CurrentUser() user: UserPayload) {

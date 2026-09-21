@@ -88,7 +88,6 @@ export class EquiposService {
     if (duplicado)
       throw new ConflictException('Ya existe un equipo con ese nombre');
 
-    // ✅✅ Regla: mínimo 1 empleado al crear
     if (!data.miembroIds || data.miembroIds.length === 0)
       throw new BadRequestException(
         'Debes seleccionar al menos un empleado para crear el equipo',
@@ -97,7 +96,7 @@ export class EquiposService {
     const nuevo = await this.prisma.$transaction(async (tx) => {
       const equipo = await tx.equipo.create({
         data: {
-          nombre: nombreUpper, // ✅ usa el nombre ya validado
+          nombre: nombreUpper,
           objetivo: data.objetivo || null,
           estado: data.estado,
           supervisor_id: data.supervisorId ? BigInt(data.supervisorId) : null,
@@ -252,12 +251,9 @@ export class EquiposService {
       include: { usuario: true },
     });
 
-    // 🔥 FIX: Buscar CUALQUIER equipo asignado al supervisor, sin importar su estado.
-    // Si tiene un equipo (aunque esté Inactivo por fusión), NO debe aparecer en el select.
     const conEquipo = await this.prisma.equipo.findMany({
       where: {
         supervisor_id: { not: null }
-        // Eliminamos "estado: 'Activo'" para que cuente también equipos inactivos
       },
       select: { supervisor_id: true },
     });
@@ -486,7 +482,6 @@ export class EquiposService {
     });
 
     for (const eq of equipos) {
-      // 1) Si estaba fusionado → sacarlo del grupo (y disolver si queda 1 equipo)
       const vinculo = await this.prisma.grupo_fusionado_equipo.findFirst({
         where: { id_equipo: eq.id },
       });
@@ -506,7 +501,7 @@ export class EquiposService {
           for (const r of resto) {
             await this.prisma.equipo.update({
               where: { id: r.id_equipo },
-              data: { estado: 'Activo' }, // el otro equipo vuelve a la vida normal
+              data: { estado: 'Activo' },
             });
             await this.prisma.grupo_fusionado_equipo.delete({
               where: {
@@ -519,9 +514,6 @@ export class EquiposService {
         }
       }
 
-      // 2) DESINTEGRAR: libera empleados y elimina el equipo
-      // ✅ Transacción interactiva en vez del array-batch: mismo resultado,
-      // evita el warning de pg "client is already executing a query".
       await this.prisma.$transaction(async (tx) => {
         await tx.equipo_miembro.deleteMany({ where: { id_equipo: eq.id } });
         await tx.equipo.delete({ where: { id: eq.id } });

@@ -26,10 +26,6 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { firmaValida } from './utils/firma-archivo.util';
 
-// ⚠️ Sin svg: un SVG puede llevar <script> embebido y el navegador lo
-// ejecuta si alguien lo abre directo desde /uploads - es el vector de XSS
-// más barato de este endpoint, así que se saca de la whitelist en vez de
-// intentar sanitizarlo.
 const ALLOWED_EXTENSIONS =
   /\.(jpg|jpeg|png|gif|webp|bmp|ico|tiff|jfif|mp3|wav|ogg|webm|m4a|aac|flac|wma|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i;
 const BLOCKED_EXTENSIONS = /\.(mp4|avi|mov|wmv|flv|mkv|3gp)$/i;
@@ -71,10 +67,6 @@ export class ChatController {
   async subirArchivo(@UploadedFile() file: Express.Multer.File) {
     if (!file) throw new BadRequestException('No se recibió ningún archivo');
 
-    // ✅ La extensión ya pasó el whitelist de fileFilter, pero eso solo
-    // mira el nombre - acá confirmamos que el CONTENIDO real coincide con
-    // lo que dice ser (evita un ejecutable/script renombrado con una
-    // extensión permitida).
     const ext = extname(file.originalname);
     const esValido = await firmaValida(file.path, ext);
     if (!esValido) {
@@ -92,7 +84,6 @@ export class ChatController {
     };
   }
 
-  // ✅ Usa @CurrentUser() en lugar de body.idEmpleado
   @Post('conversaciones')
   async crearConversacion(
     @Body() dto: CrearConversacionDto,
@@ -101,15 +92,11 @@ export class ChatController {
     return this.chatService.crearConversacion(dto, user.id_empleado);
   }
 
-  // ✅ Extrae usuario del token, ignora query params
   @Get('conversaciones')
   async obtenerConversaciones(@CurrentUser() user: JwtPayload) {
     return this.chatService.obtenerConversaciones(user.id_empleado);
   }
 
-  // ✅ Valida permiso por token, no por idEmpleado en URL/query.
-  // Paginación por cursor: antesDeId trae mensajes anteriores a ese id (ver
-  // el comentario en ChatService.obtenerMensajes).
   @Get('conversaciones/:id/mensajes')
   async obtenerMensajes(
     @Param('id', ParseIntPipe) id: number,
@@ -125,7 +112,6 @@ export class ChatController {
     );
   }
 
-  // ✅ Sin idEmpleado en body
   @Post('mensajes')
   async enviarMensajeRest(
     @Body() dto: CrearMensajeDto,
@@ -152,8 +138,6 @@ export class ChatController {
     return this.chatService.agregarMiembrosGrupo(id, dto, user.id_empleado);
   }
 
-  // ✅ Borrado real de la BD (no confundir con eliminarConversacionParaTodos,
-  // que solo oculta). Solo el admin del grupo puede hacerlo.
   @Delete('grupos/:id')
   async eliminarGrupo(
     @Param('id', ParseIntPipe) id: number,
@@ -183,7 +167,6 @@ export class ChatController {
     return this.chatService.salirDelGrupo(id, user.id_empleado);
   }
 
-  // ✅ Solo el creador del grupo puede otorgar/quitar el rol admin.
   @Put('grupos/:id/admin/:idMiembro')
   async otorgarAdminGrupo(
     @Param('id', ParseIntPipe) id: number,
@@ -221,7 +204,6 @@ export class ChatController {
     );
   }
 
-  // Estas rutas SÍ reciben ID externo porque son acciones de admin sobre OTROS usuarios
   @Put('admin/permiso/:idEmpleado')
   async cambiarPermisoChatAdmin(
     @Param('idEmpleado', ParseIntPipe) idEmpleado: number,
@@ -230,7 +212,6 @@ export class ChatController {
     return this.chatService.cambiarPermisoChatAdmin(idEmpleado, dto.valor);
   }
 
-  // ✅ Verifica al usuario autenticado actual, no necesita query param
   @Get('admin/verificar')
   async verificarAdmin(@CurrentUser() user: JwtPayload) {
     const esAdmin = await this.chatService.esAdmin(user.id_empleado);

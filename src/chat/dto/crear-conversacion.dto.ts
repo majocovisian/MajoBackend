@@ -11,11 +11,11 @@ export class CrearConversacionDto {
 
   @IsString()
   @IsOptional()
-  nombre?: string; // Solo para grupos
+  nombre?: string;
 
   @IsArray()
   @IsInt({ each: true })
-  participantes: number[]; // Array de IDs de empleados
+  participantes: number[];
 
   @IsString()
   @IsOptional()

@@ -1,4 +1,3 @@
-// src/asistencia/dto/registrar-tiempo.dto.ts
 import { IsEnum, IsNotEmpty } from 'class-validator';
 
 export enum TipoMarca {

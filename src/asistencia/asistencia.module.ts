@@ -1,4 +1,3 @@
-// src/asistencia/asistencia.module.ts
 import { Module, forwardRef } from '@nestjs/common';
 import { AsistenciaService } from './asistencia.service';
 import { AsistenciaController } from './asistencia.controller';
@@ -13,7 +12,7 @@ import { EstadisticasModule } from '../estadisticas/estadisticas.module';
   imports: [
     forwardRef(() => BanosModule),
     AuthModule,
-    EstadisticasModule, // ✅ para inyectar EstadisticasGateway
+    EstadisticasModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({

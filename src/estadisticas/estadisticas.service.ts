@@ -16,7 +16,6 @@ export class EstadisticasService {
     private readonly gateway: EstadisticasGateway,
   ) { }
 
-  // 🔥 MÉTODO UNIFICADO: Obtiene IDs de empleados bajo supervisión (equipos directos + fusionados)
   private async getEmpleadosBajoSupervision(
     supervisorId: bigint,
   ): Promise<bigint[]> {
@@ -116,7 +115,6 @@ export class EstadisticasService {
     const esperada = new Date(`${base}T${eh}:${em}:${segundos}Z`);
     const real = new Date(entradaIso);
     const diffMin = Math.floor((real.getTime() - esperada.getTime()) / 60000);
-    // ✅ Aplicar tolerancia igual que asistencia.service.ts
     return diffMin > 0 ? diffMin : 0;
   }
 
@@ -169,9 +167,6 @@ export class EstadisticasService {
   }
 
   private async obtenerHorarioVigente(idEmpleado: bigint, fechaRef: Date) {
-    // ✅ CORRECCIÓN CRÍTICA: Consultar primero usuario_detalle.id_horario
-    // (horario asignado permanentemente al empleado desde el registro o gestión de empleados)
-    // igual que asistencia.service.ts → getHorarioVigente
     const det = await this.prisma.usuario_detalle.findUnique({
       where: { id_empleado: idEmpleado },
       select: { id_horario: true },
@@ -184,7 +179,6 @@ export class EstadisticasService {
       if (horarioActual) return horarioActual;
     }
 
-    // Fallback: buscar en asignaciones temporales (empleado_horario)
     const asignacion = await this.prisma.empleado_horario.findFirst({
       where: {
         id_empleado: idEmpleado,
@@ -226,7 +220,6 @@ export class EstadisticasService {
     const { fecha, registro, regla, feriado, config } = args;
     const breakLimite = config['break_limite_minutos'] ?? 15;
     const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 40;
-    // ✅ Leer tolerancia de configuración
     const tolerancia = config['tolerancia_tardanza_minutos'] ?? 0;
     const horaDe = (d: any) => {
       const x = new Date(d);
@@ -582,10 +575,6 @@ export class EstadisticasService {
         if (esJustificado) estado = 'justificado';
         else if (esPendiente) estado = 'pendiente';
         else {
-          // ✅ CORRECCIÓN: Priorizar tardanza_minutos del REPORTE (fuente de verdad)
-          // Si el reporte existe, el tardanza_minutos ya fue calculado por
-          // asistencia.service.ts con la tolerancia correcta y el horario correcto.
-          // Solo usar metricas locales como fallback si no hay reporte.
           const tardanzaFinal = reporte
             ? (reporte.tardanza_minutos ?? metricas.tardanza_minutos)
             : metricas.tardanza_minutos;
@@ -1239,10 +1228,6 @@ export class EstadisticasService {
       new Date(
         `${new Date(registro.entrada).toISOString().slice(0, 10)}T00:00:00Z`,
       );
-    // ✅ Transacción interactiva en vez del array-batch: mismo resultado,
-    // evita el warning de pg "client is already executing a query" que
-    // puede salir cuando el adapter manda varias sentencias del batch
-    // seguidas por la misma conexión reservada.
     await this.prisma.$transaction(async (tx) => {
       await tx.horario_registro.delete({ where: { id: idBigInt } });
       await tx.reporte_diario_empleado.deleteMany({
@@ -1358,7 +1343,6 @@ export class EstadisticasService {
 
     const inicioMes = new Date(Date.UTC(anio, mes - 1, 1));
     const finMes = new Date(Date.UTC(anio, mes, 0, 23, 59, 59));
-    // ✅ Cargar config para tolerancia
     const config = await this.getConfig();
     const scopeWhere: any = {
       usuario: { estado: 'activo' },
@@ -1423,7 +1407,6 @@ export class EstadisticasService {
     const hoyAnio = hoyPeru.getUTCFullYear();
 
     const esMesActual = anio === hoyAnio && mes === hoyMes;
-    // Solo evaluar días hasta la fecha actual si es el mes/año presente
     const maxDiaEvaluar = esMesActual ? Math.min(diasDelMes, hoyDia) : diasDelMes;
 
     const ranking = empleados.map((empleado) => {
@@ -1437,7 +1420,6 @@ export class EstadisticasService {
       let diasLaborables = 0;
       let puntosBaseMes = 0;
 
-      // Almacenar historial cronológico de días laborables evaluados
       const historialLaboral: { dia: number; estado: string; puntos: number; semanaNum: number }[] = [];
       const semanasLaborales = new Map<number, string[]>();
 
@@ -1483,7 +1465,6 @@ export class EstadisticasService {
           continue;
         }
 
-        // Calcular diferencia exacta en minutos (real - esperada)
         const entradaIso = new Date(registro.entrada).toISOString();
         const esperadaIso = new Date(reglaDia.hora_entrada).toISOString();
         const base = entradaIso.slice(0, 10);
@@ -1499,37 +1480,30 @@ export class EstadisticasService {
         let estadoDia = 'puntual';
 
         if (diffMin <= -6) {
-          // 6 a 10 min antes (o más) -> 110 pts
           puntosDia = 110;
           estadoDia = 'diamante';
           totalPuntuales += 1;
         } else if (diffMin <= -3) {
-          // 3 a 5 min antes -> 105 pts
           puntosDia = 105;
           estadoDia = 'oro';
           totalPuntuales += 1;
         } else if (diffMin <= -1) {
-          // 1 a 2 min antes -> 102 pts
           puntosDia = 102;
           estadoDia = 'plata';
           totalPuntuales += 1;
         } else if (diffMin <= 0) {
-          // Hora exacta -> 100 pts
           puntosDia = 100;
           estadoDia = 'puntual';
           totalPuntuales += 1;
         } else if (diffMin <= 14) {
-          // Tardanza 1 a 14 min -> 80 pts
           puntosDia = 80;
           estadoDia = 'tardanza_leve';
           totalTardanzas += 1;
         } else if (diffMin <= 29) {
-          // Tardanza 15 a 29 min -> 60 pts
           puntosDia = 60;
           estadoDia = 'tardanza_mod';
           totalTardanzas += 1;
         } else {
-          // Tardanza 30+ min -> 40 pts
           puntosDia = 40;
           estadoDia = 'tardanza_grave';
           totalTardanzas += 1;
@@ -1541,13 +1515,12 @@ export class EstadisticasService {
         historialLaboral.push({ dia, estado: estadoDia, puntos: puntosDia, semanaNum });
       }
 
-      // Evaluar bonos por semanas laborables completas (requiere 0 faltas en esa semana)
       let bonusRachas = 0;
 
       for (const [, estados] of semanasLaborales.entries()) {
-        if (estados.length < 5) continue; // Requiere semana laboral completa (5 días)
+        if (estados.length < 5) continue;
         const tieneFaltas = estados.includes('falta');
-        if (tieneFaltas) continue; // Si faltó en la semana, 0 bonos
+        if (tieneFaltas) continue;
 
         const esTodaDiamante = estados.every((e) => e === 'diamante');
         const esTodaOroODiamante = estados.every((e) => e === 'diamante' || e === 'oro');
@@ -1562,10 +1535,6 @@ export class EstadisticasService {
         }
       }
 
-      // ─────────────────────────────────────────────────────────────
-      // EVALUAR RACHA ACTIVA VIGENTE (consecutiva desde el último día hacia atrás)
-      // Si el último día o días recientes tienen 'falta' o tardanza grave -> Racha Rota (null)
-      // ─────────────────────────────────────────────────────────────
       let rachaBadge: 'diamante' | 'oro' | 'plata' | null = null;
       let rachaTexto: string | null = null;
 
@@ -1575,11 +1544,9 @@ export class EstadisticasService {
         let esRachaOroValida = true;
         let esRachaPlataValida = true;
 
-        // Recorrer de más reciente a más antiguo
         for (let i = historialLaboral.length - 1; i >= 0; i--) {
           const item = historialLaboral[i];
           if (item.estado === 'falta' || item.estado === 'tardanza_mod' || item.estado === 'tardanza_grave') {
-            // Se rompió la racha consecutiva activa
             break;
           }
 
@@ -1596,7 +1563,6 @@ export class EstadisticasService {
           }
         }
 
-        // Requiere al menos 5 días laborables consecutivos vigentes sin faltas
         if (rachaConsecutivaCount >= 5) {
           if (esRachaDiamanteValida) {
             rachaBadge = 'diamante';
@@ -1682,7 +1648,7 @@ export class EstadisticasService {
     modo: 'recientes' | 'todos',
     searchTerm?: string,
     tipoUsuario: 'empleado' | 'practicante' = 'empleado',
-    fechaParam?: string, // ✅ NUEVO: fecha en formato YYYY-MM-DD (opcional)
+    fechaParam?: string,
   ) {
     const rol = this.normalizeRol(rolRaw);
     if (!['admin', 'supervisor', 'empleado'].includes(rol))
@@ -1692,13 +1658,11 @@ export class EstadisticasService {
     const tolerancia = 0;
     const limiteBano = config['bano_maximo_minutos'] ?? 20;
 
-    // Filtrar roles según el tipo de usuario solicitado
     const ROLES =
       tipoUsuario === 'practicante'
         ? ['Practicante']
         : ['Supervisor', 'Empleado'];
 
-    // ── HORA PERÚ ──
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Lima',
       year: 'numeric',
@@ -1711,7 +1675,6 @@ export class EstadisticasService {
     }).formatToParts(new Date());
     const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '0';
 
-    // ✅ Si viene una fecha custom, usarla; si no, usar hoy en Lima
     let hoy: Date;
     const esHoy: boolean = !fechaParam;
     if (fechaParam && /^\d{4}-\d{2}-\d{2}$/.test(fechaParam)) {
@@ -1728,7 +1691,6 @@ export class EstadisticasService {
         23, 59, 59,
       ),
     );
-    // ahoraWall solo se usa para calcular tiempo activo de baño (solo aplica para hoy)
     const ahoraWall = esHoy
       ? new Date(
         Date.UTC(
@@ -1738,7 +1700,6 @@ export class EstadisticasService {
       )
       : hoyFin;
 
-    // ── SCOPE DE USUARIOS ──
     let scopeWhere: any = {
       usuario: { estado: 'activo' },
       rol: { nombre: { in: ROLES } },
@@ -1780,7 +1741,6 @@ export class EstadisticasService {
       scopeWhere.id_empleado = { in: empleadosIds };
     }
 
-    // ─ OBTENER LISTA DE USUARIOS ──
     const usuarios = await this.prisma.usuario_detalle.findMany({
       where: scopeWhere,
       select: {
@@ -1797,12 +1757,10 @@ export class EstadisticasService {
     });
     const idsUsuarios = usuarios.map((u) => u.id_empleado);
 
-    // ── BIFURCACIÓN PRINCIPAL SEGÚN TIPO DE USUARIO ──
     let filas: any[] = [];
     let kpis: any = {};
 
     if (tipoUsuario === 'practicante') {
-      // ✅ LÓGICA PARA PRACTICANTES (Modelo Diario)
       const asistencias =
         await this.prisma.practicante_asistencia_diaria.findMany({
           where: {
@@ -1854,7 +1812,7 @@ export class EstadisticasService {
           finAlmuerzo: hm(reg?.fin_almuerzo),
           tiempoBanoMin: Math.floor((reg?.tiempo_bano_seg ?? 0) / 60),
           minutosTrabajados: reg?.minutos_trabajados ?? 0,
-          registroId: null, // Practicantes no se editan desde esta tabla por defecto
+          registroId: null,
           horaEntradaISO: reg?.hora_entrada
             ? new Date(reg.hora_entrada).toISOString()
             : null,
@@ -1869,7 +1827,6 @@ export class EstadisticasService {
         ausentes: filas.filter((f) => f.estado === 'AUSENCIA').length,
       };
     } else {
-      // ✅ LÓGICA ORIGINAL PARA EMPLEADOS (Horario Fijo)
       const [registros, vigentes, banos, turnosActivos] = await Promise.all([
         this.prisma.horario_registro.findMany({
           where: {
@@ -1965,7 +1922,7 @@ export class EstadisticasService {
             tardanza = this.calcularMinutosTardanza(
               new Date(reg.entrada).toISOString(),
               new Date(regla.hora_entrada).toISOString(),
-              tolerancia,  // ✅ Aplicar tolerancia
+              tolerancia,
             );
             if (tardanza > 0) estado = 'tardanza';
           }
@@ -2015,7 +1972,6 @@ export class EstadisticasService {
       };
     }
 
-    // ── FILTRADO Y ORDENAMIENTO COMUN ──
     const term = (searchTerm ?? '').toLowerCase().trim();
     let resultado = filas;
     if (term)
@@ -2068,7 +2024,6 @@ export class EstadisticasService {
         ),
       );
 
-    // ─ SCOPE DE USUARIOS ──
     let scopeWhere: any = {
       usuario: { estado: 'activo' },
       rol: { nombre: { in: ROLES } },
@@ -2101,11 +2056,9 @@ export class EstadisticasService {
     const idsEmpleadosActivos = activos.map((a) => a.id_empleado);
     const activosSet = new Set(idsEmpleadosActivos.map(String));
 
-    // ── RANGOS DE FECHA ──
     const hoyInicio = inicioDia(hoy);
     const hoyFin = finDia(hoy);
 
-    // ── HORARIOS VIGENTES (Solo Empleados) ──
     const asignaciones = await this.prisma.empleado_horario.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
@@ -2154,7 +2107,6 @@ export class EstadisticasService {
     );
     const inicioReportes = inicioSerie < mesInicio ? inicioSerie : mesInicio;
 
-    // ── CÁLCULO DE TARDANZAS (SOLO EMPLEADOS) ─
     const reportes = await this.prisma.reporte_diario_empleado.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
@@ -2174,10 +2126,8 @@ export class EstadisticasService {
         ? this.aFechaKey(reg.fecha)
         : this.aFechaKey(new Date(reg.entrada));
       const rep = k ? reporteMap.get(`${reg.id_empleado}|${k}`) : undefined;
-      // ✅ Si el reporte existe, es la fuente de verdad (calculado por asistencia.service)
       if (rep !== undefined && rep !== null) return rep;
 
-      // Fallback con tolerancia
       const config2 = this.configCache?.data ?? {};
       const tolerancia = config2['tolerancia_tardanza_minutos'] ?? 0;
       const regla = reglaPara(reg, new Date(reg.entrada), snaps);
@@ -2198,7 +2148,6 @@ export class EstadisticasService {
     };
 
 
-    // ── KPIs HOY ──
     const registrosHoyEmpleados = await this.prisma.horario_registro.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
@@ -2259,7 +2208,6 @@ export class EstadisticasService {
         ? Math.round((personasHoy / empleadosActivos) * 100)
         : 0;
 
-    // ── SERIE HISTÓRICA ──
     const todosLosRegistros = await this.prisma.horario_registro.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
@@ -2341,7 +2289,6 @@ export class EstadisticasService {
       });
     }
 
-    // ── REGISTROS RECIENTES (UNIÓN EMPLEADOS + PRACTICANTES) ──
     const recientesEmp = await this.prisma.horario_registro.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
@@ -2384,7 +2331,6 @@ export class EstadisticasService {
         orderBy: { hora_entrada: 'desc' },
       });
 
-    // Normalizar y Unificar
     const todosRecientes = [
       ...recientesEmp.map((r) => ({
         id_empleado: r.id_empleado,
@@ -2417,7 +2363,6 @@ export class EstadisticasService {
           new Date(b.entrada!).getTime() - new Date(a.entrada!).getTime(),
       );
 
-    // Enriquecer con datos de usuario
     const detalles = await this.prisma.usuario_detalle.findMany({
       where: {
         id_empleado: {
@@ -2437,7 +2382,6 @@ export class EstadisticasService {
 
     const registrosRecientes: any[] = [];
 
-    // Usamos for...of para permitir await internamente
     for (const r of todosRecientes) {
       const det = detallePorId.get(String(r.id_empleado));
       const esPracticante = r.tipo === 'Practicante';
@@ -2474,7 +2418,6 @@ export class EstadisticasService {
       });
     }
 
-    // ── TOP 5 DEL MES (Solo empleados con horario) ──
     const regsMes = await this.prisma.horario_registro.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },

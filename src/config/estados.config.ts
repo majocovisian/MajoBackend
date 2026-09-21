@@ -1,4 +1,3 @@
-// src/config/estados.config.ts
 
 export const ESTADOS_USUARIO = {
   ACTIVO: 'activo',

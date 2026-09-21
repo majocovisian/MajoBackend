@@ -8,6 +8,6 @@ import { PrismaModule } from '../prisma/prisma.module';
   imports: [PrismaModule],
   controllers: [HonorariosController],
   providers: [HonorariosService, HonorariosGateway],
-  exports: [HonorariosService, HonorariosGateway], // ✅ Exportamos ambos
+  exports: [HonorariosService, HonorariosGateway],
 })
 export class HonorariosModule {}

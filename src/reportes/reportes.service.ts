@@ -615,7 +615,6 @@ export class ReportesService {
       });
     };
 
-    // Hoja 1: Resumen mensual
     const wsRes = workbook.addWorksheet('Resumen Mensual');
     estilo(wsRes, [
       { header: 'PRACTICANTE', key: 'empleado', width: 35 },
@@ -631,7 +630,6 @@ export class ReportesService {
     resumen.forEach((r) => wsRes.addRow(r));
     bordear(wsRes);
 
-    // Hoja 2: Detalle diario
     const wsDet = workbook.addWorksheet('Detalle Diario');
     estilo(wsDet, [
       { header: 'PRACTICANTE', key: 'empleado', width: 35 },
@@ -674,7 +672,6 @@ export class ReportesService {
     return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   }
 
-  // ✅✅ BLOQUE F: Reporte practicantes (Refactorizado para practicante_asistencia_diaria)
   async generarReportePracticantes(dto: ReportePracticantesDto) {
     const inicioMes = new Date(Date.UTC(dto.anio, dto.mes - 1, 1, 0, 0, 0));
     const finMes = new Date(Date.UTC(dto.anio, dto.mes, 0, 23, 59, 59, 999));
@@ -692,7 +689,6 @@ export class ReportesService {
       })
       .filter((x): x is bigint => x !== null);
 
-    // Query 1: Obtener practicantes
     const practicantes = await this.prisma.usuario.findMany({
       where: {
         usuario_detalle: { rol: { nombre: 'Practicante' } },
@@ -712,7 +708,6 @@ export class ReportesService {
       };
     }
 
-    // ✅ Query 2: NUEVA TABLA - Ya trae minutos trabajados y pausas calculadas
     const asistencias =
       await this.prisma.practicante_asistencia_diaria.findMany({
         where: {
@@ -735,7 +730,6 @@ export class ReportesService {
         orderBy: [{ id_empleado: 'asc' }, { fecha: 'asc' }],
       });
 
-    // Mapa rápido empleado|fecha para acceso O(1)
     const mapaAsistencia = new Map<string, any>();
     for (const a of asistencias) {
       const key = `${a.id_empleado}|${this.pFechaKey(a.fecha)}`;
@@ -783,7 +777,6 @@ export class ReportesService {
             ? this.formatTime(reg.hora_salida)
             : 'EN CURSO';
 
-          // ✅ Datos ya vienen calculados desde el backend
           trab = reg.minutos_trabajados ?? 0;
           brk =
             reg.inicio_break && reg.fin_break
@@ -809,7 +802,7 @@ export class ReportesService {
         filas.push({ fechaKey, entrada, salida, brk, alm, bano, trab, estado });
       }
 
-      const debidas = Math.max(0, 9600 - tTrab); // cuota 160h/mes
+      const debidas = Math.max(0, 9600 - tTrab);
       const extras = Math.max(0, tTrab - 9600);
 
       for (const f of filas) {
@@ -821,7 +814,7 @@ export class ReportesService {
           salida: f.salida,
           break: this.pFmtHoras(f.brk),
           almuerzo: this.pFmtHoras(f.alm),
-          bano: this.pFmtHoras(Math.floor(f.bano / 60)), // Convertir segundos a minutos para el reporte
+          bano: this.pFmtHoras(Math.floor(f.bano / 60)),
           trabajado: this.pFmtHoras(f.trab),
           debidas: this.pFmtHoras(debidas),
           extras: this.pFmtHoras(extras),

@@ -2,14 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetaMensualDto } from './dto/meta.dto';
 
-// ✅ Valor de `tipo` que identifica a la meta mensual en tu tabla `meta`
 const TIPO_META = 'meta_mensual';
 
 @Injectable()
 export class MetaService {
     constructor(private readonly prisma: PrismaService) { }
 
-    // ✅ Lee la meta del mes exacto (default 100 si no existe)
     async get(anio: number, mes: number) {
         const inicio = new Date(Date.UTC(anio, mes - 1, 1));
         const fin = new Date(Date.UTC(anio, mes, 0));
@@ -18,7 +16,7 @@ export class MetaService {
             where: {
                 tipo: TIPO_META,
                 activo: true,
-                fecha_inicio: inicio, // ✅ fechas requeridas: sin condiciones null
+                fecha_inicio: inicio,
                 fecha_fin: fin,
             },
         });
@@ -26,7 +24,6 @@ export class MetaService {
         return { anio, mes, valor: row ? Number(row.valor_meta) : 100 };
     }
 
-    // ✅ Crea o actualiza la meta del mes + historial
     async upsert(dto: MetaMensualDto, idUsuario: number) {
         const inicio = new Date(Date.UTC(dto.anio, dto.mes - 1, 1));
         const fin = new Date(Date.UTC(dto.anio, dto.mes, 0));
@@ -63,7 +60,6 @@ export class MetaService {
             accion = 'create';
         }
 
-        // Historial (quién y cuándo la cambió) — no bloquea si falla
         try {
             await this.prisma.meta_historial.create({
                 data: {

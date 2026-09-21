@@ -3,7 +3,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 
-// src/auth/strategies/jwt.strategy.ts
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
@@ -12,7 +11,6 @@ import { ConfigService } from '@nestjs/config';
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(private configService: ConfigService) {
-    // CORRECCIÓN CRÍTICA: Garantizar string válido para secretOrKey
     const secret = configService.get<string>('JWT_SECRET');
 
     if (!secret) {
@@ -24,20 +22,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: secret, // Ahora es 100% string, sin undefined
+      secretOrKey: secret,
     });
   }
 
-  // CORRECCIÓN CRÍTICA: try/catch + retorno explícito seguro
   validate(payload: any) {
     try {
-      // Validación defensiva extrema
       if (!payload || !payload.id || !payload.usuario) {
         throw new UnauthorizedException('Token inválido o incompleto');
       }
 
-      // Reconstrucción manual PLANA para eliminar BigInts/Proxies de Prisma 7
-      // Esto garantiza que lo que retorna es un objeto JS nativo compatible con JSON
       const safePayload = {
         id: Number(payload.id),
         usuario: String(payload.usuario),

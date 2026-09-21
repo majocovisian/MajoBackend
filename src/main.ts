@@ -1,4 +1,3 @@
-// src/main.ts
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
@@ -24,9 +23,6 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
-  // crossOriginResourcePolicy en 'cross-origin' porque el frontend (otro
-  // origen) carga imágenes/audios de /uploads en <img>/<audio> - el default
-  // de helmet ('same-origin') los bloquearía silenciosamente.
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
   app.set('etag', false);
@@ -44,13 +40,11 @@ async function bootstrap() {
     exclude: ['/uploads/(.*)'],
   });
 
-  // Configuración de CORS Robusta
   const rawOrigins = process.env.CORS_ORIGINS ?? 'https://api.majocovisian.es,https://app.majocovisian.es';
   const allowedOrigins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
 
   app.enableCors({
     origin: (origin, callback) => {
-      // Permite peticiones sin origen (como Postman/ThunderClient/curl) o si está en la lista permitida
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {

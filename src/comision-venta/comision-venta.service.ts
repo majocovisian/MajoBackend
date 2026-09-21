@@ -10,15 +10,11 @@ import { ActualizarComisionDto } from './dto/actualizar-comision.dto';
 
 @Injectable()
 export class ComisionVentaService {
-  // Inyectamos el gateway para poder emitir eventos en tiempo real
   constructor(
     private prisma: PrismaService,
     private gateway: ComisionGateway,
   ) {}
 
-  // ─────────────────────────────────────────────
-  // EMPLEADO: Mis propias ventas + stats
-  // ─────────────────────────────────────────────
   async misVentas(idEmpleado: number) {
     const [ventas, stats] = await Promise.all([
       this.prisma.comision_venta.findMany({
@@ -45,20 +41,16 @@ export class ComisionVentaService {
       include: { campana: { select: { id: true, nombre: true } } },
     });
 
-    // Notifica a todos los clientes conectados que se creó una venta
     this.gateway.notificarVentaCreada(this.serialize(venta));
 
     return this.serialize(venta);
   }
 
-  // Supervisor crea una venta para un asesor de su equipo.
-  // Verifica que el asesor pertenezca al equipo antes de crear.
   async crearVentaParaAsesor(
     idSupervisor: number,
     idAsesor: number,
     dto: CrearComisionDto,
   ) {
-    // Verificar que el asesor pertenece al equipo del supervisor
     const miembros = await this.obtenerMiembrosEquipo(BigInt(idSupervisor));
     const pertenece = miembros.some((m) => m.id_empleado === BigInt(idAsesor));
 
@@ -68,13 +60,9 @@ export class ComisionVentaService {
       );
     }
 
-    // Reutilizamos crearVenta con el id del asesor
     return this.crearVenta(idAsesor, dto);
   }
 
-  // ─────────────────────────────────────────────
-  // SUPERVISOR: Ventas de su equipo
-  // ─────────────────────────────────────────────
   async ventasEquipo(idSupervisor: number) {
     const miembros = await this.obtenerMiembrosEquipo(BigInt(idSupervisor));
     const idsEmpleados = miembros.map((m) => m.id_empleado);
@@ -105,7 +93,6 @@ export class ComisionVentaService {
       this.obtenerNombreEquipo(BigInt(idSupervisor)),
     ]);
 
-    // Agrupar por asesor para la tabla "Listado de Asesores"
     const asesoresMap = new Map();
     for (const v of ventas) {
       const key = v.id_asesor.toString();
@@ -135,7 +122,6 @@ export class ComisionVentaService {
   }
 
   async ventasDeUnAsesor(idSupervisor: number, idAsesor: number) {
-    // Verificar que el asesor pertenece al equipo del supervisor
     const miembros = await this.obtenerMiembrosEquipo(BigInt(idSupervisor));
     const pertenece = miembros.some((m) => m.id_empleado === BigInt(idAsesor));
 
@@ -166,9 +152,6 @@ export class ComisionVentaService {
     };
   }
 
-  // ─────────────────────────────────────────────
-  // ADMIN: Todos los empleados
-  // ─────────────────────────────────────────────
   async ventasTodos() {
     const [ventas] = await Promise.all([
       this.prisma.comision_venta.findMany({
@@ -190,7 +173,6 @@ export class ComisionVentaService {
       }),
     ]);
 
-    // Obtener equipos de cada asesor
     const asesorIds = [...new Set(ventas.map((v) => v.id_asesor))];
     const equipos = await this.prisma.equipo_miembro.findMany({
       where: { id_empleado: { in: asesorIds } },
@@ -202,7 +184,6 @@ export class ComisionVentaService {
       equipoMap.set(e.id_empleado.toString(), e.equipo.nombre);
     }
 
-    // Agrupar por asesor
     const asesoresMap = new Map();
     for (const v of ventas) {
       const key = v.id_asesor.toString();
@@ -259,9 +240,6 @@ export class ComisionVentaService {
     };
   }
 
-  // ─────────────────────────────────────────────
-  // EDITAR (Supervisor / Admin)
-  // ─────────────────────────────────────────────
   async actualizarVenta(
     idVenta: number,
     idUsuario: number,
@@ -276,7 +254,6 @@ export class ComisionVentaService {
       throw new NotFoundException('Venta no encontrada');
     }
 
-    // Si es supervisor, verificar que pertenece a su equipo
     if (rol === 'Supervisor') {
       const miembros = await this.obtenerMiembrosEquipo(BigInt(idUsuario));
       const pertenece = miembros.some((m) => m.id_empleado === venta.id_asesor);
@@ -295,7 +272,6 @@ export class ComisionVentaService {
       data.id_campana = dto.id_campana ? BigInt(dto.id_campana) : null;
     if (dto.estado !== undefined) data.estado = dto.estado;
 
-    // Registrar en historial
     await this.prisma.comision_historial.create({
       data: {
         id_venta: BigInt(idVenta),
@@ -312,7 +288,6 @@ export class ComisionVentaService {
       include: { campana: { select: { id: true, nombre: true } } },
     });
 
-    // Notifica a todos los clientes conectados que se editó una venta
     this.gateway.notificarVentaActualizada(this.serialize(actualizada));
 
     return this.serialize(actualizada);
@@ -327,26 +302,20 @@ export class ComisionVentaService {
       throw new NotFoundException('Venta no encontrada');
     }
 
-    // Eliminar historial asociado primero por integridad referencial
     await this.prisma.comision_historial.deleteMany({
       where: { id_venta: BigInt(idVenta) },
     });
 
-    // Eliminar la venta de la base de datos
     const eliminada = await this.prisma.comision_venta.delete({
       where: { id: BigInt(idVenta) },
       include: { campana: { select: { id: true, nombre: true } } },
     });
 
-    // Notifica a todos los clientes conectados que se eliminó una venta
     this.gateway.notificarVentaEliminada(this.serialize(eliminada));
 
     return this.serialize(eliminada);
   }
 
-  // ─────────────────────────────────────────────
-  // HELPERS
-  // ─────────────────────────────────────────────
   private async calcularStats(where: any) {
     const [total, firmadas, cierres, canceladas] = await Promise.all([
       this.prisma.comision_venta.count({ where }),
@@ -419,7 +388,6 @@ export class ComisionVentaService {
     return equipo.nombre;
   }
 
-  // Serializa BigInt a string y Date a ISO string para JSON
   private serialize(obj: any): any {
     if (typeof obj === 'bigint') return obj.toString();
     if (obj instanceof Date) return obj.toISOString();

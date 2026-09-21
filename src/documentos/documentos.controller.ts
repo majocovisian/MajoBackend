@@ -1,4 +1,3 @@
-// src/features/documentos/controllers/documentos.controller.ts
 import {
   Controller,
   Get,

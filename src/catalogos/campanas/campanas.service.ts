@@ -48,7 +48,6 @@ export class CampanasService {
       return item;
     } catch (error: unknown) {
       const err = error as { code?: string };
-      // P2002 = Unique constraint failed (nombre duplicado)
       if (err?.code === 'P2002') {
         throw new ConflictException(`La campaña '${dto.nombre}' ya existe.`);
       }
@@ -89,11 +88,9 @@ export class CampanasService {
       return item;
     } catch (error: unknown) {
       const err = error as { code?: string };
-      // P2025 = Record not found
       if (err?.code === 'P2025') {
         throw new NotFoundException(`Campaña con ID ${id} no encontrada`);
       }
-      // P2002 = Nombre duplicado
       if (err?.code === 'P2002') {
         throw new ConflictException(
           `Ya existe otra campaña con el nombre '${dto.nombre}'.`,
@@ -112,11 +109,9 @@ export class CampanasService {
       return { message: 'Campaña eliminada correctamente' };
     } catch (error: unknown) {
       const err = error as { code?: string };
-      // P2025 = No encontrado
       if (err?.code === 'P2025') {
         throw new NotFoundException(`Campaña con ID ${id} no encontrada`);
       }
-      // P2003 = Foreign key constraint (tiene equipos asignados)
       if (err?.code === 'P2003') {
         throw new ConflictException(
           'No se puede eliminar: hay equipos asignados a esta campaña.',

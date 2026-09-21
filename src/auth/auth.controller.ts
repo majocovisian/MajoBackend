@@ -20,14 +20,13 @@ export class AuthController {
   ) {
     const result = this.authService.login(req.user);
 
-    // ✅ DETECTAR ENTORNO AUTOMÁTICAMENTE
     const isProduction = process.env.NODE_ENV === 'production';
 
     res.cookie('token', result.access_token, {
       httpOnly: true,
-      secure: isProduction, // ✅ true en HTTPS (producción), false en HTTP (localhost)
-      sameSite: isProduction ? 'none' : 'lax', // ✅ 'none' permite cookies entre subdominios en producción
-      maxAge: 8 * 60 * 60 * 1000, // 8 horas (igual que el JWT)
+      secure: isProduction,
+      sameSite: isProduction ? 'none' : 'lax',
+      maxAge: 8 * 60 * 60 * 1000,
       path: '/',
     });
 

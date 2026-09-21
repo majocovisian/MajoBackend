@@ -20,14 +20,11 @@ export class HorariosGateway
   server: Server;
 
   handleConnection(client: Socket) {
-    // cliente conectado a /horarios
   }
 
   handleDisconnect(client: Socket) {
-    // cliente desconectado
   }
 
-  // Lo llama el service después de cada create/update/toggle
   notificarCambio(tipo: 'creado' | 'actualizado' | 'estado', horario: any) {
     this.server?.emit('horarios:actualizado', {
       tipo,

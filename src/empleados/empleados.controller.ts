@@ -36,7 +36,6 @@ export class EmpleadosController {
     return this.service.findAll();
   }
 
-  // ✅ Solo ADMIN o SUPERVISOR pueden ver la contraseña de un empleado al editar
   @UseGuards(JwtAuthGuard)
   @Get(':id/password')
   verPassword(@Req() req: any, @Param('id') id: string) {
@@ -49,7 +48,6 @@ export class EmpleadosController {
     return this.service.obtenerPassword(id);
   }
 
-  // ✅ Solo ADMIN o SUPERVISOR pueden crear; y queda registrado QUIÉN creó
   @UseGuards(JwtAuthGuard)
   @Post()
   async crear(@Req() req: any, @Body() dto: any) {
@@ -62,7 +60,6 @@ export class EmpleadosController {
         'Solo admin o supervisor pueden crear empleados',
       );
     }
-    // ✅ Solo un ADMIN puede crear otra cuenta de Administrador (evita escalamiento de privilegios)
     const tipoSolicitado = String(dto.rol || dto.type || '').toLowerCase();
     if (
       ['admin', 'administrador'].includes(tipoSolicitado) &&

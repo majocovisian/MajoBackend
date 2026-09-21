@@ -1,4 +1,3 @@
-// src/modules/horarios/horarios.module.ts
 import { Module } from '@nestjs/common';
 import { HorariosService } from './horarios.service';
 import { HorariosController } from './horarios.controller';

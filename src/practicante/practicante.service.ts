@@ -2,9 +2,9 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EstadisticasGateway } from '../estadisticas/estadisticas.gateway';
 
-const CUOTA_SEMANA_MIN = 2400; // 40h
-const CUOTA_MES_MIN = 9600; // 160h
-const LIMITE_BANO_SEG = 1200; // 20 min
+const CUOTA_SEMANA_MIN = 2400;
+const CUOTA_MES_MIN = 9600;
+const LIMITE_BANO_SEG = 1200;
 
 @Injectable()
 export class PracticanteService {
@@ -63,33 +63,40 @@ export class PracticanteService {
     return Math.max(0, Math.floor((b.getTime() - a.getTime()) / 1000));
   }
 
+  private abierta(ini: Date | null | undefined, fin: Date | null | undefined): boolean {
+    return !!ini && (!fin || ini.getTime() > fin.getTime());
+  }
+
   /* ────────── CÁLCULO DE MINUTOS TRABAJADOS ─────────── */
   private calcularMinutos(registro: any, now: Date): number {
     if (!registro.hora_entrada) return 0;
 
     const entrada = new Date(registro.hora_entrada);
-    const salida = registro.hora_salida ? new Date(registro.hora_salida) : now;
+    const fin = registro.hora_salida ? new Date(registro.hora_salida) : now;
 
-    let totalSeg = this.segEntre(entrada, salida);
+    let totalSeg = this.segEntre(entrada, fin);
 
-    // Restar break
-    if (registro.inicio_break && registro.fin_break) {
-      totalSeg -= this.segEntre(
-        new Date(registro.inicio_break),
-        new Date(registro.fin_break),
-      );
+    if (registro.inicio_break) {
+      const finBreak = registro.fin_break ? new Date(registro.fin_break) : fin;
+      totalSeg -= this.segEntre(new Date(registro.inicio_break), finBreak);
     }
 
-    // Restar almuerzo
-    if (registro.inicio_almuerzo && registro.fin_almuerzo) {
-      totalSeg -= this.segEntre(
-        new Date(registro.inicio_almuerzo),
-        new Date(registro.fin_almuerzo),
-      );
+    if (registro.inicio_almuerzo) {
+      const finAlmuerzo = registro.fin_almuerzo
+        ? new Date(registro.fin_almuerzo)
+        : fin;
+      totalSeg -= this.segEntre(new Date(registro.inicio_almuerzo), finAlmuerzo);
     }
 
-    // Restar baño acumulado
     totalSeg -= registro.tiempo_bano_seg || 0;
+    if (this.abierta(registro.ultimo_bano_ini, registro.ultimo_bano_fin)) {
+      totalSeg -= this.segEntre(new Date(registro.ultimo_bano_ini), fin);
+    }
+
+    totalSeg -= registro.tiempo_pausado_seg || 0;
+    if (this.abierta(registro.ultimo_pausa_ini, registro.ultimo_pausa_fin)) {
+      totalSeg -= this.segEntre(new Date(registro.ultimo_pausa_ini), fin);
+    }
 
     return Math.max(0, Math.floor(totalSeg / 60));
   }
@@ -113,32 +120,29 @@ export class PracticanteService {
     const lunes = this.lunesDe(now);
     const mesKey = hoyKey.slice(0, 7);
 
-    // Registro de hoy
     const hoy = await this.obtenerHoy(idEmpleado, hoyKey);
     const minutosHoy = hoy ? this.calcularMinutos(hoy, now) : 0;
 
-    // Minutos semana (últimos 7 días incluyendo hoy)
     const semanaRows = await this.prisma.practicante_asistencia_diaria.findMany(
       {
         where: {
           id_empleado: idEmpleado,
-          fecha: { gte: lunes, lte: new Date(hoyKey) },
+          fecha: { gte: lunes, lt: new Date(hoyKey) },
         },
-        select: { minutos_trabajados: true, fecha: true },
+        select: { minutos_trabajados: true },
       },
     );
 
     const minutosSemana =
       semanaRows.reduce((sum, r) => sum + (r.minutos_trabajados || 0), 0) +
-      (hoy?.estado !== 'finalizado' ? minutosHoy : 0);
+      minutosHoy;
 
-    // Minutos mes
     const mesRows = await this.prisma.practicante_asistencia_diaria.findMany({
       where: {
         id_empleado: idEmpleado,
         fecha: {
           gte: new Date(`${mesKey}-01`),
-          lte: new Date(hoyKey),
+          lt: new Date(hoyKey),
         },
       },
       select: { minutos_trabajados: true },
@@ -146,10 +150,9 @@ export class PracticanteService {
 
     const minutosMes =
       mesRows.reduce((sum, r) => sum + (r.minutos_trabajados || 0), 0) +
-      (hoy?.estado !== 'finalizado' ? minutosHoy : 0);
+      minutosHoy;
 
-    // Detección de pausa activa
-    let pausaActiva: 'break' | 'almuerzo' | 'bano' | null = null;
+    let pausaActiva: 'break' | 'almuerzo' | 'bano' | 'tiempo' | null = null;
     let pausaInicio: string | null = null;
 
     if (hoy?.estado === 'pausado') {
@@ -159,14 +162,20 @@ export class PracticanteService {
       } else if (hoy.inicio_almuerzo && !hoy.fin_almuerzo) {
         pausaActiva = 'almuerzo';
         pausaInicio = hoy.inicio_almuerzo.toISOString();
-      } else if (hoy.ultimo_bano_ini && !hoy.ultimo_bano_fin) {
+      } else if (this.abierta(hoy.ultimo_bano_ini, hoy.ultimo_bano_fin)) {
         pausaActiva = 'bano';
-        pausaInicio = hoy.ultimo_bano_ini.toISOString();
+        pausaInicio = hoy.ultimo_bano_ini!.toISOString();
+      } else if (this.abierta(hoy.ultimo_pausa_ini, hoy.ultimo_pausa_fin)) {
+        pausaActiva = 'tiempo';
+        pausaInicio = hoy.ultimo_pausa_ini!.toISOString();
       }
     }
 
     return {
-      sesionAbierta: !!hoy?.hora_entrada && hoy.estado !== 'finalizado',
+      sesionAbierta:
+        !!hoy?.hora_entrada &&
+        hoy.estado !== 'finalizado' &&
+        pausaActiva !== 'tiempo',
       diaFinalizado: hoy?.estado === 'finalizado',
       inicioSesionAbierta: hoy?.hora_entrada?.toISOString() ?? null,
       minutosHoy,
@@ -191,7 +200,6 @@ export class PracticanteService {
 
     const hoy = await this.obtenerHoy(idEmpleado, hoyKey);
 
-    // Validaciones
     if (hoy?.hora_entrada && hoy.estado !== 'finalizado') {
       throw new BadRequestException('Ya tienes una sesión activa');
     }
@@ -199,7 +207,6 @@ export class PracticanteService {
       throw new BadRequestException('El día ya fue finalizado');
     }
 
-    // Upsert: crear o actualizar registro de hoy
     const registro = await this.prisma.practicante_asistencia_diaria.upsert({
       where: {
         id_empleado_fecha: { id_empleado: idEmpleado, fecha: fechaHoy },
@@ -259,7 +266,7 @@ export class PracticanteService {
         break;
 
       case 'parar_horas':
-        // No marca fin, solo cambia estado
+        updateData.ultimo_pausa_ini = now;
         break;
     }
 
@@ -288,21 +295,24 @@ export class PracticanteService {
 
     const updateData: any = { estado: 'activo', actualizado_en: now };
 
-    // Cerrar la pausa correspondiente
     if (hoy.inicio_break && !hoy.fin_break) {
       updateData.fin_break = now;
     } else if (hoy.inicio_almuerzo && !hoy.fin_almuerzo) {
       updateData.fin_almuerzo = now;
-    } else if (hoy.ultimo_bano_ini && !hoy.ultimo_bano_fin) {
+    } else if (this.abierta(hoy.ultimo_bano_ini, hoy.ultimo_bano_fin)) {
       updateData.ultimo_bano_fin = now;
-      // Acumular tiempo de baño
-      const duracionBano = this.segEntre(new Date(hoy.ultimo_bano_ini), now);
+      const duracionBano = this.segEntre(new Date(hoy.ultimo_bano_ini!), now);
       updateData.tiempo_bano_seg = {
         increment: duracionBano,
       };
+    } else if (this.abierta(hoy.ultimo_pausa_ini, hoy.ultimo_pausa_fin)) {
+      updateData.ultimo_pausa_fin = now;
+      const duracionPausa = this.segEntre(new Date(hoy.ultimo_pausa_ini!), now);
+      updateData.tiempo_pausado_seg = {
+        increment: duracionPausa,
+      };
     }
 
-    // Recalcular minutos trabajados hasta ahora
     const updated = await this.prisma.practicante_asistencia_diaria.update({
       where: {
         id_empleado_fecha: {
@@ -313,7 +323,6 @@ export class PracticanteService {
       data: updateData,
     });
 
-    // Actualizar minutos trabajados con datos frescos
     const mins = this.calcularMinutos(updated, now);
     const registro = await this.prisma.practicante_asistencia_diaria.update({
       where: {
@@ -341,7 +350,6 @@ export class PracticanteService {
       throw new BadRequestException('No has marcado entrada hoy');
     }
 
-    // Si está en pausa, cerrar automáticamente
     const updateData: any = {
       hora_salida: now,
       estado: 'finalizado',
@@ -352,10 +360,15 @@ export class PracticanteService {
       if (hoy.inicio_break && !hoy.fin_break) updateData.fin_break = now;
       if (hoy.inicio_almuerzo && !hoy.fin_almuerzo)
         updateData.fin_almuerzo = now;
-      if (hoy.ultimo_bano_ini && !hoy.ultimo_bano_fin) {
+      if (this.abierta(hoy.ultimo_bano_ini, hoy.ultimo_bano_fin)) {
         updateData.ultimo_bano_fin = now;
-        const duracionBano = this.segEntre(new Date(hoy.ultimo_bano_ini), now);
+        const duracionBano = this.segEntre(new Date(hoy.ultimo_bano_ini!), now);
         updateData.tiempo_bano_seg = { increment: duracionBano };
+      }
+      if (this.abierta(hoy.ultimo_pausa_ini, hoy.ultimo_pausa_fin)) {
+        updateData.ultimo_pausa_fin = now;
+        const duracionPausa = this.segEntre(new Date(hoy.ultimo_pausa_ini!), now);
+        updateData.tiempo_pausado_seg = { increment: duracionPausa };
       }
     }
 
@@ -369,7 +382,6 @@ export class PracticanteService {
       data: updateData,
     });
 
-    // Calcular minutos finales
     const mins = this.calcularMinutos(updated, now);
     const registro = await this.prisma.practicante_asistencia_diaria.update({
       where: {
@@ -396,7 +408,6 @@ export class PracticanteService {
     const inicioMes = new Date(Date.UTC(anio, mes - 1, 1));
     const finMes = new Date(Date.UTC(anio, mes, 0));
 
-    // Obtener todos los registros del mes
     const registros = await this.prisma.practicante_asistencia_diaria.findMany({
       where: {
         id_empleado: idEmpleado,
@@ -405,14 +416,14 @@ export class PracticanteService {
       orderBy: { fecha: 'asc' },
     });
 
-    // Agrupar por día
     const minPorDia = new Map<string, number>();
+    const registroPorDia = new Map<string, (typeof registros)[number]>();
     for (const r of registros) {
       const k = this.key(r.fecha);
       minPorDia.set(k, r.minutos_trabajados || 0);
+      registroPorDia.set(k, r);
     }
 
-    // Justificaciones (manteniendo lógica anterior)
     const fechasJustificadas = new Set<string>();
     try {
       const jus = await (this.prisma as any).justificacion.findMany({
@@ -427,8 +438,18 @@ export class PracticanteService {
       /* defensivo */
     }
 
-    // Calendario mensual
-    const calendario: { fecha: string; estado: string; minutos: number }[] = [];
+    const calendario: {
+      fecha: string;
+      estado: string;
+      minutos: number;
+      entrada: string | null;
+      inicioBreak: string | null;
+      finBreak: string | null;
+      inicioAlmuerzo: string | null;
+      finAlmuerzo: string | null;
+      salida: string | null;
+      tiempoBanoSeg: number;
+    }[] = [];
     let faltas = 0;
     const diasMes = finMes.getUTCDate();
 
@@ -436,6 +457,7 @@ export class PracticanteService {
       const fecha = `${mesKey}-${String(d).padStart(2, '0')}`;
       const diaSemana = new Date(Date.UTC(anio, mes - 1, d)).getUTCDay();
       const minutos = minPorDia.get(fecha) ?? 0;
+      const r = registroPorDia.get(fecha);
 
       let estado = 'libre';
       if (minutos > 0) estado = 'asistio';
@@ -446,10 +468,20 @@ export class PracticanteService {
       } else if (fecha === hoyKey) estado = 'hoy';
       else if (fecha > hoyKey) estado = 'futuro';
 
-      calendario.push({ fecha, estado, minutos });
+      calendario.push({
+        fecha,
+        estado,
+        minutos,
+        entrada: r?.hora_entrada?.toISOString() ?? null,
+        inicioBreak: r?.inicio_break?.toISOString() ?? null,
+        finBreak: r?.fin_break?.toISOString() ?? null,
+        inicioAlmuerzo: r?.inicio_almuerzo?.toISOString() ?? null,
+        finAlmuerzo: r?.fin_almuerzo?.toISOString() ?? null,
+        salida: r?.hora_salida?.toISOString() ?? null,
+        tiempoBanoSeg: r?.tiempo_bano_seg ?? 0,
+      });
     }
 
-    // Totales
     const horasLaboradasMin = [...minPorDia.values()].reduce(
       (a, b) => a + b,
       0,

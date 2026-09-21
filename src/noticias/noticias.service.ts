@@ -12,7 +12,6 @@ import { ActualizarNoticiaDto } from './dto/actualizar-noticia.dto';
 import { CrearChisteDto } from './dto/crear-chiste.dto';
 import { NotificacionesGateway } from './noticias.gateway';
 
-// Lista de palabras prohibidas (puedes expandirla según necesites)
 const BANNED_WORDS = [
     'groseria', 'insulto', 'ofensa', 'estupido', 'idiota',
     'tonto', 'burro', 'feo', 'odio', 'maldito',
@@ -29,9 +28,6 @@ export class NoticiasService {
         private readonly notificacionesGateway: NotificacionesGateway,
     ) { }
 
-    // ==========================================
-    // --- MÉTODOS PRIVADOS AUXILIARES ---
-    // ==========================================
 
     private serializeBigInt(obj: unknown): unknown {
         if (obj === null || obj === undefined) return obj;
@@ -77,9 +73,6 @@ export class NoticiasService {
         throw error;
     }
 
-    // ==========================================
-    // --- NOTICIAS ---
-    // ==========================================
 
     async getNoticias() {
         try {
@@ -122,7 +115,6 @@ export class NoticiasService {
                 },
             });
 
-            // Emitir evento WebSocket a todos los usuarios conectados
             this.notificacionesGateway.emitAnuncioNuevo({
                 type: 'nuevo_anuncio',
                 id: nuevaNoticia.id.toString(),
@@ -189,9 +181,6 @@ export class NoticiasService {
         }
     }
 
-    // ==========================================
-    // --- NOTIFICACIONES ---
-    // ==========================================
 
     async getNotificaciones(idUsuarioRaw: string | bigint) {
         try {
@@ -252,9 +241,6 @@ export class NoticiasService {
         }
     }
 
-    // ==========================================
-    // --- CHISTES ---
-    // ==========================================
 
     async getChistes(rolRaw?: string) {
         try {
@@ -272,7 +258,6 @@ export class NoticiasService {
                 orderBy: { id: 'desc' },
             });
 
-            // Mapear para incluir el nombre real del autor
             const chistesConAutor = chistes.map((chiste) => ({
                 ...chiste,
                 author: chiste.usuarioDetalle?.nombres
@@ -307,7 +292,6 @@ export class NoticiasService {
             throw new BadRequestException('El usuario no es válido');
         }
 
-        // Verificar que el usuario existe
         const usuarioExiste = await this.prisma.usuario_detalle.findUnique({
             where: { id_empleado: usuarioId },
         });
@@ -386,9 +370,6 @@ export class NoticiasService {
     }
 
 
-    // ==========================================
-    // --- CUMPLEAÑOS ---
-    // ==========================================
 
     async findCumpleanos() {
         try {
@@ -427,11 +408,6 @@ export class NoticiasService {
             });
 
             const formatted = cumpleanos.map((emp) => {
-                // ✅ Prisma ya devuelve fecha_nacimiento como medianoche UTC del
-                // día correcto (columna `date` de Postgres, sin hora). Restarle
-                // el offset de timezone del SERVIDOR (getTimezoneOffset) lo
-                // corría un día hacia atrás para timezones detrás de UTC como
-                // Perú (UTC-5) - por eso un cumpleaños del 15 aparecía como 14.
                 const fechaNacimiento = emp.fecha_nacimiento
                     ? emp.fecha_nacimiento.toISOString().split('T')[0]
                     : null;
@@ -453,9 +429,6 @@ export class NoticiasService {
         }
     }
 
-    // ==========================================
-    // --- ELIMINAR CHISTES ---
-    // ==========================================
 
     async eliminarChiste(id: string, rolRaw?: string) {
         if (this.normalizeRol(rolRaw) !== 'admin') {

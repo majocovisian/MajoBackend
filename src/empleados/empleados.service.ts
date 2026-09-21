@@ -29,7 +29,7 @@ export class EmpleadosService {
       usuario_identidad: { include: { doc_identidad: true } },
       usuario_banco: { include: { banco: true } },
       usuario_hijo: true,
-      usuario_practicante: {          // ✅✅ ahora SÍ: include dentro de la relación
+      usuario_practicante: {
         include: { instituto: true, ciclo: true },
       },
     };
@@ -74,7 +74,6 @@ export class EmpleadosService {
       cci: u.usuario_banco?.cci ?? '',
       numeroCuenta: u.usuario_banco?.numero_cuenta ?? '',
       creadoPor: (u as any).creado_por ?? null,
-      // ✅ Práctica: textos guardados + fallback de instituto por nombre
       practica: u.usuario_practicante
         ? {
           institucion: u.usuario_practicante.institucion ?? null,
@@ -273,7 +272,6 @@ export class EmpleadosService {
 
     const numDoc = dto.numeroDocumento || dto.dni;
     if (numDoc) {
-      // Verificar si el DNI ya está registrado en otro empleado
       const dniExistente = await tx.usuario_identidad.findUnique({
         where: { numero_documento: numDoc },
       });
@@ -329,7 +327,6 @@ export class EmpleadosService {
       });
     }
 
-    // ✅ PRÁCTICAS al crear
     if (rolId === 4) {
       const ini = dto.practicaInicio
         ? new Date(dto.practicaInicio)
@@ -352,7 +349,6 @@ export class EmpleadosService {
       });
     }
 
-    // ✅ HIJOS: fecha de nacimiento REAL + foto/PDF
     for (const h of dto.hijos || []) {
       const anio = new Date().getFullYear() - (Number(h.edad) || 0);
       const dniHijo = h.dni || h.numeroDocumento || null;
@@ -478,7 +474,6 @@ export class EmpleadosService {
 
       const numDoc = dto.numeroDocumento || dto.dni;
       if (numDoc) {
-        // Verificar si el DNI ya está registrado en otro empleado
         const dniExistente = await tx.usuario_identidad.findUnique({
           where: { numero_documento: numDoc },
         });
@@ -552,7 +547,6 @@ export class EmpleadosService {
         }
       }
 
-      // ✅ PRÁCTICAS: upsert si es practicante; si volvió a normal, queda historial
       if (rolId === 4) {
         const ini = dto.practicaInicio
           ? new Date(dto.practicaInicio)
@@ -584,8 +578,6 @@ export class EmpleadosService {
         });
       }
 
-      // ✅ HIJOS: reemplaza todos, conservando DNI previo si el form no lo trae
-      // ✅ HIJOS: reemplaza todos (borrando primero sus documentos por la FK RESTRICT)
       if (Array.isArray(dto.hijos)) {
         const previos = await tx.usuario_hijo.findMany({
           where: { id_empleado: bid },
@@ -628,7 +620,6 @@ export class EmpleadosService {
             } as any,
           });
 
-          // ✅✅ 3) Y su documento (de donde lee mapEmpleado)
           if (dniFinal) {
             const docHijo =
               (await this.buscarOCrear(tx.doc_identidad, tipoFinal || 'DNI')) ??

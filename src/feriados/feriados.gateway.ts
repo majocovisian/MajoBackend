@@ -31,7 +31,6 @@ export class FeriadosGateway
 
   handleDisconnect(client: Socket) {}
 
-  // Lo llama el service tras crear/editar/eliminar → todos los calendarios se pintan al instante
   notificarCambio(tipo: 'creado' | 'actualizado' | 'eliminado', feriado: any) {
     this.server?.emit('feriados:actualizado', {
       tipo,

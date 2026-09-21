@@ -206,10 +206,6 @@ export class RegistrosService {
     if (!(await this.prisma.usuario.findUnique({ where: { id: bid } })))
       throw new NotFoundException('Usuario no encontrado');
 
-    // ✅ Transacción interactiva en vez del array-batch: mismo resultado,
-    // pero evita que Prisma dispare varias sentencias seguidas sobre la
-    // misma conexión reservada (fuente típica del warning de pg "client is
-    // already executing a query").
     await this.prisma.$transaction(async (tx) => {
       await tx.usuario_hijo.deleteMany({ where: { id_empleado: bid } });
       await tx.usuario_practicante.deleteMany({ where: { id_empleado: bid } });

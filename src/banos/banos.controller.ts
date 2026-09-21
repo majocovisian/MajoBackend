@@ -51,7 +51,6 @@ export class BanosController {
     return this.banosService.listarBanos();
   }
 
-  // ✅ EMPLEADO: ocupa SU baño (ahora autenticado → req.user existe)
   @Post('ocupar')
   @UseGuards(JwtAuthGuard)
   ocupar(@Req() req: any, @Body() dto: OcuparBanoDto) {
@@ -75,7 +74,6 @@ export class BanosController {
     return this.banosService.obtenerExcesoDiario(BigInt(idEmpleado));
   }
 
-  // ✅ PANEL ADMIN (useBanosManager): ocupar/liberar por id
   @Post(':id/ocupar')
   @UseGuards(JwtAuthGuard)
   ocuparPorId(@Req() req: any, @Param('id') id: string) {
@@ -92,9 +90,6 @@ export class BanosController {
     const idPropio = String(req.user?.id_empleado ?? req.user?.id ?? '');
     const idObjetivo = body?.userId ? String(body.userId) : idPropio;
 
-    // ✅ Liberar el baño de OTRO empleado (idObjetivo !== idPropio) solo
-    // puede hacerlo admin/supervisor. Antes cualquier usuario autenticado
-    // podía mandar cualquier userId y liberar la sesión de otra persona.
     const rol = (req.user?.rol ?? '').toLowerCase().trim();
     if (idObjetivo !== idPropio && !['admin', 'supervisor'].includes(rol)) {
       throw new ForbiddenException(

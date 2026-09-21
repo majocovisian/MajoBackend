@@ -41,7 +41,6 @@ export class CreateEquipoDto {
   @IsString()
   ubicacion?: string;
 
-  // ✅✅ Validación: mínimo 1 empleado al crear
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1, { message: 'Selecciona al menos un empleado' })

@@ -1,4 +1,3 @@
-// src/modules/feriados/feriados.service.ts
 import {
   BadRequestException,
   Injectable,
@@ -22,18 +21,15 @@ export class FeriadosService {
     private gateway: FeriadosGateway,
   ) {}
 
-  // "HH:MM" → Date UTC (round-trip perfecto con TIME)
   private aTime(hora: string): Date {
     const [h, m] = hora.split(':').map(Number);
     return new Date(Date.UTC(1970, 0, 1, h, m));
   }
 
-  // "YYYY-MM-DD" → Date medianoche Lima (columna DATE)
   private aDate(fecha: string): Date {
     return dayjs(fecha).tz('America/Lima').startOf('day').toDate();
   }
 
-  // Condición Prisma: "el día f cae dentro del periodo"
   private condRango(f: Date) {
     return {
       fecha: { lte: f },
@@ -52,7 +48,6 @@ export class FeriadosService {
     }
   }
 
-  // Bloquea periodos que se pisan dentro del mismo alcance
   private async validarSolape(
     inicio: Date,
     fin: Date,
@@ -117,7 +112,6 @@ export class FeriadosService {
     if (fin < inicio)
       throw new BadRequestException('fecha_fin no puede ser anterior a fecha');
 
-    // jornada_parcial fuerza medio día
     const esMedioDia =
       tipo === 'jornada_parcial' ? true : (dto.es_medio_dia ?? false);
     const horaLimite =
@@ -149,7 +143,6 @@ export class FeriadosService {
         dto.horas_extras_tipo ?? (tipo === 'feriado' ? 'triple' : 'simple'),
     };
 
-    // 📢 Crear anuncio automático vinculado en la sección de Anuncios
     try {
       let descAnuncio = dto.descripcion ?? '';
       const fStr = dayjs(inicio).format('DD/MM/YYYY');
@@ -181,7 +174,6 @@ export class FeriadosService {
       return completo;
     }
 
-    // 1 registro por empleado seleccionado, en transacción
     const creados = await this.prisma.$transaction(
       ids.map((id) =>
         this.prisma.feriado.create({
@@ -237,7 +229,6 @@ export class FeriadosService {
     }
   }
 
-  // Feriado que aplica a un día: primero el del empleado, luego el global
   async getFeriadoDe(fecha: string, idEmpleado?: string) {
     const f = this.aDate(fecha);
 
@@ -370,7 +361,6 @@ export class FeriadosService {
     }));
   }
 
-  //GRUPOS
   private whereGrupo(base: any) {
     return {
       nombre: base.nombre,
@@ -402,6 +392,6 @@ export class FeriadosService {
       where: { id: { in: rows.map((r) => r.id) } },
     });
     for (const r of rows) this.gateway.notificarCambio('eliminado', r);
-    return this.create(dto); // recrea con los empleados nuevos y emite por socket
+    return this.create(dto);
   }
 }

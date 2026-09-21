@@ -118,8 +118,6 @@ export class EstadisticasController {
     @Query('periodo') periodo: 'diario' | 'semanal' | 'mensual' = 'semanal',
     @CurrentUser() user: { id: string; rol: string },
   ) {
-    // ✅ La validación de roles ya se hace dentro del servicio,
-    // pero mantenemos esto como capa extra de seguridad si lo deseas.
     const rol = (user.rol ?? '').toLowerCase().trim();
     if (!['admin', 'supervisor', 'empleado'].includes(rol)) {
       throw new ForbiddenException(
@@ -127,8 +125,6 @@ export class EstadisticasController {
       );
     }
 
-    // ✅ CORRECCIÓN: Pasar explícitamente 'empleado' como cuarto argumento
-    // para mantener compatibilidad con la lógica original de horarios fijos.
     return this.estadisticasService.getPanelAdmin(
       BigInt(user.id),
       rol,
