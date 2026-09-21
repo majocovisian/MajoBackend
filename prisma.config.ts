@@ -7,8 +7,6 @@ dotenv.config({ path: './.env' });
 export default defineConfig({
   schema: './prisma/schema.prisma',
   datasource: {
-    // El provider ya está definido en schema.prisma
-    // Solo necesitamos pasar la URL aquí
     url: process.env.DATABASE_URL || '',
   },
 });
