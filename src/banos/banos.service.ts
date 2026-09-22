@@ -269,15 +269,17 @@ export class BanosService {
     return this.serializar(resultado);
   }
 
-  async ocuparBano(idBano: bigint, idEmpleado: bigint) {
+  async ocuparBano(idBano: bigint, idEmpleado: bigint, rolJwt?: string) {
     const bano = await this.prisma.bano.findUnique({ where: { id: idBano } });
     if (!bano) throw new NotFoundException('Baño no encontrado');
     if (bano.estado === 'mantenimiento') {
       throw new BadRequestException('Este baño está en mantenimiento');
     }
     const hoy = this.soloFecha(this.ahoraPeru());
-    // ✅ El admin puede ir al baño sin haber marcado entrada
-    if (!(await this.esAdmin(idEmpleado))) {
+    // ✅ Admin puede ir al baño sin marcar entrada (verifica por JWT primero, luego BD)
+    const esAdminPorJwt = rolJwt === 'admin';
+    const esAdminBd = esAdminPorJwt ? true : await this.esAdmin(idEmpleado);
+    if (!esAdminBd) {
       const registro = await this.prisma.horario_registro.findFirst({
         where: { id_empleado: idEmpleado, fecha: hoy },
       });

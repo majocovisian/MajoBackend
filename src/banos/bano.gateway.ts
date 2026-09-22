@@ -82,11 +82,13 @@ export class BanoGateway
   async handleOcupar(client: Socket, payload: { id_bano: string }) {
     const user = (client as any).user;
     const idEmpleado = user?.id_empleado ?? user?.id ?? user?.sub;
+    const rolJwt: string = (user?.rol ?? '').toLowerCase().trim();
     try {
       if (!idEmpleado) throw new Error('JWT sin id de empleado');
       const res = await this.banosService.ocuparBano(
         BigInt(payload.id_bano),
         BigInt(idEmpleado),
+        rolJwt,
       );
       return { ok: true, data: res };
     } catch (error) {

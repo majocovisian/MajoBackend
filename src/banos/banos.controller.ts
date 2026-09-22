@@ -54,9 +54,11 @@ export class BanosController {
   @Post('ocupar')
   @UseGuards(JwtAuthGuard)
   ocupar(@Req() req: any, @Body() dto: OcuparBanoDto) {
+    const rolJwt: string = (req.user?.rol ?? '').toLowerCase().trim();
     return this.banosService.ocuparBano(
       BigInt(dto.id_bano),
       BigInt(req.user?.id_empleado ?? req.user?.id ?? req.user?.sub),
+      rolJwt,
     );
   }
 
@@ -89,7 +91,8 @@ export class BanosController {
   @Post(':id/ocupar')
   @UseGuards(JwtAuthGuard)
   ocuparPorId(@Req() req: any, @Param('id') id: string) {
-    return this.banosService.ocuparBano(BigInt(id), BigInt(req.user.id));
+    const rolJwt: string = (req.user?.rol ?? '').toLowerCase().trim();
+    return this.banosService.ocuparBano(BigInt(id), BigInt(req.user.id), rolJwt);
   }
 
   @Post(':id/liberar')
