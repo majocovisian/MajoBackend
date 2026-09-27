@@ -610,7 +610,6 @@ model usuario {
   chat_mensaje                                       chat_mensaje[]            @relation("ChatMensajeRemitente")
   chat_participante                                  chat_participante[]
   chat_reaccion                                      chat_reaccion[]
-  chat_visto                                         chat_visto[]
   comision_historial                                 comision_historial[]
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
@@ -814,7 +813,6 @@ model chat_conversacion {
   actualizado_en    DateTime?           @default(now()) @db.Timestamp(6)
   chat_mensaje      chat_mensaje[]
   chat_participante chat_participante[]
-  chat_visto        chat_visto[]
 
   @@index([tipo], map: "idx_chat_conv_tipo")
 }
@@ -874,17 +872,6 @@ model chat_adjunto {
   chat_mensaje chat_mensaje @relation(fields: [id_mensaje], references: [id], onDelete: Cascade, map: "fk_chat_adj_msg")
 
   @@index([id_mensaje], map: "idx_chat_adj_mensaje")
-}
-
-model chat_visto {
-  id                BigInt            @id @default(autoincrement())
-  id_conversacion   BigInt
-  id_empleado       BigInt
-  visto_en          DateTime          @default(now()) @db.Timestamp(6)
-  chat_conversacion chat_conversacion @relation(fields: [id_conversacion], references: [id], onDelete: Cascade, map: "fk_chat_visto_conv")
-  usuario           usuario           @relation(fields: [id_empleado], references: [id], onDelete: Cascade, map: "fk_chat_visto_user")
-
-  @@unique([id_conversacion, id_empleado], map: "unique_chat_visto")
 }
 
 model chat_reaccion {
