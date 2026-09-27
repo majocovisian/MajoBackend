@@ -190,7 +190,11 @@ export class AsistenciaService {
     idEmpleado: bigint,
     fecha: Date,
   ): Promise<{ minutos: number; estado: string }> {
-    const tolerancia = 0;
+    // ✅ Misma tolerancia configurable que usa EstadisticasService.calcularMinutosTardanza,
+    // para que "Gestión de empleados" y "Estadísticas" nunca muestren un estado distinto
+    // para el mismo día (antes estaba fija en 0 y podía divergir del valor configurado).
+    const config = await this.getConfig();
+    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 0;
     const fechaSolo = this.soloFecha(fecha);
     const registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: fechaSolo },
@@ -478,18 +482,11 @@ export class AsistenciaService {
       ausenciasPct: pct(faltas),
     };
 
-    const actividadReciente = dias
-      .filter((d) => d.entrada || ['falta', 'justificado', 'justificado_pendiente'].includes(d.estado))
-      .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
-      .slice(0, 10)
-      .map((d) => ({
-        fecha: d.fecha,
-        estado: d.estado,
-        entrada: d.entrada,
-        salida: d.salida,
-      }));
-
-    return { dias, metricas, actividadReciente };
+    // ✅ `dias` trae el mes completo con `diaSemana` (1=lunes..7=domingo) por día,
+    // así que el frontend pagina directamente por semana calendario real (lunes a
+    // domingo) en vez de recortar/filtrar una lista aparte (eso rompía la alineación
+    // de semanas cuando había fines de semana o feriados sin marca de por medio).
+    return { dias, metricas };
   }
 
 
