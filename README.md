@@ -124,12 +124,12 @@ El origen permitido se configura con `CORS_ORIGINS` y `FRONTEND_URL`.
 - Configuración Prisma: `prisma.config.ts`.
 - Servicio de conexión: `src/prisma/prisma.service.ts`.
 - Adaptador: PostgreSQL mediante `PrismaPg`.
-- Actualmente no existe `prisma/migrations/`; el primer despliegue usa `pnpm prisma db push`.
+- Actualmente no existe `prisma/migrations/`; el primer despliegue usa `npx prisma db push`.
 
 Para producción futura se recomienda crear una línea base de migraciones y usar:
 
 ```bash
-pnpm prisma migrate deploy
+npx prisma migrate deploy
 ```
 
 ## Archivos y uploads
@@ -161,9 +161,9 @@ No subir `.env` al repositorio.
 ## Instalación local
 
 ```bash
-pnpm install
-pnpm prisma generate
-pnpm start:dev
+npm install
+npx prisma generate
+npm run start:dev
 ```
 
 El servidor queda normalmente en `http://localhost:3000`.
@@ -171,16 +171,16 @@ El servidor queda normalmente en `http://localhost:3000`.
 ## Comandos
 
 ```bash
-pnpm build          # Compila a dist/
-pnpm start          # Arranque Nest normal
-pnpm start:dev      # Desarrollo con watch
-pnpm start:debug    # Desarrollo con inspector
-pnpm start:prod     # Ejecuta dist/main.js
-pnpm lint           # ESLint con corrección automática
-pnpm format         # Prettier
-pnpm test           # Pruebas unitarias
-pnpm test:cov       # Pruebas con cobertura
-pnpm test:e2e       # Pruebas e2e
+npm run build          # Compila a dist/
+npm run start          # Arranque Nest normal
+npm run start:dev      # Desarrollo con watch
+npm run start:debug    # Desarrollo con inspector
+npm run start:prod     # Ejecuta dist/main.js
+npm run lint           # ESLint con corrección automática
+npm run format         # Prettier
+npm test               # Pruebas unitarias
+npm run test:cov       # Pruebas con cobertura
+npm run test:e2e       # Pruebas e2e
 ```
 
 ## PostgreSQL local o VPS
@@ -198,9 +198,9 @@ El procedimiento completo está en `../DEPLOY_VPS.md`. El flujo recomendado es:
 
 1. Configurar `.env` y los dominios.
 2. Levantar PostgreSQL con Docker Compose.
-3. Ejecutar `pnpm install --frozen-lockfile`.
-4. Ejecutar `pnpm prisma generate` y `pnpm prisma db push` durante este primer lanzamiento.
-5. Ejecutar `pnpm build`.
+3. Ejecutar `npm ci`.
+4. Ejecutar `npx prisma generate` y `npx prisma db push` durante este primer lanzamiento.
+5. Ejecutar `npm run build`.
 6. Ejecutar `dist/main.js` con PM2.
 7. Publicar mediante Nginx y HTTPS.
 8. Comprobar `/api/health`, login, uploads y Socket.IO.
@@ -217,9 +217,9 @@ El backend no tiene un tick permanente por segundo. Las tareas actuales son:
 Antes de publicar:
 
 ```bash
-pnpm build
-pnpm test
-pnpm test:e2e
+npm run build
+npm test
+npm run test:e2e
 ```
 
 El build de producción debe ser obligatorio antes de reiniciar el proceso en el VPS.

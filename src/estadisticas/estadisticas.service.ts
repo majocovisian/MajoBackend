@@ -2102,9 +2102,6 @@ export class EstadisticasService {
     const mesInicio = new Date(
       Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1),
     );
-    const mesFin = new Date(
-      Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 0, 23, 59, 59),
-    );
     const inicioReportes = inicioSerie < mesInicio ? inicioSerie : mesInicio;
 
     const reportes = await this.prisma.reporte_diario_empleado.findMany({
@@ -2418,58 +2415,17 @@ export class EstadisticasService {
       });
     }
 
-    const regsMes = await this.prisma.horario_registro.findMany({
-      where: {
-        id_empleado: { in: idsEmpleadosActivos },
-        OR: [
-          { fecha: { gte: mesInicio, lte: mesFin } },
-          { fecha: null, entrada: { gte: mesInicio, lte: mesFin } },
-        ],
-      },
-      select: {
-        id_empleado: true,
-        entrada: true,
-        id_horario: true,
-        fecha: true,
-      },
-    });
-    const snapsMes = await this.getHorariosPorIds([
-      ...new Set(regsMes.map((r) => r.id_horario).filter(Boolean) as bigint[]),
-    ]);
-
-    const statsPorEmpleado = new Map<
-      string,
-      { puntuales: number; total: number }
-    >();
-    for (const reg of regsMes) {
-      if (!reg.entrada) continue;
-      const idStr = String(reg.id_empleado);
-      const s = statsPorEmpleado.get(idStr) ?? { puntuales: 0, total: 0 };
-      s.total++;
-      if (tardanzaMinutosDe(reg, snapsMes) === 0) s.puntuales++;
-      statsPorEmpleado.set(idStr, s);
-    }
-
-    const ranking = [...statsPorEmpleado.entries()]
-      .map(([id, s]) => ({ id, pct: s.total > 0 ? s.puntuales / s.total : 0 }))
-      .sort((a, b) => b.pct - a.pct)
-      .slice(0, 5);
-
-    const topDetalles = await this.prisma.usuario_detalle.findMany({
-      where: { id_empleado: { in: ranking.map((r) => BigInt(r.id)) } },
-      select: { id_empleado: true, nombres: true, apellidos: true },
-    });
-    const topPorId = new Map(
-      topDetalles.map((d) => [String(d.id_empleado), d]),
+    // El Top 5 del panel usa la misma lógica de puntos/rachas que la
+    // vista de Ranking de Asistencia, para que ambas tablas coincidan.
+    const rankingAsistencia = await this.getRankingAsistencia(
+      usuarioId,
+      rolRaw,
     );
-    const top5Mes = ranking.map((r, idx) => {
-      const d = topPorId.get(r.id);
-      return {
-        pos: idx + 1,
-        nombre: d ? `${d.nombres} ${d.apellidos}` : 'Empleado',
-        porcentaje: Math.round(r.pct * 100),
-      };
-    });
+    const top5Mes = rankingAsistencia.slice(0, 5).map((r: any, idx: number) => ({
+      pos: idx + 1,
+      nombre: r.nombre,
+      porcentaje: Math.round(r.porcentajeAsistencia),
+    }));
 
     return this.serializeBigInt({
       kpisHoy: {

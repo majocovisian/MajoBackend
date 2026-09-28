@@ -23,7 +23,24 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  const rawOrigins = process.env.CORS_ORIGINS ?? 'https://api.majocovisian.es,https://app.majocovisian.es';
+  const allowedOrigins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
+
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+          'frame-ancestors': ["'self'", ...allowedOrigins],
+        },
+      },
+      // La CSP frame-ancestors de arriba ya controla quién puede embeber
+      // /uploads en un <iframe>; X-Frame-Options no admite múltiples
+      // orígenes y bloquearía la vista previa de PDFs entre app.* y api.*.
+      xFrameOptions: false,
+    }),
+  );
 
   app.set('etag', false);
 
@@ -39,9 +56,6 @@ async function bootstrap() {
   app.setGlobalPrefix('api', {
     exclude: ['/uploads/(.*)'],
   });
-
-  const rawOrigins = process.env.CORS_ORIGINS ?? 'https://api.majocovisian.es,https://app.majocovisian.es';
-  const allowedOrigins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);
 
   app.enableCors({
     origin: (origin, callback) => {
