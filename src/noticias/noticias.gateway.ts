@@ -59,6 +59,14 @@ export class NotificacionesGateway
         this.server.emit('anuncio_publicado', payload);
     }
 
+    emitNoticiasActualizadas() {
+        this.server.emit('noticias:actualizado');
+    }
+
+    emitChistesActualizados() {
+        this.server.emit('chistes:actualizado');
+    }
+
     @SubscribeMessage('join_user_room')
     handleJoinUserRoom(
         @ConnectedSocket() client: Socket,

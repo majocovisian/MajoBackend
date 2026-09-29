@@ -124,6 +124,7 @@ export class NoticiasService {
                 createdAt: new Date().toISOString(),
             });
 
+            this.notificacionesGateway.emitNoticiasActualizadas();
             this.logger.log(`Noticia creada exitosamente: ${nuevaNoticia.id}`);
             return this.serializeBigInt(nuevaNoticia);
         } catch (error) {
@@ -156,6 +157,7 @@ export class NoticiasService {
                 data: dataToUpdate,
             });
 
+            this.notificacionesGateway.emitNoticiasActualizadas();
             this.logger.log(`Noticia actualizada: ${id}`);
             return this.serializeBigInt(actualizada);
         } catch (error) {
@@ -174,6 +176,7 @@ export class NoticiasService {
             await this.prisma.noticia.delete({
                 where: { id: this.parseId(id) },
             });
+            this.notificacionesGateway.emitNoticiasActualizadas();
             this.logger.log(`Noticia eliminada: ${id}`);
             return { message: 'Noticia eliminada correctamente' };
         } catch (error) {
@@ -331,6 +334,7 @@ export class NoticiasService {
                 },
             });
 
+            this.notificacionesGateway.emitChistesActualizados();
             this.logger.log(`Chiste creado por usuario ${usuarioId}: ${nuevoChiste.id}`);
             return this.serializeBigInt(nuevoChiste);
         } catch (error) {
@@ -362,6 +366,7 @@ export class NoticiasService {
                 },
             });
 
+            this.notificacionesGateway.emitChistesActualizados();
             this.logger.log(`Chiste ${id} cambiado a estado: ${estado}`);
             return this.serializeBigInt(chisteActualizado);
         } catch (error) {
@@ -441,6 +446,7 @@ export class NoticiasService {
             await this.prisma.chiste.delete({
                 where: { id: this.parseId(id) },
             });
+            this.notificacionesGateway.emitChistesActualizados();
             this.logger.log(`Chiste eliminado: ${id}`);
             return { message: 'Chiste eliminado correctamente' };
         } catch (error) {
@@ -457,6 +463,7 @@ export class NoticiasService {
 
         try {
             await this.prisma.chiste.deleteMany({});
+            this.notificacionesGateway.emitChistesActualizados();
             this.logger.log('Todos los chistes han sido eliminados');
             return {
                 message: 'Todos los chistes han sido eliminados para el nuevo mes',

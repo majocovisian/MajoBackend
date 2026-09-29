@@ -1,4 +1,8 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ReporteDiarioDto,
@@ -11,6 +15,64 @@ import * as ExcelJS from 'exceljs';
 @Injectable()
 export class ReportesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Alcance de exportación según el rol:
+   *  - admin → null (sin restricción)
+   *  - supervisor → solo los empleados de su equipo (y de los grupos fusionados
+   *    que incluyan su equipo)
+   *  - cualquier otro rol → sin acceso
+   */
+  async empleadosPermitidos(user: {
+    id: number | string;
+    rol: string;
+  }): Promise<string[] | null> {
+    const rol = (user.rol ?? '').toLowerCase().trim();
+    if (rol === 'admin') return null;
+    if (rol !== 'supervisor') throw new ForbiddenException('Sin acceso a reportes');
+
+    const supervisorId = BigInt(user.id);
+    const equipos = await this.prisma.equipo.findMany({
+      where: { supervisor_id: supervisorId },
+      select: { id: true },
+    });
+    const equipoIds = equipos.map((e) => e.id);
+    if (!equipoIds.length) return [];
+
+    const ids = new Set<string>();
+    const miembros = await this.prisma.equipo_miembro.findMany({
+      where: { id_equipo: { in: equipoIds } },
+      select: { id_empleado: true },
+    });
+    miembros.forEach((m) => ids.add(m.id_empleado.toString()));
+
+    const misGrupos = await this.prisma.grupo_fusionado_equipo.findMany({
+      where: { id_equipo: { in: equipoIds } },
+      select: { id_grupo: true },
+    });
+    if (misGrupos.length) {
+      const filas = await this.prisma.grupo_fusionado_equipo.findMany({
+        where: { id_grupo: { in: misGrupos.map((g) => g.id_grupo) } },
+        select: { empleado_ids: true, id_equipo: true },
+      });
+      const otrosEquipos = filas.map((f) => f.id_equipo);
+      const otrosMiembros = await this.prisma.equipo_miembro.findMany({
+        where: { id_equipo: { in: otrosEquipos } },
+        select: { id_empleado: true },
+      });
+      otrosMiembros.forEach((m) => ids.add(m.id_empleado.toString()));
+      filas.forEach((f) => {
+        if (Array.isArray(f.empleado_ids))
+          (f.empleado_ids as unknown[]).forEach((x) => ids.add(String(x)));
+      });
+    }
+    return Array.from(ids);
+  }
+
+  private soloPermitidos(where: any, permitidos?: string[] | null) {
+    if (permitidos == null) return;
+    where.id = { in: permitidos.map((id) => BigInt(id)) };
+  }
 
   private formatTime(date: Date): string {
     const h = String(date.getUTCHours()).padStart(2, '0');
@@ -60,7 +122,10 @@ export class ReportesService {
     return day >= 1 && day <= 5;
   }
 
-  async generarReporteDiario(dto: ReporteDiarioDto) {
+  async generarReporteDiario(
+    dto: ReporteDiarioDto,
+    permitidos?: string[] | null,
+  ) {
     const fechaStr = dto.fecha || new Date().toISOString().split('T')[0];
     const [anioF, mesF, diaF] = fechaStr.split('-').map(Number);
     const inicioDia = new Date(Date.UTC(anioF, mesF - 1, diaF, 0, 0, 0, 0));
@@ -76,6 +141,7 @@ export class ReportesService {
     if (dto.estado !== 'todos') {
       whereUsuario.estado = dto.estado;
     }
+    this.soloPermitidos(whereUsuario, permitidos);
 
     const empleados = await this.prisma.usuario.findMany({
       where: whereUsuario,
@@ -169,7 +235,10 @@ export class ReportesService {
     return { buffer, nombreArchivo };
   }
 
-  async generarReporteMensual(dto: ReporteMensualDto) {
+  async generarReporteMensual(
+    dto: ReporteMensualDto,
+    permitidos?: string[] | null,
+  ) {
     const inicioMes = new Date(Date.UTC(dto.anio, dto.mes - 1, 1, 0, 0, 0));
     const finMes = new Date(Date.UTC(dto.anio, dto.mes, 0, 23, 59, 59, 999));
 
@@ -183,6 +252,7 @@ export class ReportesService {
     if (dto.estado !== 'todos') {
       whereUsuario.estado = dto.estado;
     }
+    this.soloPermitidos(whereUsuario, permitidos);
 
     const empleados = await this.prisma.usuario.findMany({
       where: whereUsuario,
@@ -311,7 +381,10 @@ export class ReportesService {
     return { buffer, nombreArchivo };
   }
 
-  async generarReporteVentas(dto: ReporteVentasDto) {
+  async generarReporteVentas(
+    dto: ReporteVentasDto,
+    permitidos?: string[] | null,
+  ) {
     let inicio: Date, fin: Date;
     let sufijoFecha: string;
 
@@ -331,14 +404,16 @@ export class ReportesService {
       sufijoFecha = `${mes}_${anio}`;
     }
 
-    const asesoresNoAdmin = await this.prisma.usuario.findMany({
-      where: {
-        usuario_detalle: {
-          rol: {
-            nombre: { not: 'Admin' },
-          },
+    const whereAsesores: any = {
+      usuario_detalle: {
+        rol: {
+          nombre: { not: 'Admin' },
         },
       },
+    };
+    this.soloPermitidos(whereAsesores, permitidos);
+    const asesoresNoAdmin = await this.prisma.usuario.findMany({
+      where: whereAsesores,
       select: { id: true },
     });
     const idsNoAdmin = asesoresNoAdmin.map((a) => a.id.toString());
@@ -672,7 +747,10 @@ export class ReportesService {
     return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   }
 
-  async generarReportePracticantes(dto: ReportePracticantesDto) {
+  async generarReportePracticantes(
+    dto: ReportePracticantesDto,
+    permitidos?: string[] | null,
+  ) {
     const inicioMes = new Date(Date.UTC(dto.anio, dto.mes - 1, 1, 0, 0, 0));
     const finMes = new Date(Date.UTC(dto.anio, dto.mes, 0, 23, 59, 59, 999));
     const diasMes = new Date(Date.UTC(dto.anio, dto.mes, 0)).getUTCDate();
@@ -689,11 +767,20 @@ export class ReportesService {
       })
       .filter((x): x is bigint => x !== null);
 
+    const whereProp: any = {
+      usuario_detalle: { rol: { nombre: 'Practicante' } },
+      ...(idsPedidos.length ? { id: { in: idsPedidos } } : {}),
+    };
+    if (permitidos != null) {
+      const permitidosBig = permitidos.map((id) => BigInt(id));
+      whereProp.id = {
+        in: idsPedidos.length
+          ? idsPedidos.filter((id) => permitidosBig.includes(id))
+          : permitidosBig,
+      };
+    }
     const practicantes = await this.prisma.usuario.findMany({
-      where: {
-        usuario_detalle: { rol: { nombre: 'Practicante' } },
-        ...(idsPedidos.length ? { id: { in: idsPedidos } } : {}),
-      },
+      where: whereProp,
       select: {
         id: true,
         usuario_detalle: { select: { nombres: true, apellidos: true } },
