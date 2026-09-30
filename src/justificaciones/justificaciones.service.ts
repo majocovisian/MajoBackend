@@ -260,8 +260,12 @@ export class JustificacionesService {
     });
 
     if (!actual) throw new NotFoundException('Justificación no encontrada');
-    if (actual.estado !== 'pendiente')
-      throw new BadRequestException('Esta justificación ya fue respondida');
+    // Se permite cambiar de decisión (aprobado ↔ rechazado); solo se bloquea
+    // repetir el mismo estado.
+    if (actual.estado === nuevoEstado)
+      throw new BadRequestException(
+        `Esta justificación ya está ${nuevoEstado === 'aprobado' ? 'aprobada' : 'rechazada'}`,
+      );
 
     const resultado = await this.prisma.justificacion.update({
       where: { id },
