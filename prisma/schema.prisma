@@ -40,7 +40,7 @@ model banco {
 model bano {
   id             BigInt       @id @default(autoincrement())
   nombre         String       @unique @db.VarChar(100)
-  piso           String       @db.VarChar(10)
+  piso           String       @db.VarChar(50)
   estado         String?      @default("disponible") @db.VarChar(20)
   url_imagen     String?      @db.VarChar(255)
   creado_en      DateTime?    @default(now()) @db.Timestamp(6)
@@ -926,4 +926,12 @@ model notificacion {
 
   @@index([id_empleado], map: "idx_notificacion_empleado")
   @@index([leida], map: "idx_notificacion_leida")
+}
+
+model planta {
+  id             BigInt    @id @default(autoincrement())
+  nombre         String    @unique @db.VarChar(50)
+  creado_en      DateTime? @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime? @default(now()) @db.Timestamp(6)
+  activo         Boolean   @default(true)
 }

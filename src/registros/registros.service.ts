@@ -160,6 +160,9 @@ export class RegistrosService {
       fechaSolicitud: u.creado_en
         ? new Date(u.creado_en).toISOString().slice(0, 16).replace('T', ' ')
         : '',
+      fechaRespuesta: u.fecha_respuesta
+        ? new Date(u.fecha_respuesta).toISOString()
+        : null,
       estado: estados[u.estado] || u.estado,
       observacion: u.motivo_rechazo || undefined,
     };

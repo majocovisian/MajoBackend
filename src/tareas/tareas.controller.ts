@@ -115,6 +115,11 @@ export class TareasController {
     return this.tareasService.cancelar(id);
   }
 
+  @Patch(':id/rehabilitar')
+  async rehabilitarTarea(@Param('id') id: string) {
+    return this.tareasService.rehabilitar(id);
+  }
+
   @Delete(':id')
   async eliminarTarea(
     @Param('id') id: string,

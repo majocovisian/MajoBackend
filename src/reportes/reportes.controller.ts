@@ -34,7 +34,11 @@ export class ReportesController {
   // IDs de empleados que el usuario puede exportar (null = todos, solo admin)
   @Get('empleados-permitidos')
   async empleadosPermitidos(@CurrentUser() user: UsuarioJwt) {
-    return { ids: await this.reportesService.empleadosPermitidos(user) };
+    const ids = await this.reportesService.empleadosPermitidos(user);
+    return {
+      ids,
+      tienePracticantes: await this.reportesService.tienePracticantes(ids),
+    };
   }
 
   @Get('diario')

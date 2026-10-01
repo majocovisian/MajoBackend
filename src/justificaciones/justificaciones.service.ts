@@ -4,6 +4,8 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { unlink } from 'fs/promises';
+import { basename, join } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { JustificacionesGateway } from './justificaciones.gateway';
 import { CrearJustificacionDto } from './dto/crear-justificacion.dto';
@@ -237,6 +239,30 @@ export class JustificacionesService {
     rolRaw: string,
   ) {
     return this.responder(idRaw, 'rechazado', dto, usuarioIdRaw, rolRaw);
+  }
+
+  async eliminar(idRaw: string, rolRaw: string) {
+    if (this.normalizeRol(rolRaw) !== 'admin')
+      throw new ForbiddenException('Solo el administrador puede eliminar');
+
+    const id = BigInt(idRaw);
+    const actual = await this.prisma.justificacion.findUnique({ where: { id } });
+    if (!actual) throw new NotFoundException('Justificación no encontrada');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.justificacion_dia.deleteMany({ where: { id_justificacion: id } });
+      await tx.justificacion.delete({ where: { id } });
+    });
+
+    if (actual.archivo_ruta) {
+      // Best-effort: si el archivo ya no existe no se considera error.
+      await unlink(
+        join(process.cwd(), 'uploads', 'justificaciones', basename(actual.archivo_ruta)),
+      ).catch(() => undefined);
+    }
+
+    this.gateway.notificarEliminada(idRaw);
+    return { ok: true };
   }
 
   private async responder(

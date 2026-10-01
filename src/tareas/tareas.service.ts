@@ -9,6 +9,7 @@ import { TareasGateway } from './tareas.gateway';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
 import { EditarTareaDto } from './dto/editar-tarea.dto';
 import { EntregarTareaDto } from './dto/actualizar-tarea.dto';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 
@@ -19,6 +20,17 @@ const ESTADO_LABEL: Record<string, string> = {
   completada: 'Completada',
   devuelta: 'Devuelta',
   cancelada: 'Cancelada',
+};
+
+// Tiempo que una tarea cancelada puede rehabilitarse antes de eliminarse sola.
+const HORAS_REHABILITACION = 24;
+
+// Estado al que vuelve una tarea rehabilitada según su última acción real.
+const ESTADO_POR_ACCION: Record<string, { estado: string }> = {
+  creada: { estado: 'pendiente' },
+  iniciada: { estado: 'en_progreso' },
+  enviada: { estado: 'en_revision' },
+  devuelta: { estado: 'devuelta' },
 };
 
 const PRIORIDAD_LABEL: Record<string, string> = {
@@ -35,6 +47,7 @@ const ACTIVIDAD_MENSAJE: Record<string, string> = {
   aprobada: 'Tarea aprobada',
   devuelta: 'Tarea devuelta con observaciones',
   cancelada: 'Tarea cancelada',
+  rehabilitada: 'Tarea rehabilitada',
   editada: 'Datos de la tarea actualizados',
 };
 
@@ -195,6 +208,10 @@ export class TareasService {
     )?.comentario;
     const enviada = historial.find((h: any) => h.accion === 'enviada');
     const aprobada = historial.find((h: any) => h.accion === 'aprobada');
+    const cancelada =
+      t.estado === 'cancelada'
+        ? historial.find((h: any) => h.accion === 'cancelada')
+        : undefined;
 
     return {
       id: t.id.toString(),
@@ -213,6 +230,15 @@ export class TareasService {
       fechaVencimiento: t.fecha_vencimiento
         ? this.formatearFecha(t.fecha_vencimiento)
         : 'Sin vencimiento',
+      canceladaEn: cancelada?.creado_en
+        ? new Date(cancelada.creado_en).toISOString()
+        : undefined,
+      eliminacionEn: cancelada?.creado_en
+        ? new Date(
+            new Date(cancelada.creado_en).getTime() +
+              HORAS_REHABILITACION * 3600 * 1000,
+          ).toISOString()
+        : undefined,
       entregadoEn: enviada ? this.formatearFecha(enviada.creado_en) : undefined,
       aprobadoEn: aprobada
         ? this.formatearFecha(aprobada.creado_en)
@@ -251,12 +277,14 @@ export class TareasService {
       usuario: { select: { correo_empresarial: true, estado: true } },
       rol: { select: { nombre: true } },
       campana: { select: { nombre: true } },
+      tipo_empleado: { select: { nombre: true } },
     };
     const mapear = (p: any) => ({
       id: p.id_empleado.toString(),
       nombre: `${p.nombres} ${p.apellidos}`.trim() || 'Sin nombre',
       rol: this.normalizarRol(p.rol?.nombre),
       departamento: p.campana?.nombre ?? 'General',
+      tipoEmpleado: p.tipo_empleado?.nombre ?? null,
       email: p.usuario?.correo_empresarial ?? '',
       urlFotoPerfil: p.url_foto_perfil ?? null,
     });
@@ -613,6 +641,51 @@ export class TareasService {
     });
   }
 
+  async rehabilitar(id: string) {
+    const tareaId = this.parseBigIntId(id);
+    const existente = await this.prisma.tarea.findUnique({
+      where: { id: tareaId },
+      include: { tarea_historial: { orderBy: { creado_en: 'desc' } } },
+    });
+    if (!existente) throw new NotFoundException(`Tarea ${id} no encontrada`);
+    if (existente.estado !== 'cancelada') {
+      throw new BadRequestException('Solo se pueden rehabilitar tareas canceladas.');
+    }
+    const previa = existente.tarea_historial.find(
+      (h) => h.accion in ESTADO_POR_ACCION,
+    );
+    const estado = ESTADO_POR_ACCION[previa?.accion ?? 'creada'].estado;
+    return this.transicionarSegura(id, 'rehabilitada', { estado });
+  }
+
+  // Las tareas canceladas que no se rehabilitan a tiempo se eliminan solas.
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async eliminarCanceladasVencidas() {
+    try {
+      const limite = new Date(Date.now() - HORAS_REHABILITACION * 3600 * 1000);
+      const canceladas = await this.prisma.tarea.findMany({
+        where: { estado: 'cancelada' },
+        select: {
+          id: true,
+          tarea_historial: {
+            where: { accion: 'cancelada' },
+            orderBy: { creado_en: 'desc' },
+            take: 1,
+            select: { creado_en: true },
+          },
+        },
+      });
+      for (const t of canceladas) {
+        const canceladaEn = t.tarea_historial[0]?.creado_en;
+        if (!canceladaEn || canceladaEn > limite) continue;
+        await this.limpiarEvidencias(t.id);
+        await this.eliminar(t.id.toString());
+      }
+    } catch (e) {
+      console.error('⚠️ Error eliminando tareas canceladas vencidas:', e);
+    }
+  }
+
   async eliminar(id: string) {
     const tareaId = this.parseBigIntId(id);
     try {
@@ -628,7 +701,11 @@ export class TareasService {
         await tx.tarea_historial.deleteMany({ where: { id_tarea: tareaId } });
         await tx.tarea.delete({ where: { id: tareaId } });
       });
-      this.tareasGateway.notificarCambio('DELETE', { id });
+      this.tareasGateway.notificarCambio('DELETE', {
+        id,
+        idCreador: Number(existente.id_creador),
+        idEmpleado: Number(existente.id_empleado),
+      });
       return { success: true, id };
     } catch (error: any) {
       if (error?.code === 'P2025') {

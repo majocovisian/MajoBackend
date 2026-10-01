@@ -27,8 +27,8 @@ import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { firmaValida } from './utils/firma-archivo.util';
 
 const ALLOWED_EXTENSIONS =
-  /\.(jpg|jpeg|png|gif|webp|bmp|ico|tiff|jfif|mp3|wav|ogg|webm|m4a|aac|flac|wma|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i;
-const BLOCKED_EXTENSIONS = /\.(mp4|avi|mov|wmv|flv|mkv|3gp)$/i;
+  /\.(jpg|jpeg|png|gif|webp|bmp|ico|tiff|jfif|mp3|wav|ogg|webm|m4a|aac|flac|wma|mp4|mov|m4v|mkv|avi|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i;
+const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
 
 const storage = diskStorage({
   destination: join(process.cwd(), 'uploads', 'chat'),
@@ -40,12 +40,6 @@ const storage = diskStorage({
 });
 
 function fileFilter(_req: any, file: any, cb: any) {
-  if (BLOCKED_EXTENSIONS.test(file.originalname)) {
-    return cb(
-      new BadRequestException('No se permiten archivos de video'),
-      false,
-    );
-  }
   if (!ALLOWED_EXTENSIONS.test(file.originalname)) {
     return cb(new BadRequestException('Tipo de archivo no permitido.'), false);
   }
@@ -61,7 +55,7 @@ export class ChatController {
     FileInterceptor('archivo', {
       storage,
       fileFilter,
-      limits: { fileSize: 25 * 1024 * 1024 },
+      limits: { fileSize: MAX_FILE_SIZE },
     }),
   )
   async subirArchivo(@UploadedFile() file: Express.Multer.File) {
