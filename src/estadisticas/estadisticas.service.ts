@@ -1913,9 +1913,6 @@ export class EstadisticasService {
         let tardanza = 0;
         let estado: 'puntual' | 'tardanza' | 'ausente' | 'sin_marcar' =
           'sin_marcar';
-        const esLaborableReporte = regla
-          ? !!regla.es_laborable
-          : (diaSemana >= 1 && diaSemana <= 5);
         if (reg?.entrada) {
           estado = 'puntual';
           if (regla?.hora_entrada) {
@@ -1926,7 +1923,10 @@ export class EstadisticasService {
             );
             if (tardanza > 0) estado = 'tardanza';
           }
-        } else if (esLaborableReporte) estado = 'ausente';
+        } else if (!esHoy) {
+          // Día pasado sin marcar entrada → AUSENTE (hoy se mantiene SIN MARCAR)
+          estado = 'ausente';
+        }
 
         return {
           id: idStr,
@@ -1983,9 +1983,18 @@ export class EstadisticasService {
       );
 
     if (modo === 'recientes') {
-      resultado = resultado
+      const conEntrada = resultado
         .filter((f) => f.horaEntradaISO)
         .sort((a, b) => b.horaEntradaISO!.localeCompare(a.horaEntradaISO!));
+      // Hoy: solo quienes ya marcaron. Día pasado: primero los que asistieron
+      // (más recientes arriba) y después los AUSENTES.
+      const ausentes =
+        !esHoy && tipoUsuario === 'empleado'
+          ? resultado
+            .filter((f) => !f.horaEntradaISO)
+            .sort((a, b) => a.empleadoNombre.localeCompare(b.empleadoNombre))
+          : [];
+      resultado = [...conEntrada, ...ausentes];
     }
 
     return this.serializeBigInt({

@@ -82,6 +82,7 @@ export class ComisionVentaService {
                 select: {
                   nombres: true,
                   apellidos: true,
+                  url_foto_perfil: true,
                   campana: { select: { nombre: true } },
                 },
               },
@@ -100,6 +101,7 @@ export class ComisionVentaService {
         asesoresMap.set(key, {
           id_empleado: v.id_asesor.toString(),
           nombre: `${v.usuario.usuario_detalle.nombres} ${v.usuario.usuario_detalle.apellidos}`,
+          foto: v.usuario.usuario_detalle.url_foto_perfil ?? null,
           campana: v.campana?.nombre || 'Sin campaña',
           equipo: equipoInfo,
           ultima_fecha: v.fecha_venta,
@@ -163,6 +165,7 @@ export class ComisionVentaService {
                 select: {
                   nombres: true,
                   apellidos: true,
+                  url_foto_perfil: true,
                   campana: { select: { nombre: true } },
                 },
               },
@@ -191,6 +194,7 @@ export class ComisionVentaService {
         asesoresMap.set(key, {
           id_empleado: v.id_asesor.toString(),
           nombre: `${v.usuario.usuario_detalle.nombres} ${v.usuario.usuario_detalle.apellidos}`,
+          foto: v.usuario.usuario_detalle.url_foto_perfil ?? null,
           campana: v.campana?.nombre || 'Sin campaña',
           area: v.usuario.usuario_detalle.campana?.nombre || 'General',
           equipo: equipoMap.get(key) || 'Sin equipo',

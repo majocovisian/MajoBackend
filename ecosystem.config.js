@@ -2,7 +2,7 @@ module.exports = {
   apps: [
     {
       name: 'majo-backend',
-      script: 'pnpm',
+      script: 'npm',
       args: 'run start:prod',
       cwd: '/var/www/majo/MajoBackend',
       instances: 1,

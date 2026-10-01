@@ -86,6 +86,7 @@ export class EmpleadosController {
     return this.service.desactivar(id);
   }
 
+  @Public()
   @Post('hijos/documento')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -128,6 +129,7 @@ export class EmpleadosController {
     return this.service.reactivar(id);
   }
 
+  @Public()
   @Post('foto-perfil')
   @UseInterceptors(
     FileInterceptor('file', {

@@ -19,7 +19,11 @@ export class EquiposService {
 
   async findAll() {
     const equipos = await this.prisma.equipo.findMany({
-      include: { supervisor: { include: { usuario_detalle: true } } },
+      include: {
+        supervisor: {
+          include: { usuario_detalle: { include: { tipo_empleado: true } } },
+        },
+      },
       orderBy: { creado_en: 'desc' },
     });
 
@@ -49,7 +53,11 @@ export class EquiposService {
   async findOne(id: string) {
     const eq = await this.prisma.equipo.findUnique({
       where: { id: BigInt(id) },
-      include: { supervisor: { include: { usuario_detalle: true } } },
+      include: {
+        supervisor: {
+          include: { usuario_detalle: { include: { tipo_empleado: true } } },
+        },
+      },
     });
 
     if (!eq) throw new NotFoundException('Equipo no encontrado');
@@ -101,7 +109,11 @@ export class EquiposService {
           estado: data.estado,
           supervisor_id: data.supervisorId ? BigInt(data.supervisorId) : null,
         },
-        include: { supervisor: { include: { usuario_detalle: true } } },
+        include: {
+        supervisor: {
+          include: { usuario_detalle: { include: { tipo_empleado: true } } },
+        },
+      },
       });
 
       if (data.miembroIds?.length) {
@@ -198,7 +210,11 @@ export class EquiposService {
 
     const actualizado = await this.prisma.equipo.findUnique({
       where: { id: BigInt(id) },
-      include: { supervisor: { include: { usuario_detalle: true } } },
+      include: {
+        supervisor: {
+          include: { usuario_detalle: { include: { tipo_empleado: true } } },
+        },
+      },
     });
 
     const miembros = await this.getMiembrosByEquipo(BigInt(id));
@@ -248,7 +264,7 @@ export class EquiposService {
   async getSupervisores() {
     const detalles = await this.prisma.usuario_detalle.findMany({
       where: { id_rol: BigInt(2), usuario: { estado: 'activo' } },
-      include: { usuario: true },
+      include: { usuario: true, tipo_empleado: true },
     });
 
     const conEquipo = await this.prisma.equipo.findMany({
@@ -266,6 +282,7 @@ export class EquiposService {
       email: d.usuario?.correo_empresarial || '',
       telefono: '',
       avatar: d.url_foto_perfil || '',
+      tipoEmpleado: d.tipo_empleado?.nombre || '',
       tieneEquipo: tieneSet.has(d.id_empleado.toString()),
     }));
   }
@@ -287,6 +304,7 @@ export class EquiposService {
       email: supervisor.correo_empresarial || '',
       telefono: '',
       avatar: d.url_foto_perfil || '',
+      tipoEmpleado: d.tipo_empleado?.nombre || '',
     };
   }
 
