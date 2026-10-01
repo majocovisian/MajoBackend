@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { CreateFacturaDto } from './dto/create-factura.dto';
+import { FacturasGateway } from './facturas.gateway';
 
 const MESES = [
   'ENERO',
@@ -36,7 +37,10 @@ const mapRol = (
 
 @Injectable()
 export class FacturasService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private gateway: FacturasGateway,
+  ) {}
 
   /** Shape exacto del frontend (sin monto) */
   private row(d: any, f: any, mes: string) {
@@ -146,6 +150,16 @@ export class FacturasService {
         })
       : await this.prisma.factura_pago.create({ data });
 
+    this.gateway.notificar({
+      action: previo ? 'REEMPLAZADA' : 'SUBIDA',
+      idEmpleado: idEmp.toString(),
+      periodo: data.periodo,
+      fileName: data.archivo_nombre,
+      message: previo
+        ? `Se reemplazó tu factura de ${data.periodo}.`
+        : `Se subió tu factura de ${data.periodo}.`,
+    });
+
     return {
       id: Number(f.id),
       id_empleado: Number(idEmp),
@@ -178,6 +192,11 @@ export class FacturasService {
       if (existsSync(p)) unlinkSync(p);
     }
     await this.prisma.factura_pago.delete({ where: { id: f.id } });
+    this.gateway.notificar({
+      action: 'ELIMINADA',
+      idEmpleado: empleadoId,
+      periodo: periodoDe(mes),
+    });
     return { success: true };
   }
 }

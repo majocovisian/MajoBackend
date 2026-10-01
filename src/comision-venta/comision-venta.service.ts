@@ -268,20 +268,36 @@ export class ComisionVentaService {
       }
     }
 
+    // El empleado solo edita sus propias ventas, mientras estén en "firmado",
+    // y únicamente el DNI y el nombre del cliente.
+    const esEmpleado = rol === 'Empleado';
+    if (esEmpleado) {
+      if (venta.id_asesor !== BigInt(idUsuario)) {
+        throw new ForbiddenException('Solo puedes editar tus propias ventas');
+      }
+      if (venta.estado !== 'firmado') {
+        throw new ForbiddenException(
+          'Solo puedes editar una venta mientras esté en estado Firmado',
+        );
+      }
+    }
+
     const data: any = { actualizado_en: new Date() };
     if (dto.dni_cliente !== undefined) data.dni_cliente = dto.dni_cliente;
     if (dto.nombre_cliente !== undefined)
       data.nombre_cliente = dto.nombre_cliente;
-    if (dto.id_campana !== undefined)
-      data.id_campana = dto.id_campana ? BigInt(dto.id_campana) : null;
-    if (dto.estado !== undefined) data.estado = dto.estado;
+    if (!esEmpleado) {
+      if (dto.id_campana !== undefined)
+        data.id_campana = dto.id_campana ? BigInt(dto.id_campana) : null;
+      if (dto.estado !== undefined) data.estado = dto.estado;
+    }
 
     await this.prisma.comision_historial.create({
       data: {
         id_venta: BigInt(idVenta),
         id_empleado: BigInt(idUsuario),
         estado_anterior: venta.estado,
-        estado_nuevo: dto.estado || venta.estado,
+        estado_nuevo: esEmpleado ? venta.estado : dto.estado || venta.estado,
         comentario: `Editado por ${rol}`,
       },
     });
@@ -297,13 +313,23 @@ export class ComisionVentaService {
     return this.serialize(actualizada);
   }
 
-  async eliminarVenta(idVenta: number) {
+  async eliminarVenta(idVenta: number, idUsuario: number, rol: string) {
     const venta = await this.prisma.comision_venta.findUnique({
       where: { id: BigInt(idVenta) },
     });
 
     if (!venta) {
       throw new NotFoundException('Venta no encontrada');
+    }
+
+    if (rol === 'Supervisor') {
+      const miembros = await this.obtenerMiembrosEquipo(BigInt(idUsuario));
+      const pertenece = miembros.some((m) => m.id_empleado === venta.id_asesor);
+      if (!pertenece) {
+        throw new ForbiddenException(
+          'No puedes eliminar ventas fuera de tu equipo',
+        );
+      }
     }
 
     await this.prisma.comision_historial.deleteMany({

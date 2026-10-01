@@ -101,10 +101,10 @@ export class ComisionVentaController {
     @CurrentUser() user: JwtPayload,
     @Param('idVenta', ParseIntPipe) idVenta: number,
   ) {
-    if (user.rol !== 'Admin') {
+    if (user.rol !== 'Supervisor' && user.rol !== 'Admin') {
       throw new Error('Acceso denegado');
     }
-    return this.service.eliminarVenta(idVenta);
+    return this.service.eliminarVenta(idVenta, user.id_empleado, user.rol);
   }
 
   @Put(':idVenta')
@@ -113,7 +113,11 @@ export class ComisionVentaController {
     @Param('idVenta', ParseIntPipe) idVenta: number,
     @Body() dto: ActualizarComisionDto,
   ) {
-    if (user.rol !== 'Supervisor' && user.rol !== 'Admin') {
+    if (
+      user.rol !== 'Supervisor' &&
+      user.rol !== 'Admin' &&
+      user.rol !== 'Empleado'
+    ) {
       throw new Error('Acceso denegado');
     }
     return this.service.actualizarVenta(

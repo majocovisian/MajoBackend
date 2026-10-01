@@ -69,9 +69,27 @@ export class ReportesService {
     return Array.from(ids);
   }
 
+  // Reportes de empleados: el supervisor solo ve sus empleados (sin practicantes).
   private soloPermitidos(where: any, permitidos?: string[] | null) {
     if (permitidos == null) return;
     where.id = { in: permitidos.map((id) => BigInt(id)) };
+    where.AND = [
+      ...(where.AND ?? []),
+      { NOT: { usuario_detalle: { rol: { nombre: 'Practicante' } } } },
+    ];
+  }
+
+  // true si alguno de los ids permitidos es practicante (null = admin, todos)
+  async tienePracticantes(permitidos: string[] | null): Promise<boolean> {
+    if (permitidos == null) return true;
+    if (!permitidos.length) return false;
+    const total = await this.prisma.usuario.count({
+      where: {
+        id: { in: permitidos.map((id) => BigInt(id)) },
+        usuario_detalle: { rol: { nombre: 'Practicante' } },
+      },
+    });
+    return total > 0;
   }
 
   private formatTime(date: Date): string {

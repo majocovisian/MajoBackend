@@ -1307,6 +1307,54 @@ export class ChatService {
     return resultado.count;
   }
 
+  /**
+   * Borra de uploads/chat los archivos subidos que nunca quedaron asociados a
+   * un mensaje (envío cancelado, error al enviar) ni son avatar de un grupo.
+   * Se ignoran los de menos de 24 h para no tocar subidas en curso.
+   */
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  async borrarArchivosHuerfanos() {
+    const carpeta = join(process.cwd(), 'uploads', 'chat');
+    let nombres: string[];
+    try {
+      nombres = await fs.readdir(carpeta);
+    } catch {
+      return 0;
+    }
+
+    const limite = Date.now() - 24 * 60 * 60 * 1000;
+    const candidatos: string[] = [];
+    for (const nombre of nombres) {
+      try {
+        const stat = await fs.stat(join(carpeta, nombre));
+        if (stat.isFile() && stat.mtimeMs < limite) candidatos.push(nombre);
+      } catch {}
+    }
+    if (candidatos.length === 0) return 0;
+
+    const urls = candidatos.map((n) => `/uploads/chat/${n}`);
+    const [adjuntos, avatares] = await Promise.all([
+      this.prisma.chat_adjunto.findMany({
+        where: { url: { in: urls } },
+        select: { url: true },
+      }),
+      this.prisma.chat_conversacion.findMany({
+        where: { url_avatar: { in: urls } },
+        select: { url_avatar: true },
+      }),
+    ]);
+    const enUso = new Set<string>([
+      ...adjuntos.map((a) => a.url),
+      ...avatares.map((a) => a.url_avatar as string),
+    ]);
+
+    const huerfanos = urls.filter((u) => !enUso.has(u));
+    await this.borrarArchivosAdjuntos(huerfanos);
+
+    this.logger.log(`Se eliminaron ${huerfanos.length} archivos huérfanos.`);
+    return huerfanos.length;
+  }
+
   private async borrarArchivosAdjuntos(urls: string[]) {
     await Promise.all(
       urls.map(async (url) => {

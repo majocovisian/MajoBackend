@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Param,
   Body,
   Query,
@@ -75,5 +76,13 @@ export class JustificacionesController {
     @CurrentUser() user: { id: string; rol: string },
   ) {
     return this.service.rechazar(String(id), dto, user.id, user.rol);
+  }
+
+  @Delete(':id')
+  async eliminar(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: { id: string; rol: string },
+  ) {
+    return this.service.eliminar(String(id), user.rol);
   }
 }

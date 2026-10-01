@@ -17,6 +17,7 @@ import { NacionalidadModule } from './catalogos/nacionalidad/nacionalidad.module
 import { DocIdentidadModule } from './catalogos/doc-identidad/doc-identidad.module';
 import { BancoModule } from './catalogos/banco/banco.module';
 import { TareaCategoriaModule } from './catalogos/tarea-categoria/tarea-categoria.module';
+import { PlantaModule } from './catalogos/planta/planta.module';
 import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module';
 import { TareasModule } from './tareas/tareas.module';
 import { HonorariosModule } from './honorarios/honorarios.module';
@@ -61,6 +62,7 @@ import { MetaModule } from './meta/meta.module';
     BancoModule,
     TareaCategoriaModule,
     TipoNoticiaModule,
+    PlantaModule,
     TareasModule,
     HonorariosModule,
     ComisionVentaModule,

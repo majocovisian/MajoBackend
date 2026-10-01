@@ -45,6 +45,16 @@ export class EstadisticasService {
   private configCache: { data: Record<string, number>; exp: number } | null =
     null;
 
+  private excedeLimite(
+    inicio: Date | null | undefined,
+    fin: Date | null | undefined,
+    limiteMin: number,
+  ): boolean {
+    if (!inicio || !fin) return false;
+    const min = (new Date(fin).getTime() - new Date(inicio).getTime()) / 60000;
+    return min > limiteMin;
+  }
+
   async getConfig(): Promise<Record<string, number>> {
     const now = Date.now();
     if (this.configCache && this.configCache.exp > now)
@@ -1942,6 +1952,16 @@ export class EstadisticasService {
           inicioAlmuerzo: hm(reg?.inicio_almuerzo),
           finAlmuerzo: hm(reg?.fin_almuerzo),
           horaSalida: hm(reg?.salida),
+          breakExcedido: this.excedeLimite(
+            reg?.inicio_break,
+            reg?.fin_break,
+            config['break_limite_minutos'] ?? 15,
+          ),
+          almuerzoExcedido: this.excedeLimite(
+            reg?.inicio_almuerzo,
+            reg?.fin_almuerzo,
+            config['almuerzo_limite_minutos'] ?? 40,
+          ),
           minutosTardanza: tardanza,
           registroId: reg?.id ? reg.id.toString() : null,
           banoLimiteMin: limiteBano,
