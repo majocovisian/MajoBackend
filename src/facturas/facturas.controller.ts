@@ -6,9 +6,11 @@ import {
   Get,
   Param,
   Post,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { mkdirSync } from 'fs';
@@ -82,5 +84,19 @@ export class FacturasController {
       periodo: mes,
     });
     return res;
+  }
+
+  @Post('descargar-zip')
+  async descargarZip(
+    @Body() body: { ids?: number[]; mes?: string },
+    @Res() res: Response,
+  ) {
+    const zipBuffer = await this.service.generarZip(body.ids || [], body.mes);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="FACTURAS_${body.mes || 'MAJO'}.zip"`,
+      'Content-Length': zipBuffer.length,
+    });
+    res.send(zipBuffer);
   }
 }

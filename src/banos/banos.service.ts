@@ -178,13 +178,19 @@ export class BanosService {
         throw new BadRequestException('Ya existe un baño con ese nombre');
       }
     }
+    const urlImagenUpdate = archivo
+      ? `/uploads/banos/${archivo.filename}`
+      : dto.eliminar_imagen === 'true' || dto.eliminar_imagen === '1'
+      ? null
+      : undefined;
+
     const actualizado = await this.prisma.bano.update({
       where: { id },
       data: {
         ...(dto.nombre && { nombre: dto.nombre }),
         ...(dto.piso && { piso: dto.piso }),
         ...(dto.estado && { estado: dto.estado }),
-        ...(archivo && { url_imagen: `/uploads/banos/${archivo.filename}` }),
+        ...(urlImagenUpdate !== undefined && { url_imagen: urlImagenUpdate }),
       },
     });
     this.emitir('estado_cambiado', { bano: this.serializar(actualizado) });
