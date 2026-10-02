@@ -45,6 +45,8 @@ export class ActualizarRegistroDto {
   @IsOptional() @IsBoolean() @Type(() => Boolean) es_feriado?: boolean;
   @IsOptional() @IsBoolean() @Type(() => Boolean) es_no_laborable?: boolean;
   @IsOptional() @IsString() observacion?: string;
+  // Edición masiva: el servidor exige que el día sea del horario actual del empleado.
+  @IsOptional() @IsBoolean() @Type(() => Boolean) masivo?: boolean;
 
   @IsOptional()
   @IsString()

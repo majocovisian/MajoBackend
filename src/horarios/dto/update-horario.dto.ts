@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -30,6 +31,16 @@ export class UpdateHorarioDto {
   @IsString()
   @IsIn(['activo', 'inactivo'])
   estado?: string;
+
+  // Desde qué fecha (YYYY-MM-DD) rigen los `dias` editados. Por defecto, hoy (Lima).
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  fecha_vigencia?: string;
+
+  // Confirma que se reemplacen versiones programadas a futuro.
+  @IsOptional()
+  @IsBoolean()
+  confirmar_reemplazo?: boolean;
 
   @IsOptional()
   @IsArray()

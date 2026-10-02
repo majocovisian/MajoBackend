@@ -1,3 +1,4 @@
+import { EstadisticasService } from '../estadisticas/estadisticas.service';
 import {
   Injectable,
   BadRequestException,
@@ -14,7 +15,10 @@ import * as ExcelJS from 'exceljs';
 
 @Injectable()
 export class ReportesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly estadisticas: EstadisticasService,
+  ) {}
 
   /**
    * Alcance de exportación según el rol:
@@ -166,7 +170,7 @@ export class ReportesService {
       include: {
         usuario_detalle: {
           include: {
-            horario: true,
+            horario: { include: { horario_dias: true } },
           },
         },
       },
@@ -196,20 +200,24 @@ export class ReportesService {
     const mapaRegistros = new Map(
       registros.map((r) => [r.id_empleado.toString(), r]),
     );
+    // "Llegó tarde" lo decide Estadísticas (fuente única de verdad).
+    const estadosDia = await this.estadisticas.evaluarRango(
+      empleados.map((e) => e.id),
+      fechaStr,
+      fechaStr,
+    );
 
     const datosExcel = empleados.map((emp) => {
       const reg = mapaRegistros.get(emp.id.toString());
       const nombreCompleto =
         `${emp.usuario_detalle?.nombres || ''} ${emp.usuario_detalle?.apellidos || ''}`.trim();
-      const horaEntradaHorario = emp.usuario_detalle?.horario?.hora_entrada;
+      const estadoDelDia = estadosDia.get(emp.id.toString())?.get(fechaStr);
       let llegoTarde = false;
       let breakCumplido = false;
       let almuerzoCumplido = false;
 
-      if (reg && horaEntradaHorario) {
-        const minutosLlegada = this.getMinutosPeru(reg.entrada);
-        const minutosHorario = this.getMinutosPeru(horaEntradaHorario);
-        llegoTarde = minutosLlegada > minutosHorario;
+      if (reg) {
+        llegoTarde = (estadoDelDia?.tardanzaMinutos ?? 0) > 0;
 
         if (reg.inicio_break && reg.fin_break) {
           const duracionBreak = this.diffMinutos(
@@ -277,7 +285,7 @@ export class ReportesService {
       include: {
         usuario_detalle: {
           include: {
-            horario: true,
+            horario: { include: { horario_dias: true } },
           },
         },
       },
@@ -301,12 +309,19 @@ export class ReportesService {
       orderBy: [{ id_empleado: 'asc' }, { entrada: 'asc' }],
     });
 
+    // "Llegó tarde" lo decide Estadísticas (fuente única de verdad).
+    const ultimoDiaMes = new Date(Date.UTC(dto.anio, dto.mes, 0)).getUTCDate();
+    const mesKey = `${dto.anio}-${String(dto.mes).padStart(2, '0')}`;
+    const estadosMes = await this.estadisticas.evaluarRango(
+      empleadosFiltrados.map((e) => e.id),
+      `${mesKey}-01`,
+      `${mesKey}-${String(ultimoDiaMes).padStart(2, '0')}`,
+    );
     const datosAgrupados = new Map();
     empleadosFiltrados.forEach((emp) => {
       datosAgrupados.set(emp.id.toString(), {
         nombre:
           `${emp.usuario_detalle?.nombres || ''} ${emp.usuario_detalle?.apellidos || ''}`.trim(),
-        horaEntradaHorario: emp.usuario_detalle?.horario?.hora_entrada,
         registros: [],
       });
     });
@@ -350,10 +365,10 @@ export class ReportesService {
           let breakCumplido = false;
           let almuerzoCumplido = false;
 
-          if (data.horaEntradaHorario) {
-            const minutosLlegada = this.getMinutosPeru(reg.entrada);
-            const minutosHorario = this.getMinutosPeru(data.horaEntradaHorario);
-            llegoTarde = minutosLlegada > minutosHorario;
+          {
+            const diaKey = new Date(reg.entrada).toISOString().slice(0, 10);
+            llegoTarde =
+              (estadosMes.get(empId)?.get(diaKey)?.tardanzaMinutos ?? 0) > 0;
 
             if (reg.inicio_break && reg.fin_break) {
               const duracionBreak = this.diffMinutos(

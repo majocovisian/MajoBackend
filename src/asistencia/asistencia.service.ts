@@ -2,10 +2,16 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TipoMarca } from './dto/registrar-tiempo.dto';
 import { Cron, CronExpression } from "@nestjs/schedule";
+import { minutosTardanza, reglaPorFecha } from '../horarios/regla-horario';
+import { obtenerHorarioEmpleado } from '../horarios/horario-empleado';
+import { EstadisticasService } from '../estadisticas/estadisticas.service';
 
 @Injectable()
 export class AsistenciaService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly estadisticas: EstadisticasService,
+  ) {}
 
   private configCache: { data: Record<string, number>; exp: number } | null = null;
 
@@ -126,9 +132,7 @@ export class AsistenciaService {
         const horarioSnap = await this.getHorarioVigente(idEmpleado, hoy);
         const configVentana = await this.getConfig();
         const ventana = configVentana['ventana_entrada_minutos'] ?? 10;
-        const diaHoy = horarioSnap?.horario_dias?.find(
-          (d: any) => d.dia_semana === this.diaSemanaDe(hoy),
-        );
+        const diaHoy = reglaPorFecha(horarioSnap?.horario_dias, this.diaSemanaDe(hoy), hoy);
         if (diaHoy?.es_laborable && diaHoy.hora_entrada) {
           const entradaEsperada = this.combinar(hoy, diaHoy.hora_entrada);
           const desde = new Date(entradaEsperada.getTime() - ventana * 60_000);
@@ -190,11 +194,7 @@ export class AsistenciaService {
     idEmpleado: bigint,
     fecha: Date,
   ): Promise<{ minutos: number; estado: string }> {
-    // ✅ Misma tolerancia configurable que usa EstadisticasService.calcularMinutosTardanza,
-    // para que "Gestión de empleados" y "Estadísticas" nunca muestren un estado distinto
-    // para el mismo día (antes estaba fija en 0 y podía divergir del valor configurado).
-    const config = await this.getConfig();
-    const tolerancia = config['tolerancia_tardanza_minutos'] ?? 0;
+    // Tolerancia fija en 0 (misma regla que Estadísticas: minutosTardanza).
     const fechaSolo = this.soloFecha(fecha);
     const registro = await this.prisma.horario_registro.findFirst({
       where: { id_empleado: idEmpleado, fecha: fechaSolo },
@@ -203,9 +203,10 @@ export class AsistenciaService {
     const regla = await this.resolverReglaDia(idEmpleado, registro, fechaSolo);
     if (!regla?.hora_entrada) return { minutos: 0, estado: 'no_laborable' };
     const entradaEsperada = this.combinar(fechaSolo, regla.hora_entrada);
-    const diffMin = this.minutosEntre(entradaEsperada, new Date(registro.entrada));
-    if (diffMin <= tolerancia) return { minutos: 0, estado: 'puntual' };
-    return { minutos: Math.max(1, diffMin), estado: 'tardanza' };
+    const minutos = minutosTardanza(registro.entrada, entradaEsperada);
+    return minutos > 0
+      ? { minutos, estado: 'tardanza' }
+      : { minutos: 0, estado: 'puntual' };
   }
 
   private calcularDuraciones(registro: any) {
@@ -275,7 +276,7 @@ export class AsistenciaService {
       if (!horario) horario = reg.usuario.empleado_horario[0]?.horario;
       if (!horario || !reg.fecha) continue;
       const diaSemana = this.diaSemanaDe(reg.fecha);
-      const horarioDia = horario.horario_dias.find((d: any) => d.dia_semana === diaSemana);
+      const horarioDia = reglaPorFecha(horario.horario_dias, diaSemana, reg.fecha);
       if (!horarioDia?.hora_salida) continue;
       const salidaHorario = this.combinar(this.soloFecha(reg.fecha), horarioDia.hora_salida);
       const horasTranscurridas = Math.floor((ahora.getTime() - salidaHorario.getTime()) / 3_600_000);
@@ -333,9 +334,10 @@ export class AsistenciaService {
     const inicioBase = this.soloFecha(fechaInicioSemana);
     const inicio = new Date(inicioBase.getTime() - inicioBase.getUTCDay() * 86_400_000);
     const dias: any[] = [];
+    const cache = new Map<string, Record<string, any>>();
     for (let i = 0; i < 7; i++) {
       const fecha = new Date(inicio.getTime() + i * 86_400_000);
-      const dia = await this.calcularDiaCalendario(idEmpleado, fecha);
+      const dia = await this.diaDesdeEstadisticas(idEmpleado, fecha, cache);
       dias.push(dia);
     }
     this.marcarSemanaCompleta(dias);
@@ -364,98 +366,77 @@ export class AsistenciaService {
     }
   }
 
-  private async calcularDiaCalendario(idEmpleado: bigint, fecha: Date) {
+  /**
+   * Día de calendario de asistencia. El ESTADO (puntual, tardanza, falta,
+   * justificado, ...) NO se calcula aquí: sale de Estadísticas, que lo decide
+   * con el horario que regía ese día. Así todos los calendarios coinciden.
+   */
+  private async diaDesdeEstadisticas(
+    idEmpleado: bigint,
+    fecha: Date,
+    cache: Map<string, Record<string, any>>,
+  ) {
     const fechaSolo = this.soloFecha(fecha);
-    const diaSemana = this.diaSemanaDe(fechaSolo);
-    const feriado = await this.obtenerFeriadoDelDia(fechaSolo, idEmpleado);
-    if (feriado) {
-      return {
-        fecha: fechaSolo,
-        diaSemana,
-        estado:
-          feriado.tipo === 'feriado'
-            ? 'feriado'
-            : feriado.tipo === 'jornada_parcial'
-              ? 'jornada_parcial'
-              : 'no_laborable',
-        color:
-          feriado.tipo === 'feriado'
-            ? 'rojo'
-            : feriado.tipo === 'jornada_parcial'
-              ? 'celeste'
-              : 'naranja',
-        motivo: feriado.nombre,
-        entrada: null,
-        salida: null,
-      };
+    const anio = fechaSolo.getUTCFullYear();
+    const mes = fechaSolo.getUTCMonth() + 1;
+    const claveMes = `${anio}-${mes}`;
+    let dias = cache.get(claveMes);
+    if (!dias) {
+      dias = await this.estadisticas.getDiasEstado(anio, mes, idEmpleado);
+      cache.set(claveMes, dias);
     }
-    const esLaborable = await this.esDiaLaborable(idEmpleado, fecha);
-    if (!esLaborable) {
-      return {
-        fecha: fechaSolo,
-        diaSemana,
-        estado: 'no_laborable',
-        color: 'gris',
-        entrada: null,
-        salida: null,
-      };
-    }
-    const just = await this.obtenerJustificacionDelDia(idEmpleado, fechaSolo);
-    if (just) {
-      let estado: string;
-      if (just.estado === 'rechazado') estado = 'falta';
-      else if (just.estado === 'pendiente') estado = 'justificado_pendiente';
-      else estado = 'justificado';
-      const color =
-        estado === 'falta'
-          ? 'rojo'
-          : estado === 'justificado_pendiente'
-            ? 'azul_claro'
-            : 'morado';
-      return { fecha: fechaSolo, diaSemana, estado, color, entrada: null, salida: null };
-    }
-    const registro = await this.prisma.horario_registro.findFirst({
-      where: { id_empleado: idEmpleado, fecha: fechaSolo },
-    });
-    if (!registro?.entrada) {
-      return {
-        fecha: fechaSolo,
-        diaSemana,
-        estado: 'falta',
-        color: 'rojo',
-        entrada: null,
-        salida: null,
-      };
-    }
-    const { estado } = await this.calcularTardanza(idEmpleado, fecha);
+    const d = dias[fechaSolo.toISOString().slice(0, 10)];
+    const estado = this.estadoCalendario(d?.estado);
     return {
       fecha: fechaSolo,
-      diaSemana,
+      diaSemana: this.diaSemanaDe(fechaSolo),
       estado,
-      color: estado === 'puntual' ? 'verde' : 'amarillo',
-      entrada: registro.entrada,
-      salida: registro.salida,
+      color: this.colorCalendario(estado, d?.feriado?.tipo),
+      motivo: d?.feriado?.nombre,
+      entrada: d?.entrada ? new Date(d.entrada) : null,
+      salida: d?.salida ? new Date(d.salida) : null,
     };
+  }
+
+  private estadoCalendario(estado?: string): string {
+    switch (estado) {
+      case 'pendiente':
+        return 'justificado_pendiente';
+      case 'libre':
+      case undefined:
+        return 'none';
+      default:
+        return estado; // puntual, tardanza, falta, justificado, feriado, no_laborable
+    }
+  }
+
+  private colorCalendario(estado: string, tipoFeriado?: string): string {
+    switch (estado) {
+      case 'puntual':
+        return 'verde';
+      case 'tardanza':
+        return 'amarillo';
+      case 'falta':
+      case 'feriado':
+        return 'rojo';
+      case 'justificado':
+        return 'morado';
+      case 'justificado_pendiente':
+        return 'azul_claro';
+      case 'no_laborable':
+        return tipoFeriado === 'no_laborable' ? 'naranja' : 'gris';
+      default:
+        return 'gris';
+    }
   }
 
   async obtenerCalendarioMensual(idEmpleado: bigint, anio: number, mes: number) {
     const diasDelMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
-    const hoy = this.soloFecha(this.ahoraPeru());
     const dias: any[] = [];
+    const cache = new Map<string, Record<string, any>>();
     for (let d = 1; d <= diasDelMes; d++) {
       const fecha = new Date(Date.UTC(anio, mes - 1, d));
-      if (fecha.getTime() > hoy.getTime()) {
-        dias.push({
-          fecha,
-          diaSemana: this.diaSemanaDe(fecha),
-          estado: 'none',
-          color: 'gris',
-          entrada: null,
-          salida: null,
-        });
-        continue;
-      }
-      dias.push(await this.calcularDiaCalendario(idEmpleado, fecha));
+      dias.push(await this.diaDesdeEstadisticas(idEmpleado, fecha, cache));
     }
 
     const diasLaborales = dias.filter(
@@ -516,9 +497,7 @@ export class AsistenciaService {
     });
 
     const horarioVig = await this.getHorarioVigente(idEmpleado, fechaSolo);
-    const diaVig = horarioVig?.horario_dias?.find(
-      (d: any) => d.dia_semana === this.diaSemanaDe(fechaSolo),
-    );
+    const diaVig = reglaPorFecha(horarioVig?.horario_dias, this.diaSemanaDe(fechaSolo), fechaSolo);
     let salidaProgMs: number | null = null;
     if (diaVig?.hora_salida) {
       const mm = new Date(diaVig.hora_salida).toISOString().match(/T(\d{2}):(\d{2})/);
@@ -621,12 +600,22 @@ export class AsistenciaService {
 
     const config = await this.getConfig();
     const horario = await this.getHorarioVigente(idEmpleado, hoy);
-    const dia = horario?.horario_dias?.find(
-      (d: any) => d.dia_semana === this.diaSemanaDe(hoy),
-    );
+    const dia = reglaPorFecha(horario?.horario_dias, this.diaSemanaDe(hoy), hoy);
+
+    // El estado y la tardanza de hoy los da Estadísticas (fuente única de verdad):
+    // el reporte guardado puede estar desactualizado.
+    const hoyKey = hoy.toISOString().slice(0, 10);
+    const ev = (
+      await this.estadisticas.evaluarRango([idEmpleado], hoyKey, hoyKey)
+    )
+      .get(idEmpleado.toString())
+      ?.get(hoyKey);
     return {
       registro,
-      reporte,
+      reporte: reporte
+        ? { ...reporte, tardanza_minutos: ev?.tardanzaMinutos ?? reporte.tardanza_minutos }
+        : reporte,
+      estadoDia: ev?.estado ?? null,
       turnoBanoActivo,
       banoDiario,
       limites: {
@@ -655,11 +644,11 @@ export class AsistenciaService {
         where: { id: registro.id_horario },
         include: { horario_dias: true },
       });
-      const regla = snap?.horario_dias.find((d) => d.dia_semana === diaSemana);
+      const regla = reglaPorFecha(snap?.horario_dias, diaSemana, fecha);
       if (regla) return regla;
     }
     const horario = await this.getHorarioVigente(idEmpleado, fecha);
-    return horario?.horario_dias.find((d: any) => d.dia_semana === diaSemana) ?? null;
+    return reglaPorFecha(horario?.horario_dias, diaSemana, fecha) ?? null;
   }
 
   private resolverReglaDiaSync(idEmpleado: bigint, registro: any, fecha: Date): any {
@@ -668,30 +657,10 @@ export class AsistenciaService {
     return registro?.__regla ?? null;
   }
 
+  // Horario del empleado EN esa fecha (historial de asignaciones; el del perfil
+  // solo como respaldo). La regla del día se obtiene luego con reglaPorFecha.
   private async getHorarioVigente(idEmpleado: bigint, fecha: Date) {
-    const fechaSolo = this.soloFecha(fecha);
-
-    const det = await this.prisma.usuario_detalle.findUnique({
-      where: { id_empleado: idEmpleado },
-      select: { id_horario: true },
-    });
-    if (det?.id_horario) {
-      const horarioActual = await this.prisma.horario.findUnique({
-        where: { id: det.id_horario },
-        include: { horario_dias: true },
-      });
-      if (horarioActual) return horarioActual;
-    }
-
-    const empHorario = await this.prisma.empleado_horario.findFirst({
-      where: {
-        id_empleado: idEmpleado,
-        fecha_inicio: { lte: fechaSolo },
-        OR: [{ fecha_fin: { gte: fechaSolo } }, { fecha_fin: null }],
-      },
-      include: { horario: { include: { horario_dias: true } } },
-    });
-    return empHorario?.horario ?? null;
+    return obtenerHorarioEmpleado(this.prisma, idEmpleado, this.soloFecha(fecha));
   }
 
   private async getSalidaProgramada(
@@ -699,9 +668,7 @@ export class AsistenciaService {
     fecha: Date,
   ): Promise<Date | null> {
     const horario = await this.getHorarioVigente(idEmpleado, fecha);
-    const dia = horario?.horario_dias?.find(
-      (d: any) => d.dia_semana === this.diaSemanaDe(fecha),
-    );
+    const dia = reglaPorFecha(horario?.horario_dias, this.diaSemanaDe(fecha), fecha);
     if (!dia?.hora_salida) return null;
     const m = new Date(dia.hora_salida).toISOString().match(/T(\d{2}):(\d{2})/);
     if (!m) return null;
@@ -714,7 +681,7 @@ export class AsistenciaService {
     const horario = await this.getHorarioVigente(idEmpleado, fecha);
     const diaSemana = this.diaSemanaDe(fecha);
     if (!horario) return diaSemana >= 1 && diaSemana <= 5;
-    const hd = horario.horario_dias?.find((d) => d.dia_semana === diaSemana);
+    const hd = reglaPorFecha(horario.horario_dias, diaSemana, fecha);
     return hd ? !!hd.es_laborable : (diaSemana >= 1 && diaSemana <= 5);
   }
 
