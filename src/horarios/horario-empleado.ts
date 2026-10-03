@@ -138,32 +138,18 @@ export async function registrarAsignacion(
 }
 
 /**
- * Regla de la edición masiva de horas: solo se pueden editar los días en que
- * el empleado estaba con el horario que tiene ahora y que son laborables según
- * ese horario. Devuelve el motivo del bloqueo, o null si se puede editar.
+ * Qué días se pueden elegir en el modal "Aplicar horario a días": solo días
+ * pasados y laborables según su horario. (Mezclar días de horarios distintos al
+ * aplicar una misma hora lo evita el propio modal, que trabaja con un horario a
+ * la vez.) Devuelve el motivo del bloqueo, o null si se puede elegir.
  */
 export function motivoBloqueoMasivo(a: {
-  horarioActualId: string | null;
-  horarioDiaId: string | null;
-  horarioDiaNombre?: string | null;
+  tieneHorario: boolean;
   esLaborable: boolean;
   esFuturo: boolean;
 }): string | null {
-  if (!a.horarioActualId) return 'El empleado no tiene un horario asignado.';
+  if (!a.tieneHorario) return 'El empleado no tiene un horario asignado ese día.';
   if (a.esFuturo) return 'Día futuro.';
-  if (!a.horarioDiaId) return 'Ese día no tenía un horario asignado.';
-  if (a.horarioDiaId !== a.horarioActualId)
-    return `Ese día tenía otro horario${a.horarioDiaNombre ? ` (${a.horarioDiaNombre})` : ''}. Solo se puede editar con el horario actual.`;
   if (!a.esLaborable) return 'Día no laborable según su horario.';
   return null;
-}
-
-/** Id del horario que tiene el empleado ahora (perfil o período abierto). */
-export function horarioActualId(
-  periodos: PeriodoHorario[] | null | undefined,
-  respaldo: any | null,
-): string | null {
-  if (respaldo?.id != null) return String(respaldo.id);
-  const abierto = (periodos ?? []).find((p) => !p.fecha_fin);
-  return abierto ? String(abierto.id_horario) : null;
 }
