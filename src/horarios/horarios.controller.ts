@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { HorariosService } from './horarios.service';
 import { CreateHorarioDto } from './dto/create-horario.dto';
@@ -15,6 +25,11 @@ export class HorariosController {
     return this.service.findAll(estado);
   }
 
+  @Get('asignaciones')
+  asignaciones() {
+    return this.service.listarAsignaciones();
+  }
+
   @Get('empleado/:idEmpleado/vigente')
   vigente(@Param('idEmpleado') id: string, @Query('fecha') fecha?: string) {
     return this.service.getHorarioVigente(
@@ -23,14 +38,19 @@ export class HorariosController {
     );
   }
 
+  @Get(':id/historial')
+  historial(@Param('id') id: string) {
+    return this.service.historial(id);
+  }
+
   @Get(':id')
   uno(@Param('id') id: string) {
     return this.service.findById(id);
   }
 
   @Post()
-  crear(@Body() dto: CreateHorarioDto) {
-    return this.service.create(dto);
+  crear(@Body() dto: CreateHorarioDto, @CurrentUser() user: { id: string }) {
+    return this.service.create(dto, BigInt(user.id));
   }
 
   @Post('asignar')
@@ -39,8 +59,12 @@ export class HorariosController {
   }
 
   @Put(':id')
-  editar(@Param('id') id: string, @Body() dto: UpdateHorarioDto) {
-    return this.service.update(id, dto);
+  editar(
+    @Param('id') id: string,
+    @Body() dto: UpdateHorarioDto,
+    @CurrentUser() user: { id: string },
+  ) {
+    return this.service.update(id, dto, BigInt(user.id));
   }
 
   @Put(':id/toggle-estado')

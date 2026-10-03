@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ROLES_SUPERVISORES, ESTADOS_USUARIO } from '../config';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
+import { registrarAsignacion } from '../horarios/horario-empleado';
 
 const DEFAULT_AVATAR_URL = '/uploads/images/perfildefault.png';
 
@@ -310,6 +311,20 @@ export class UsuariosService {
             ...detalleData,
           },
         });
+      }
+
+      // El cambio de horario del perfil también queda en el historial de asignaciones.
+      if (dto.id_horario !== undefined) {
+        const ahora = new Date();
+        const hoy = new Date(
+          Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth(), ahora.getUTCDate()),
+        );
+        await registrarAsignacion(
+          tx,
+          BigInt(id),
+          dto.id_horario ? BigInt(dto.id_horario) : null,
+          hoy,
+        );
       }
 
       if (Object.keys(contactoData).length > 0) {

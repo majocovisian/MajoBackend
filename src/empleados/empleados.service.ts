@@ -1,3 +1,4 @@
+import { registrarAsignacion } from '../horarios/horario-empleado';
 import {
   BadRequestException,
   Injectable,
@@ -454,22 +455,7 @@ export class EmpleadosService {
         const hoy = new Date(
           Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()),
         );
-        const vigente = await tx.empleado_horario.findFirst({
-          where: { id_empleado: bid, fecha_fin: null },
-        });
-        if (!vigente) {
-          await tx.empleado_horario.create({
-            data: { id_empleado: bid, id_horario: r.horario.id, fecha_inicio: hoy },
-          });
-        } else if (vigente.id_horario !== r.horario.id) {
-          await tx.empleado_horario.update({
-            where: { id: vigente.id },
-            data: { fecha_fin: hoy },
-          });
-          await tx.empleado_horario.create({
-            data: { id_empleado: bid, id_horario: r.horario.id, fecha_inicio: hoy },
-          });
-        }
+        await registrarAsignacion(tx, bid, r.horario.id, hoy);
       }
 
       const numDoc = dto.numeroDocumento || dto.dni;

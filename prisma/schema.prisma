@@ -307,11 +307,14 @@ model horario_dias {
   es_laborable   Boolean?  @default(true)
   hora_entrada   DateTime? @db.Time(6)
   hora_salida    DateTime? @db.Time(6)
-  creado_en      DateTime? @default(now()) @db.Timestamp(6)
+  vigente_desde  DateTime  @default(dbgenerated("'2000-01-01'::date")) @db.Date
+  vigente_hasta  DateTime? @db.Date
+  creado_por     BigInt?
+  creado_en     DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en DateTime? @default(now()) @db.Timestamp(6)
   horario        horario   @relation(fields: [id_horario], references: [id], onUpdate: NoAction, map: "fk_horario_dias_horario")
 
-  @@unique([id_horario, dia_semana], map: "unique_horario_dia")
+  @@unique([id_horario, dia_semana, vigente_desde], map: "unique_horario_dia_vigencia")
   @@index([id_horario, dia_semana], map: "idx_horario_dias_horario_dia")
 }
 

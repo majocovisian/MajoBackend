@@ -5,6 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { EstadisticasService } from '../estadisticas/estadisticas.service';
 import { EquiposGateway } from './equipos.gateway';
 import { CreateEquipoDto } from './dto/create-equipo.dto';
 import { UpdateEquipoDto } from './dto/update-equipo.dto';
@@ -15,7 +16,8 @@ export class EquiposService {
   constructor(
     private prisma: PrismaService,
     private gateway: EquiposGateway,
-  ) { }
+    private estadisticas: EstadisticasService,
+  ) {}
 
   async findAll() {
     const equipos = await this.prisma.equipo.findMany({
@@ -727,89 +729,35 @@ export class EquiposService {
     });
   }
 
+  /**
+   * % de asistencia puntual del mes: días puntuales / días laborables evaluados.
+   * Los estados salen de Estadísticas (única fuente de verdad), no de lo guardado
+   * en cada registro.
+   */
   private async calcAsistencia(empleadoIds: number[]): Promise<number> {
     if (empleadoIds.length === 0) return 0;
 
-    const hoy = new Date();
-    const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-
-    const empleadosHorarios = await this.prisma.empleado_horario.findMany({
-      where: {
-        id_empleado: { in: empleadoIds.map(BigInt) },
-        OR: [{ fecha_fin: null }, { fecha_fin: { gte: hoy } }],
-      },
-      include: { horario: { include: { horario_dias: true } } },
+    const hoyKey = new Date().toLocaleDateString('en-CA', {
+      timeZone: 'America/Lima',
     });
-
-    const diasLaborablesPorEmpleado = new Map<string, Set<number>>();
-    empleadosHorarios.forEach((eh) => {
-      const empId = eh.id_empleado.toString();
-      const dias = new Set<number>();
-      eh.horario?.horario_dias.forEach((hd) => {
-        if (hd.es_laborable) dias.add(hd.dia_semana);
-      });
-      diasLaborablesPorEmpleado.set(empId, dias);
-    });
-
-    const feriados = await this.prisma.feriado.findMany({
-      where: { fecha: { gte: inicioMes, lte: hoy } },
-      select: { fecha: true, es_laborable: true },
-    });
-
-    const feriadosMap = new Map<string, boolean>();
-    feriados.forEach((f) =>
-      feriadosMap.set(
-        f.fecha.toISOString().split('T')[0],
-        f.es_laborable ?? false,
-      ),
+    const inicioKey = `${hoyKey.slice(0, 8)}01`;
+    const lote = await this.estadisticas.evaluarRango(
+      empleadoIds.map(BigInt),
+      inicioKey,
+      hoyKey,
     );
 
-    let totalDiasLaborablesEsperados = 0;
-    let totalAsistenciasPuntuales = 0;
-
-    const registros = await this.prisma.horario_registro.findMany({
-      where: {
-        id_empleado: { in: empleadoIds.map(BigInt) },
-        fecha: { gte: inicioMes, lte: hoy },
-      },
-      select: { id_empleado: true, fecha: true, estado: true },
-    });
-
-    const asistenciaMap = new Map<string, Set<string>>();
-    registros.forEach((r) => {
-      if (r.estado === 'puntual' || r.estado === 'temprano') {
-        const empId = r.id_empleado.toString();
-        const fechaStr = r.fecha.toISOString().split('T')[0];
-        if (!asistenciaMap.has(empId)) asistenciaMap.set(empId, new Set());
-        asistenciaMap.get(empId)!.add(fechaStr);
-      }
-    });
-
-    for (const empId of empleadoIds) {
-      const diasSemanaLaborales =
-        diasLaborablesPorEmpleado.get(empId.toString()) ||
-        new Set([1, 2, 3, 4, 5]);
-      const actual = new Date(inicioMes);
-
-      while (actual <= hoy) {
-        const diaSemana = actual.getDay();
-        const fechaStr = actual.toISOString().split('T')[0];
-        let esLaborable = diasSemanaLaborales.has(diaSemana);
-
-        if (feriadosMap.has(fechaStr)) esLaborable = feriadosMap.get(fechaStr)!;
-
-        if (esLaborable) {
-          totalDiasLaborablesEsperados++;
-          if (asistenciaMap.get(empId.toString())?.has(fechaStr))
-            totalAsistenciasPuntuales++;
-        }
-        actual.setDate(actual.getDate() + 1);
+    const EVALUADOS = ['puntual', 'tardanza', 'falta', 'justificado', 'pendiente'];
+    let esperados = 0;
+    let puntuales = 0;
+    for (const dias of lote.values()) {
+      for (const d of dias.values()) {
+        if (!EVALUADOS.includes(d.estado)) continue;
+        esperados++;
+        if (d.estado === 'puntual') puntuales++;
       }
     }
-
-    if (totalDiasLaborablesEsperados === 0) return 0;
-    return Math.round(
-      (totalAsistenciasPuntuales / totalDiasLaborablesEsperados) * 100,
-    );
+    if (esperados === 0) return 0;
+    return Math.round((puntuales / esperados) * 100);
   }
 }
