@@ -1,16 +1,46 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
 import AdmZip from 'adm-zip';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 
 const MAX_ARCHIVE_FILES = 500;
 const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
+const DIAS_VIGENCIA_DOCUMENTO = 15;
 
 @Injectable()
 export class DocumentosService {
+  private readonly logger = new Logger(DocumentosService.name);
+
   constructor(private readonly prisma: PrismaService) { }
+
+  private fechaLimiteVigencia() {
+    return new Date(Date.now() - DIAS_VIGENCIA_DOCUMENTO * 24 * 60 * 60 * 1000);
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  async eliminarDocumentosVencidos() {
+    const vencidos = await this.prisma.documentos.findMany({
+      where: { fecha_subida: { lt: this.fechaLimiteVigencia() } },
+      select: { id: true, ruta_archivo: true },
+    });
+    if (vencidos.length === 0) return;
+
+    for (const doc of vencidos) {
+      const ruta = join(process.cwd(), doc.ruta_archivo.replace(/^\/+/, ''));
+      try {
+        if (existsSync(ruta)) unlinkSync(ruta);
+      } catch (error) {
+        this.logger.warn(`No se pudo borrar el archivo ${ruta}: ${error}`);
+      }
+    }
+    await this.prisma.documentos.deleteMany({
+      where: { id: { in: vencidos.map((d) => d.id) } },
+    });
+    this.logger.log(`Documentos vencidos eliminados: ${vencidos.length}`);
+  }
 
   private normalizarRol(user: any) {
     const rol = String(user.rol ?? '').toLowerCase().trim();
@@ -25,11 +55,11 @@ export class DocumentosService {
       throw new ForbiddenException('No tienes permisos para consultar documentos');
     }
     const idEmpleado = BigInt(user.id_empleado ?? user.id);
-    const where = rol === 'admin' && supervisorId && supervisorId !== 'todos'
+    const filtroUsuario = rol === 'admin' && supervisorId && supervisorId !== 'todos'
       ? { id_empleado: BigInt(supervisorId) }
       : rol === 'supervisor' || rol === 'empleado' || rol === 'practicante' ? { id_empleado: idEmpleado } : {};
     const documentos = await this.prisma.documentos.findMany({
-      where,
+      where: { ...filtroUsuario, fecha_subida: { gte: this.fechaLimiteVigencia() } },
       orderBy: { fecha_subida: 'desc' },
       include: { usuario: { include: { usuario_detalle: true } } },
     });
@@ -65,7 +95,10 @@ export class DocumentosService {
     }
 
     const documentos = await this.prisma.documentos.findMany({
-      where: { id_empleado: { in: rol === 'admin' ? ids : rol === 'supervisor' ? [usuarioId] : ids } },
+      where: {
+        id_empleado: { in: rol === 'admin' ? ids : rol === 'supervisor' ? [usuarioId] : ids },
+        fecha_subida: { gte: this.fechaLimiteVigencia() },
+      },
       orderBy: { fecha_subida: 'desc' },
     });
     return documentos.map((doc) => ({ ...doc, id: doc.id.toString(), id_empleado: doc.id_empleado.toString(), peso_bytes: doc.peso_bytes?.toString() ?? '0' }));
@@ -78,7 +111,7 @@ export class DocumentosService {
     }
 
     const idEmpleado = BigInt(user.id_empleado ?? user.id);
-    const where: any = {};
+    const where: any = { fecha_subida: { gte: this.fechaLimiteVigencia() } };
     if (empleadoId && empleadoId !== 'todos') {
       where.id_empleado = BigInt(empleadoId);
     } else if (rol === 'supervisor') {

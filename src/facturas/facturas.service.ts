@@ -46,6 +46,7 @@ export class FacturasService {
   private row(d: any, f: any, mes: string) {
     return {
       id: Number(d.id_empleado),
+      clave: `${d.id_empleado}|${mes}`,
       trabajadorId: Number(d.id_empleado),
       empleado: `${d.nombres} ${d.apellidos}`,
       photo: d.url_foto_perfil ?? d.usuario_detalle?.url_foto_perfil ?? null,

@@ -2324,10 +2324,17 @@ export class EstadisticasService {
       select: {
         id_empleado: true,
         id_horario: true,
+        fecha_ingreso: true,
         horario: { include: { horario_dias: true } },
       },
     });
     const empleadosActivos = activos.length;
+    const inicioMesPanel = new Date(
+      Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1),
+    );
+    const activosNuevosMes = activos.filter(
+      (a) => a.fecha_ingreso && new Date(a.fecha_ingreso) >= inicioMesPanel,
+    ).length;
     const idsEmpleadosActivos = activos.map((a) => a.id_empleado);
     const activosSet = new Set(idsEmpleadosActivos.map(String));
 
@@ -2446,12 +2453,39 @@ export class EstadisticasService {
 
     // Estados de TODO el periodo: los da Estadísticas (fuente única de verdad).
     const hoyKeyPanel = this.aFechaKey(hoy) as string;
+    // Se incluye AYER aunque la serie sea "diario" para comparar los KPI.
+    const ayer = new Date(hoy);
+    ayer.setUTCDate(ayer.getUTCDate() - 1);
+    const ayerKeyPanel = this.aFechaKey(ayer) as string;
+    const desdeEvaluar = inicioSerie < ayer ? inicioSerie : ayer;
     const estadosPanel = await this.evaluarRango(
       idsEmpleadosActivos,
-      this.aFechaKey(inicioSerie) as string,
+      this.aFechaKey(desdeEvaluar) as string,
       hoyKeyPanel,
     );
     const estadoHoy = (idStr: string) => estadosPanel.get(idStr)?.get(hoyKeyPanel);
+
+    // Presentes de ayer con el mismo criterio que hoy: personas con entrada.
+    const registrosAyer = await this.prisma.horario_registro.findMany({
+      where: {
+        id_empleado: { in: idsEmpleadosActivos },
+        OR: [
+          { fecha: { gte: inicioDia(ayer), lte: finDia(ayer) } },
+          { fecha: null, entrada: { gte: inicioDia(ayer), lte: finDia(ayer) } },
+        ],
+      },
+      select: { id_empleado: true, entrada: true },
+    });
+    const presentesAyer = new Set(
+      registrosAyer.filter((r) => r.entrada).map((r) => String(r.id_empleado)),
+    ).size;
+    let tardanzasAyer = 0;
+    let ausentesAyer = 0;
+    for (const idStr of activosSet) {
+      const e = estadosPanel.get(idStr)?.get(ayerKeyPanel)?.estado;
+      if (e === 'tardanza') tardanzasAyer++;
+      else if (e === 'falta') ausentesAyer++;
+    }
 
     const conEntradaHoy = registrosHoyEmpleados.filter((r) => r.entrada);
     const personasHoy = new Set(conEntradaHoy.map((r) => String(r.id_empleado)))
@@ -2686,6 +2720,10 @@ export class EstadisticasService {
         presentes: personasHoy,
         tardanzas: tardanzaHoy,
         ausentes: ausentesHoy,
+        activosNuevosMes,
+        presentesAyer,
+        tardanzasAyer,
+        ausentesAyer,
       },
       serie,
       registrosRecientes,
@@ -2707,6 +2745,10 @@ export class EstadisticasService {
         presentes: 0,
         tardanzas: 0,
         ausentes: 0,
+        activosNuevosMes: 0,
+        presentesAyer: 0,
+        tardanzasAyer: 0,
+        ausentesAyer: 0,
       },
       serie: [],
       registrosRecientes: [],

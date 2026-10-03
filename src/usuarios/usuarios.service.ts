@@ -389,7 +389,7 @@ export class UsuariosService {
   async getAllEmpleadosParaReportes() {
     const employees = await this.prisma.usuario.findMany({
       where: {
-        estado: ESTADOS_USUARIO.ACTIVO,
+        estado: { in: [ESTADOS_USUARIO.ACTIVO, ESTADOS_USUARIO.INACTIVO] },
       },
       select: {
         id: true,
