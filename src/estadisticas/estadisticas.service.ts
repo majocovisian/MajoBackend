@@ -16,7 +16,6 @@ export interface EstadoDiaEvaluado extends ResultadoEstadoDia {
 import {
   cargarContextoHorario,
   cargarPeriodos,
-  horarioActualId,
   horarioEnFecha,
   motivoBloqueoMasivo,
   obtenerHorarioEmpleado,
@@ -492,10 +491,6 @@ export class EstadisticasService {
       tiempoFaltantesMinutos: 0,
     };
 
-    const horarioActualEmpleado = horarioActualId(
-      ctxHorario.periodos,
-      ctxHorario.respaldo,
-    );
     const dias: Record<string, any> = {};
     const prefijoMes = `${anio}-${String(mes).padStart(2, '0')}`;
     const ahoraLima = this.ahoraPeru();
@@ -577,16 +572,15 @@ export class EstadisticasService {
           }
         : null;
 
-      // Edición masiva: solo días del horario actual del empleado.
+      // Modal "Aplicar horario a días": qué días se pueden elegir y de qué horario son.
+      const horarioDiaId =
+        horarioDelRegistro?.id != null
+          ? String(horarioDelRegistro.id)
+          : horarioDelDia?.id != null
+            ? String(horarioDelDia.id)
+            : null;
       const motivoMasivo = motivoBloqueoMasivo({
-        horarioActualId: horarioActualEmpleado,
-        horarioDiaId:
-          horarioDelRegistro?.id != null
-            ? String(horarioDelRegistro.id)
-            : horarioDelDia?.id != null
-              ? String(horarioDelDia.id)
-              : null,
-        horarioDiaNombre: horarioDelRegistro?.nombre ?? horarioDelDia?.nombre,
+        tieneHorario: horarioDiaId !== null,
         esLaborable,
         esFuturo,
       });
@@ -658,6 +652,8 @@ export class EstadisticasService {
         // Horario que le correspondía ese día (según la versión vigente en esa fecha).
         horario_programado: horarioProgramado,
         sin_horario: sinHorario,
+        horario_id: horarioDiaId,
+        horario_nombre: horarioDelRegistro?.nombre ?? horarioDelDia?.nombre ?? null,
         editable_masivo: motivoMasivo === null,
         motivo_bloqueo_masivo: motivoMasivo,
         jornada_en_curso: jornadaEnCurso,
@@ -1193,7 +1189,6 @@ export class EstadisticasService {
           'observacion',
           'id_empleado',
           'fecha',
-          'masivo',
         ];
         const keysEnviadas = Object.keys(dto).filter(
           (k) => (dto as any)[k] !== undefined,
@@ -1305,27 +1300,6 @@ export class EstadisticasService {
       ]);
       const feriado = feriadoEsp ?? feriadoGlo ?? null;
 
-      if ((dto as any).masivo) {
-        const ctx = await cargarContextoHorario(this.prisma, targetEmpleadoId);
-        const snapHorario = registro?.id_horario
-          ? await this.prisma.horario.findUnique({
-              where: { id: BigInt(registro.id_horario) },
-            })
-          : null;
-        const horarioDia =
-          snapHorario ?? horarioEnFecha(ctx.periodos, fechaDia, ctx.respaldo);
-        let laborable = regla ? regla.es_laborable !== false : false;
-        if (feriado && !feriado.es_laborable) laborable = false;
-        if (feriado?.tipo === 'jornada_parcial') laborable = true;
-        const motivo = motivoBloqueoMasivo({
-          horarioActualId: horarioActualId(ctx.periodos, ctx.respaldo),
-          horarioDiaId: horarioDia?.id != null ? String(horarioDia.id) : null,
-          horarioDiaNombre: horarioDia?.nombre,
-          esLaborable: laborable,
-          esFuturo: this.aFechaKey(fechaDia)! > this.aFechaKey(this.ahoraPeru())!,
-        });
-        if (motivo) throw new BadRequestException(motivo);
-      }
 
       const metricas = this.calcularMetricasDia({
         fecha: fechaDia,
