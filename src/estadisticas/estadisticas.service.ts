@@ -2453,22 +2453,54 @@ export class EstadisticasService {
       else if (e === 'falta') ausentesAyer++;
     }
 
-    const conEntradaHoy = registrosHoyEmpleados.filter((r) => r.entrada);
-    const personasHoy = new Set(conEntradaHoy.map((r) => String(r.id_empleado)))
-      .size;
+    const recientesPract =
+      await this.prisma.practicante_asistencia_diaria.findMany({
+        where: {
+          id_empleado: { in: idsEmpleadosActivos },
+          fecha: { gte: hoyInicio, lte: hoyFin },
+          hora_entrada: { not: null },
+        },
+        select: {
+          id_empleado: true,
+          hora_entrada: true,
+          hora_salida: true,
+          inicio_break: true,
+          fin_break: true,
+          inicio_almuerzo: true,
+          fin_almuerzo: true,
+          estado: true,
+        },
+        orderBy: { hora_entrada: 'desc' },
+      });
+
+    const idsPractConEntrada = recientesPract.map((p) => String(p.id_empleado));
+    const conEntradaHoyIds = [
+      ...registrosHoyEmpleados.filter((r) => r.entrada).map((r) => String(r.id_empleado)),
+      ...idsPractConEntrada,
+    ];
+    const personasHoy = new Set(conEntradaHoyIds).size;
+    const practConEntradaSet = new Set(idsPractConEntrada);
+
     let tardanzaHoy = 0;
     let tempranoHoy = 0;
     let ausentesHoy = 0;
+    let descansoHoy = 0;
+
     for (const idStr of activosSet) {
-      const e = estadoHoy(idStr)?.estado;
+      if (practConEntradaSet.has(idStr)) {
+        tempranoHoy++;
+        continue;
+      }
+      const info = estadoHoy(idStr);
+      const e = info?.estado;
       if (e === 'tardanza') tardanzaHoy++;
       else if (e === 'puntual') tempranoHoy++;
-      else if (e === 'falta') ausentesHoy++;
+      else if (e === 'falta' || (info?.sinHorario && !practConEntradaSet.has(idStr))) {
+        ausentesHoy++;
+      } else if ((e === 'no_laborable' || e === 'feriado' || info?.esLaborable === false) && !info?.sinHorario) {
+        descansoHoy++;
+      }
     }
-    const descansoHoy = Math.max(
-      0,
-      empleadosActivos - personasHoy - ausentesHoy,
-    );
     const asistenciaPorcentaje =
       empleadosActivos > 0
         ? Math.round((personasHoy / empleadosActivos) * 100)
@@ -2563,26 +2595,6 @@ export class EstadisticasService {
       },
       orderBy: { entrada: 'desc' },
     });
-
-    const recientesPract =
-      await this.prisma.practicante_asistencia_diaria.findMany({
-        where: {
-          id_empleado: { in: idsEmpleadosActivos },
-          fecha: { gte: hoyInicio, lte: hoyFin },
-          hora_entrada: { not: null },
-        },
-        select: {
-          id_empleado: true,
-          hora_entrada: true,
-          hora_salida: true,
-          inicio_break: true,
-          fin_break: true,
-          inicio_almuerzo: true,
-          fin_almuerzo: true,
-          estado: true,
-        },
-        orderBy: { hora_entrada: 'desc' },
-      });
 
     const todosRecientes = [
       ...recientesEmp.map((r) => ({

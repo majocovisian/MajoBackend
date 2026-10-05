@@ -89,7 +89,7 @@ export function decidirEstadoDia(a: EntradaEstadoDia): ResultadoEstadoDia {
   } else if (esLaborable) {
     if (aprobado) estado = 'justificado';
     else if (pendiente) estado = 'pendiente';
-    else if (!a.esFuturo && !jornadaEnCurso) estado = 'falta';
+    else if (!a.esFuturo) estado = 'falta';
   } else {
     estado = 'no_laborable';
   }
