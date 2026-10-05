@@ -49,13 +49,6 @@ export class ChatService {
     return limpio;
   }
 
-  /**
-   * ✅ ÚNICA FUENTE DE VERDAD: define qué usuario "bloquea" el input de un
-   * empleado sin permiso. Solo el rol ADMIN bloquea. SUPERVISOR puede
-   * hablar con todos sin restricciones y no requiere permiso especial.
-   * Se usa tanto en enviarMensaje (backend) como al calcular
-   * tiene_admin_en_chat (para que frontend y backend nunca se desincronicen).
-   */
   private esAdminBloqueante(usuario: {
     usuario_detalle?: { rol?: { nombre?: string | null } | null } | null;
   }): boolean {
@@ -64,11 +57,6 @@ export class ChatService {
     );
   }
 
-  /**
-   * ✅ Define qué usuario dispara el ocultamiento/restauración de un chat
-   * cuando se revoca/otorga permiso_chat_admin. Incluye ADMIN y SUPERVISOR
-   * (criterio histórico de ocultarConversacionesConAdmin).
-   */
   private esAdminOSupervisor(usuario: {
     usuario_detalle?: { rol?: { nombre?: string | null } | null } | null;
   }): boolean {
@@ -77,13 +65,6 @@ export class ChatService {
     );
   }
 
-  /**
-   * ✅ rol de chat_participante (no confundir con el rol de usuario/ADMIN
-   * global): 'creador' = quien creó el grupo, 'admin' = a quien el creador
-   * le otorgó permisos de gestión, 'miembro' = el resto. Tanto creador como
-   * admin pueden editar/agregar/expulsar - SOLO el creador puede borrar el
-   * grupo entero u otorgar/quitar el rol admin a otros.
-   */
   private puedeGestionarGrupo(rol?: string | null): boolean {
     return rol === 'creador' || rol === 'admin';
   }
@@ -132,14 +113,6 @@ export class ChatService {
     return (usuario?.usuario_detalle?.rol?.nombre || '').toUpperCase();
   }
 
-  /**
-   * ✅ Evita chats directos duplicados cuando dos solicitudes casi
-   * simultáneas (doble clic, o dos usuarios iniciando el mismo chat a la
-   * vez) hacen el mismo "buscar si ya existe, si no crear" al mismo tiempo.
-   * El nivel Serializable hace que Postgres aborte una de las dos
-   * transacciones en conflicto (error P2034); en ese caso reintentamos y la
-   * segunda pasada encuentra el chat que la primera ya creó/reactivó.
-   */
   private async crearConversacionConReintento(
     dto: CrearConversacionDto,
     idCreador: number,
@@ -731,13 +704,6 @@ export class ChatService {
     return serializarBigInt(mensaje);
   }
 
-  /**
-   * ✅ Paginación por cursor (antesDeId), no por offset/página. Con
-   * skip/page, si llegaban mensajes nuevos mientras el usuario scrolleaba
-   * hacia atrás, el offset se desalineaba y se salteaban o duplicaban
-   * mensajes. Con el cursor cada página se ancla a un id concreto, así que
-   * no le importa cuánto creció la conversación mientras tanto.
-   */
   async obtenerMensajes(
     idConversacion: number,
     idEmpleado: number,
@@ -966,14 +932,6 @@ export class ChatService {
     });
   }
 
-  /**
-   * ✅ NUEVO: espejo de ocultarConversacionesConAdmin. Cuando se otorga el
-   * permiso a un empleado, restauramos (dejamos de ocultar) los chats con
-   * ADMIN/SUPERVISOR que se habían ocultado automáticamente al revocarlo.
-   * No toca chats ocultos manualmente por otras razones que ya estuvieran
-   * ocultos ANTES de la revocación (solo actúa sobre los que siguen
-   * asociados a un admin/supervisor).
-   */
   private async restaurarConversacionesConAdmin(idEmpleado: number) {
     const idEmp = this.toBigInt(idEmpleado);
     const participaciones = await this.prisma.chat_participante.findMany({
@@ -1160,11 +1118,6 @@ export class ChatService {
     return { status: 'ok' };
   }
 
-  /**
-   * ✅ Solo el creador puede otorgar/quitar el rol "admin" a otro miembro.
-   * El propio creador nunca pasa por acá (ya tiene todos los permisos y
-   * es el único que puede borrar el grupo - eso no se delega).
-   */
   async otorgarAdminGrupo(
     idConversacion: number,
     idMiembro: number,
@@ -1218,14 +1171,6 @@ export class ChatService {
     return { status: 'ok' };
   }
 
-  /**
-   * ✅ Borrado REAL (a diferencia de eliminarConversacionParaMi/ParaTodos,
-   * que solo ocultan): borra el grupo de la base de datos. El cascade de
-   * Prisma se lleva chat_participante, chat_mensaje, chat_adjunto y
-   * chat_reaccion de este grupo; los archivos físicos en uploads/chat no
-   * son parte de la BD así que los borramos aparte (mismo patrón que
-   * borrarMensajesAntiguos).
-   */
   async eliminarGrupoDefinitivamente(idConversacion: number, idEmpleado: number) {
     const idConv = this.toBigInt(idConversacion);
 
@@ -1307,11 +1252,6 @@ export class ChatService {
     return resultado.count;
   }
 
-  /**
-   * Borra de uploads/chat los archivos subidos que nunca quedaron asociados a
-   * un mensaje (envío cancelado, error al enviar) ni son avatar de un grupo.
-   * Se ignoran los de menos de 24 h para no tocar subidas en curso.
-   */
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async borrarArchivosHuerfanos() {
     const carpeta = join(process.cwd(), 'uploads', 'chat');

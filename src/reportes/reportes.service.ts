@@ -20,13 +20,6 @@ export class ReportesService {
     private readonly estadisticas: EstadisticasService,
   ) {}
 
-  /**
-   * Alcance de exportación según el rol:
-   *  - admin → null (sin restricción)
-   *  - supervisor → solo los empleados de su equipo (y de los grupos fusionados
-   *    que incluyan su equipo)
-   *  - cualquier otro rol → sin acceso
-   */
   async empleadosPermitidos(user: {
     id: number | string;
     rol: string;
@@ -73,7 +66,6 @@ export class ReportesService {
     return Array.from(ids);
   }
 
-  // Reportes de empleados: el supervisor solo ve sus empleados (sin practicantes).
   private soloPermitidos(where: any, permitidos?: string[] | null) {
     if (permitidos == null) return;
     where.id = { in: permitidos.map((id) => BigInt(id)) };
@@ -83,7 +75,6 @@ export class ReportesService {
     ];
   }
 
-  // true si alguno de los ids permitidos es practicante (null = admin, todos)
   async tienePracticantes(permitidos: string[] | null): Promise<boolean> {
     if (permitidos == null) return true;
     if (!permitidos.length) return false;
@@ -128,7 +119,6 @@ export class ReportesService {
     return finMin - inicioMin;
   }
 
-  /* ── Helpers practicante ── */
   private pFechaKey(d: Date): string {
     return d.toISOString().slice(0, 10);
   }
@@ -200,7 +190,6 @@ export class ReportesService {
     const mapaRegistros = new Map(
       registros.map((r) => [r.id_empleado.toString(), r]),
     );
-    // "Llegó tarde" lo decide Estadísticas (fuente única de verdad).
     const estadosDia = await this.estadisticas.evaluarRango(
       empleados.map((e) => e.id),
       fechaStr,
@@ -309,7 +298,6 @@ export class ReportesService {
       orderBy: [{ id_empleado: 'asc' }, { entrada: 'asc' }],
     });
 
-    // "Llegó tarde" lo decide Estadísticas (fuente única de verdad).
     const ultimoDiaMes = new Date(Date.UTC(dto.anio, dto.mes, 0)).getUTCDate();
     const mesKey = `${dto.anio}-${String(dto.mes).padStart(2, '0')}`;
     const estadosMes = await this.estadisticas.evaluarRango(

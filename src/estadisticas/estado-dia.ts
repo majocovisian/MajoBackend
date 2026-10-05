@@ -1,7 +1,3 @@
-// ÚNICA fuente de verdad del estado de un día de asistencia.
-// Estadísticas es "el dios" de la asistencia: todas las vistas (calendarios,
-// reporte del día, panel admin, equipos, ranking) deben decidir puntual /
-// tardanza / falta / justificado llamando a esta función, nunca con lógica propia.
 import { minutosTardanza } from '../horarios/regla-horario';
 
 export type EstadoDia =
@@ -15,20 +11,14 @@ export type EstadoDia =
   | 'no_laborable';
 
 export interface EntradaEstadoDia {
-  /** Hora de entrada marcada; null = sin marcación ese día. */
   entrada: Date | string | null;
-  /** Regla del día dentro del horario que regía ese día (null si no hay fila). */
   regla: any | null;
-  /** El empleado no tenía ningún horario ese día. */
   sinHorario: boolean;
-  /** 1 = lunes … 7 = domingo. */
   diaSemana: number;
   feriado: any | null;
-  /** Estado de la justificación que cubre el día, si la hay. */
   justificacion: 'aprobado' | 'pendiente' | 'rechazado' | string | null;
   esFuturo: boolean;
   esHoy: boolean;
-  /** Minutos transcurridos del día en Lima (para saber si la jornada terminó). */
   ahoraMin: number;
 }
 
@@ -36,26 +26,14 @@ export interface ResultadoEstadoDia {
   estado: EstadoDia;
   esLaborable: boolean;
   sinHorario: boolean;
-  /** Minutos de tardanza (0 si es puntual o el día no es laborable). */
   tardanzaMinutos: number;
-  /** Hoy y la jornada aún no termina: sin marcar NO es falta todavía. */
   jornadaEnCurso: boolean;
-  /** Entrada y salida programadas (HH:MM) si el día es laborable. */
   horarioProgramado: { entrada: string | null; salida: string | null } | null;
 }
 
 const hhmm = (d: Date | string | null | undefined): string | null =>
   d ? new Date(d).toISOString().slice(11, 16) : null;
 
-/**
- * Reglas:
- *  - Con marcación: puntual si llegó a la hora o antes; tardanza desde el
- *    minuto siguiente (tolerancia 0).
- *  - Sin marcación en día laborable: falta (hoy, solo cuando termina la jornada).
- *  - La justificación solo cambia una tardanza o una falta, nunca un día puntual.
- *  - Día fuera del horario (descanso, feriado): no es puntual ni tardanza.
- *  - Sin horario: no hay contra qué evaluar (sin faltas ni tardanzas).
- */
 export function decidirEstadoDia(a: EntradaEstadoDia): ResultadoEstadoDia {
   const { regla, feriado, sinHorario } = a;
 

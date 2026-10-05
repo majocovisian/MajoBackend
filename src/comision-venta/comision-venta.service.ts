@@ -268,8 +268,6 @@ export class ComisionVentaService {
       }
     }
 
-    // El empleado solo edita sus propias ventas, mientras estén en "firmado",
-    // y únicamente el DNI y el nombre del cliente.
     const esEmpleado = rol === 'Empleado';
     if (esEmpleado) {
       if (venta.id_asesor !== BigInt(idUsuario)) {

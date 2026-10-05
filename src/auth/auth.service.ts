@@ -95,20 +95,20 @@ export class AuthService {
   }
 
   async validateUser(usuario: string, pass: string): Promise<JwtPayload> {
-    console.log('🔍 [1] Buscando usuario:', usuario);
+    console.log('Buscando usuario:', usuario);
 
     const user = await this.findUserByLogin(usuario);
-    console.log(' [2] Usuario encontrado:', user ? 'SÍ' : 'NO');
+    console.log('Usuario encontrado:', user ? 'SÍ' : 'NO');
 
     if (!user) {
-      console.error('❌ [3] Usuario no existe en la BD');
+      console.error('Usuario no existe en la BD');
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
 
-    console.log('🔍 [4] Estado del usuario:', user.estado);
-    console.log('🔍 [5] Password en BD:', `[${user.password}]`);
-    console.log('🔍 [6] Password ingresado:', `[${pass}]`);
-    console.log('🔍 [7] Longitud BD:', user.password.length, '| Longitud input:', pass.length);
+    console.log('Estado del usuario:', user.estado);
+    console.log('Password en BD:', `[${user.password}]`);
+    console.log('Password ingresado:', `[${pass}]`);
+    console.log('Longitud BD:', user.password.length, '| Longitud input:', pass.length);
 
     if (user.estado === 'pendiente') {
       throw new UnauthorizedException('Tu cuenta está pendiente de aprobación por administración');
@@ -127,15 +127,15 @@ export class AuthService {
     const userPassword = String(user.password).trim();
     const inputPassword = String(pass).trim();
 
-    console.log('🔍 [8] Password BD (trim):', `[${userPassword}]`);
-    console.log('🔍 [9] Password input (trim):', `[${inputPassword}]`);
+    console.log('Password BD (trim):', `[${userPassword}]`);
+    console.log('Password input (trim):', `[${inputPassword}]`);
 
     if (userPassword !== inputPassword) {
-      console.error('❌ [10] Password NO coincide');
+      console.error('Password NO coincide');
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
 
-    console.log('✅ [11] Login exitoso para:', user.usuario);
+    console.log('Login exitoso para:', user.usuario);
 
     return {
       id: Number(user.id),

@@ -638,6 +638,7 @@ export class EmpleadosService {
       data: { estado: 'inactivo' },
     });
     await this.equiposService.eliminarEquiposDeSupervisor(BigInt(id));
+    await this.equiposService.notificarCambioEstadoMiembro(BigInt(id));
     return { ok: true };
   }
 
@@ -649,6 +650,7 @@ export class EmpleadosService {
       where: { id: bid },
       data: { estado: 'activo' },
     });
+    await this.equiposService.notificarCambioEstadoMiembro(bid);
     return this.mapEmpleado(
       await this.prisma.usuario.findUnique({
         where: { id: bid },

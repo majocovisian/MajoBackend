@@ -43,10 +43,10 @@ export class FacturasService {
     private gateway: FacturasGateway,
   ) {}
 
-  /** Shape exacto del frontend (sin monto) */
   private row(d: any, f: any, mes: string) {
     return {
       id: Number(d.id_empleado),
+      clave: `${d.id_empleado}|${mes}`,
       trabajadorId: Number(d.id_empleado),
       empleado: `${d.nombres} ${d.apellidos}`,
       photo: d.url_foto_perfil ?? d.usuario_detalle?.url_foto_perfil ?? null,
@@ -71,7 +71,6 @@ export class FacturasService {
     };
   }
 
-  /** Planilla: filas con factura + pendiente del mes actual por empleado activo */
   async planilla() {
     const detalles = await this.prisma.usuario_detalle.findMany({
       where: { usuario: { estado: 'activo' } },
@@ -94,7 +93,6 @@ export class FacturasService {
     return rows;
   }
 
-  /** Última factura de un empleado */
   async mia(empleadoId: string) {
     const f = await this.prisma.factura_pago.findFirst({
       where: { id_empleado: BigInt(empleadoId) },
@@ -113,7 +111,6 @@ export class FacturasService {
     return this.row(d, f, f.mes_facturacion);
   }
 
-  /** Subir o reemplazar (borra el archivo físico anterior) */
   async subir(dto: CreateFacturaDto, archivo: any) {
     const idEmp = BigInt(dto.id_empleado);
     const mes = dto.mes_facturacion || mesKey();
@@ -177,7 +174,6 @@ export class FacturasService {
     };
   }
 
-  /** Eliminar factura + archivo físico */
   async eliminar(empleadoId: string, mes: string) {
     const f = await this.prisma.factura_pago.findUnique({
       where: {

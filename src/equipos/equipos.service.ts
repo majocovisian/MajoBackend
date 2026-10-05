@@ -17,7 +17,7 @@ export class EquiposService {
     private prisma: PrismaService,
     private gateway: EquiposGateway,
     private estadisticas: EstadisticasService,
-  ) {}
+  ) { }
 
   async findAll() {
     const equipos = await this.prisma.equipo.findMany({
@@ -112,10 +112,10 @@ export class EquiposService {
           supervisor_id: data.supervisorId ? BigInt(data.supervisorId) : null,
         },
         include: {
-        supervisor: {
-          include: { usuario_detalle: { include: { tipo_empleado: true } } },
+          supervisor: {
+            include: { usuario_detalle: { include: { tipo_empleado: true } } },
+          },
         },
-      },
       });
 
       if (data.miembroIds?.length) {
@@ -496,6 +496,17 @@ export class EquiposService {
     return grupoFinal;
   }
 
+  async notificarCambioEstadoMiembro(empleadoId: bigint) {
+    const pertenencias = await this.prisma.equipo_miembro.findMany({
+      where: { id_empleado: empleadoId },
+      select: { id_equipo: true },
+    });
+    for (const p of pertenencias) {
+      const equipo = await this.findOne(p.id_equipo.toString());
+      this.gateway.notificarEquipoActualizado(equipo);
+    }
+  }
+
   async eliminarEquiposDeSupervisor(supervisorId: bigint) {
     const equipos = await this.prisma.equipo.findMany({
       where: { supervisor_id: supervisorId },
@@ -707,7 +718,11 @@ export class EquiposService {
     const miembros = await this.prisma.equipo_miembro.findMany({
       where: { id_equipo: equipoId },
       include: {
-        usuario: { include: { usuario_detalle: { include: { rol: true } } } },
+        usuario: {
+          include: {
+            usuario_detalle: { include: { rol: true, tipo_empleado: true } },
+          },
+        },
       },
     });
 
@@ -720,7 +735,11 @@ export class EquiposService {
           ? this.primerNombreApellido(detalle.nombres, detalle.apellidos)
           : m.usuario.usuario,
         puesto: detalle?.rol?.nombre || 'Empleado',
-        estado: 'Activo' as const,
+        tipoEmpleado: detalle?.tipo_empleado?.nombre || '',
+        estado:
+          m.usuario.estado === 'activo'
+            ? ('Activo' as const)
+            : ('Inactivo' as const),
         productividad: 0,
         fechaRegistro:
           detalle?.fecha_ingreso?.toISOString().split('T')[0] || '',
@@ -729,11 +748,6 @@ export class EquiposService {
     });
   }
 
-  /**
-   * % de asistencia puntual del mes: días puntuales / días laborables evaluados.
-   * Los estados salen de Estadísticas (única fuente de verdad), no de lo guardado
-   * en cada registro.
-   */
   private async calcAsistencia(empleadoIds: number[]): Promise<number> {
     if (empleadoIds.length === 0) return 0;
 

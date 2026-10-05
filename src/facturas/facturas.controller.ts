@@ -16,17 +16,13 @@ import { diskStorage } from 'multer';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { FacturasService } from './facturas.service';
-import { FacturasGateway } from './facturas.gateway';
 import { CreateFacturaDto } from './dto/create-factura.dto';
 import { Public } from '../common/decorators/public.decorator';
 
 @Public()
 @Controller('facturas')
 export class FacturasController {
-  constructor(
-    private readonly service: FacturasService,
-    private readonly gateway: FacturasGateway,
-  ) {}
+  constructor(private readonly service: FacturasService) {}
 
   @Get()
   planilla() {
@@ -62,28 +58,12 @@ export class FacturasController {
   )
   async subir(@Body() dto: CreateFacturaDto, @UploadedFile() archivo?: any) {
     if (!archivo) throw new BadRequestException('Debes seleccionar un archivo');
-    const resultado = await this.service.subir(dto, archivo);
-    this.gateway.notificar({
-      action: resultado.reemplazada ? 'REEMPLAZADA' : 'SUBIDA',
-      idEmpleado: dto.id_empleado,
-      periodo: dto.periodo,
-      fileName: archivo.originalname,
-      message: resultado.reemplazada
-        ? `Se reemplazó tu factura de ${dto.periodo}.`
-        : `Te subieron tu factura de ${dto.periodo}.`,
-    });
-    return resultado;
+    return this.service.subir(dto, archivo);
   }
 
   @Delete(':empleadoId/:mes')
   async eliminar(@Param('empleadoId') id: string, @Param('mes') mes: string) {
-    const res = await this.service.eliminar(id, mes);
-    this.gateway.notificar({
-      action: 'ELIMINADA',
-      idEmpleado: id,
-      periodo: mes,
-    });
-    return res;
+    return this.service.eliminar(id, mes);
   }
 
   @Post('descargar-zip')

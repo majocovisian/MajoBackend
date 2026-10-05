@@ -1,8 +1,3 @@
-// Resuelve QUÉ horario tenía un empleado en una fecha, usando el historial de
-// asignaciones (`empleado_horario`). Junto con `regla-horario.ts` (qué regla
-// regía ese día dentro del horario) permite evaluar cualquier fecha pasada
-// con lo que realmente le correspondía entonces.
-
 export interface PeriodoHorario {
   id_horario: bigint;
   fecha_inicio: Date;
@@ -15,12 +10,6 @@ const clave = (d: Date | string): string =>
 
 const diaAnterior = (d: Date): Date => new Date(d.getTime() - 86_400_000);
 
-/**
- * Horario de un empleado en `fecha`.
- * - Período que cubre la fecha (el de inicio más reciente).
- * - Fecha anterior a la primera asignación conocida: se asume ese primer horario.
- * - Sin períodos o con huecos: `respaldo` (el horario guardado en su perfil).
- */
 export function horarioEnFecha(
   periodos: PeriodoHorario[] | null | undefined,
   fecha: Date | string,
@@ -34,7 +23,6 @@ export function horarioEnFecha(
     if (clave(p.fecha_inicio) < clave(primero.fecha_inicio)) primero = p;
     if (clave(p.fecha_inicio) > f) continue;
     if (p.fecha_fin && clave(p.fecha_fin) < f) continue;
-    // Con el mismo inicio gana la asignación posterior (la lista viene ordenada).
     if (!elegido || clave(p.fecha_inicio) >= clave(elegido.fecha_inicio))
       elegido = p;
   }
@@ -43,7 +31,6 @@ export function horarioEnFecha(
   return respaldo;
 }
 
-/** Todos los períodos de asignación de los empleados, agrupados por empleado. */
 export async function cargarPeriodos(
   prisma: any,
   ids: bigint[],
@@ -70,7 +57,6 @@ export async function cargarPeriodos(
   return mapa;
 }
 
-/** Períodos y horario de respaldo (perfil) de un solo empleado. */
 export async function cargarContextoHorario(prisma: any, idEmpleado: bigint) {
   const [periodos, det] = await Promise.all([
     cargarPeriodos(prisma, [idEmpleado]),
@@ -97,12 +83,6 @@ export async function obtenerHorarioEmpleado(
   return horarioEnFecha(periodos, fecha, respaldo);
 }
 
-/**
- * Registra el cambio de horario de un empleado en su historial.
- * `idHorario = null` lo deja sin horario. No toca `usuario_detalle`.
- * Cierra el período abierto el día anterior a `hoy`; si ese período empezó hoy
- * mismo lo elimina (evita períodos de duración cero).
- */
 export async function registrarAsignacion(
   tx: any,
   idEmpleado: bigint,
@@ -137,12 +117,6 @@ export async function registrarAsignacion(
   }
 }
 
-/**
- * Qué días se pueden elegir en el modal "Aplicar horario a días": solo días
- * pasados y laborables según su horario. (Mezclar días de horarios distintos al
- * aplicar una misma hora lo evita el propio modal, que trabaja con un horario a
- * la vez.) Devuelve el motivo del bloqueo, o null si se puede elegir.
- */
 export function motivoBloqueoMasivo(a: {
   tieneHorario: boolean;
   esLaborable: boolean;

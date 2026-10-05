@@ -11,7 +11,7 @@ export class AsistenciaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly estadisticas: EstadisticasService,
-  ) {}
+  ) { }
 
   private configCache: { data: Record<string, number>; exp: number } | null = null;
 
@@ -366,11 +366,6 @@ export class AsistenciaService {
     }
   }
 
-  /**
-   * Día de calendario de asistencia. El ESTADO (puntual, tardanza, falta,
-   * justificado, ...) NO se calcula aquí: sale de Estadísticas, que lo decide
-   * con el horario que regía ese día. Así todos los calendarios coinciden.
-   */
   private async diaDesdeEstadisticas(
     idEmpleado: bigint,
     fecha: Date,
@@ -406,7 +401,7 @@ export class AsistenciaService {
       case undefined:
         return 'none';
       default:
-        return estado; // puntual, tardanza, falta, justificado, feriado, no_laborable
+        return estado;
     }
   }
 
@@ -462,11 +457,6 @@ export class AsistenciaService {
       tardanzasPct: pct(tardanzas),
       ausenciasPct: pct(faltas),
     };
-
-    // ✅ `dias` trae el mes completo con `diaSemana` (1=lunes..7=domingo) por día,
-    // así que el frontend pagina directamente por semana calendario real (lunes a
-    // domingo) en vez de recortar/filtrar una lista aparte (eso rompía la alineación
-    // de semanas cuando había fines de semana o feriados sin marca de por medio).
     return { dias, metricas };
   }
 
@@ -601,9 +591,6 @@ export class AsistenciaService {
     const config = await this.getConfig();
     const horario = await this.getHorarioVigente(idEmpleado, hoy);
     const dia = reglaPorFecha(horario?.horario_dias, this.diaSemanaDe(hoy), hoy);
-
-    // El estado y la tardanza de hoy los da Estadísticas (fuente única de verdad):
-    // el reporte guardado puede estar desactualizado.
     const hoyKey = hoy.toISOString().slice(0, 10);
     const ev = (
       await this.estadisticas.evaluarRango([idEmpleado], hoyKey, hoyKey)
@@ -657,8 +644,6 @@ export class AsistenciaService {
     return registro?.__regla ?? null;
   }
 
-  // Horario del empleado EN esa fecha (historial de asignaciones; el del perfil
-  // solo como respaldo). La regla del día se obtiene luego con reglaPorFecha.
   private async getHorarioVigente(idEmpleado: bigint, fecha: Date) {
     return obtenerHorarioEmpleado(this.prisma, idEmpleado, this.soloFecha(fecha));
   }

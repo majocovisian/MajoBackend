@@ -51,7 +51,7 @@ export class NotificacionesGateway
             if (this.userSockets.get(userId)!.size === 0) {
                 this.userSockets.delete(userId);
             }
-            console.log(`❌ Usuario ${userId} desconectado`);
+            console.log(`Usuario ${userId} desconectado`);
         }
     }
 
@@ -73,6 +73,6 @@ export class NotificacionesGateway
         @MessageBody() data: { userId: string },
     ) {
         client.join(`user_${data.userId}`);
-        console.log(`📥 Socket ${client.id} unido a sala user_${data.userId}`);
+        console.log(`Socket ${client.id} unido a sala user_${data.userId}`);
     }
 }

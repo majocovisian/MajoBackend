@@ -71,7 +71,6 @@ export class BanoGateway
     console.log(`[WS Baños] Desconectado: ${client.id}`);
   }
 
-  /** ✅ Emite en ambos eventos: empleados (bano:actualizado) y admin (banos:cambio) */
   notificarCambio(tipo: string, payload: any) {
     const data = { tipo, ...payload, timestamp: new Date().toISOString() };
     this.server.emit('bano:actualizado', data);

@@ -30,6 +30,18 @@ export class FeriadosService {
     return dayjs(fecha).tz('America/Lima').startOf('day').toDate();
   }
 
+  private limiteRetroceso(): Date {
+    return dayjs().tz('America/Lima').subtract(1, 'month').startOf('day').toDate();
+  }
+
+  private validarNoPasado(fecha: Date, accion: string) {
+    if (fecha < this.limiteRetroceso()) {
+      throw new BadRequestException(
+        `No se puede ${accion} feriados con más de 1 mes de antigüedad`,
+      );
+    }
+  }
+
   private condRango(f: Date) {
     return {
       fecha: { lte: f },
@@ -111,6 +123,7 @@ export class FeriadosService {
     const fin = dto.fecha_fin ? this.aDate(dto.fecha_fin) : inicio;
     if (fin < inicio)
       throw new BadRequestException('fecha_fin no puede ser anterior a fecha');
+    this.validarNoPasado(inicio, 'registrar');
 
     const esMedioDia =
       tipo === 'jornada_parcial' ? true : (dto.es_medio_dia ?? false);
@@ -153,7 +166,7 @@ export class FeriadosService {
       }
       await this.prisma.anuncio.create({
         data: {
-          titulo: `📅 ${dto.nombre}`,
+          titulo: `${dto.nombre}`,
           subtitulo: tipo === 'jornada_parcial' ? `Jornada Parcial (${horaLimite})` : 'Día Feriado / Especial',
           descripcion: descAnuncio,
           fecha_publicacion: new Date(),
@@ -250,6 +263,7 @@ export class FeriadosService {
 
   async update(id: string, dto: UpdateFeriadoDto) {
     const actual = await this.findById(id);
+    this.validarNoPasado(actual.fecha as Date, 'modificar');
 
     const inicio = dto.fecha ? this.aDate(dto.fecha) : (actual.fecha as Date);
     let fin: Date;
@@ -258,6 +272,7 @@ export class FeriadosService {
     else fin = actual.fecha_fin ? (actual.fecha_fin as Date) : inicio;
     if (fin < inicio)
       throw new BadRequestException('fecha_fin no puede ser anterior a fecha');
+    this.validarNoPasado(inicio, 'modificar');
 
     const medioDia = dto.es_medio_dia ?? actual.es_medio_dia ?? false;
     const tieneLimite =
@@ -325,6 +340,7 @@ export class FeriadosService {
 
   async remove(id: string) {
     const feriado = await this.findById(id);
+    this.validarNoPasado(feriado.fecha as Date, 'eliminar');
     await this.prisma.feriado.delete({ where: { id: BigInt(id) } });
     this.gateway.notificarCambio('eliminado', feriado);
     return { ok: true };
@@ -373,6 +389,7 @@ export class FeriadosService {
 
   async removeGrupo(id: string) {
     const base = await this.findById(id);
+    this.validarNoPasado(base.fecha as Date, 'eliminar');
     const rows = await this.prisma.feriado.findMany({
       where: this.whereGrupo(base),
     });
@@ -385,6 +402,8 @@ export class FeriadosService {
 
   async updateGrupo(id: string, dto: CreateFeriadoDto) {
     const base = await this.findById(id);
+    this.validarNoPasado(base.fecha as Date, 'modificar');
+    this.validarNoPasado(this.aDate(dto.fecha), 'registrar');
     const rows = await this.prisma.feriado.findMany({
       where: this.whereGrupo(base),
     });

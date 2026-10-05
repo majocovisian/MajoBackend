@@ -313,7 +313,6 @@ export class UsuariosService {
         });
       }
 
-      // El cambio de horario del perfil también queda en el historial de asignaciones.
       if (dto.id_horario !== undefined) {
         const ahora = new Date();
         const hoy = new Date(
@@ -389,7 +388,7 @@ export class UsuariosService {
   async getAllEmpleadosParaReportes() {
     const employees = await this.prisma.usuario.findMany({
       where: {
-        estado: ESTADOS_USUARIO.ACTIVO,
+        estado: { in: [ESTADOS_USUARIO.ACTIVO, ESTADOS_USUARIO.INACTIVO] },
       },
       select: {
         id: true,
