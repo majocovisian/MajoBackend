@@ -12,6 +12,10 @@ import {
   ReporteVentasDto,
 } from './dto/reportes.dto';
 import * as ExcelJS from 'exceljs';
+import {
+  CUOTA_MES_MIN,
+  calcularArrastreMin,
+} from '../practicante/horas-arrastre.util';
 
 @Injectable()
 export class ReportesService {
@@ -850,6 +854,21 @@ export class ReportesService {
         orderBy: [{ id_empleado: 'asc' }, { fecha: 'asc' }],
       });
 
+    const mesKeyReporte = `${dto.anio}-${String(dto.mes).padStart(2, '0')}`;
+    const previos = await this.prisma.practicante_asistencia_diaria.findMany({
+      where: {
+        id_empleado: { in: practicantes.map((p) => p.id) },
+        fecha: { lt: inicioMes },
+      },
+      select: { id_empleado: true, fecha: true, minutos_trabajados: true },
+    });
+    const previosPorEmp = new Map<string, typeof previos>();
+    for (const r of previos) {
+      const k = r.id_empleado.toString();
+      if (!previosPorEmp.has(k)) previosPorEmp.set(k, []);
+      previosPorEmp.get(k)!.push(r);
+    }
+
     const mapaAsistencia = new Map<string, any>();
     for (const a of asistencias) {
       const key = `${a.id_empleado}|${this.pFechaKey(a.fecha)}`;
@@ -922,8 +941,14 @@ export class ReportesService {
         filas.push({ fechaKey, entrada, salida, brk, alm, bano, trab, estado });
       }
 
-      const debidas = Math.max(0, 9600 - tTrab);
-      const extras = Math.max(0, tTrab - 9600);
+      const cuotaMes =
+        CUOTA_MES_MIN +
+        calcularArrastreMin(
+          previosPorEmp.get(p.id.toString()) ?? [],
+          mesKeyReporte,
+        );
+      const debidas = Math.max(0, cuotaMes - tTrab);
+      const extras = Math.max(0, tTrab - cuotaMes);
 
       for (const f of filas) {
         detalle.push({

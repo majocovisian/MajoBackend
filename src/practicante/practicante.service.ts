@@ -1,9 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EstadisticasGateway } from '../estadisticas/estadisticas.gateway';
+import { CUOTA_MES_MIN, calcularArrastreMin } from './horas-arrastre.util';
 
 const CUOTA_SEMANA_MIN = 2400;
-const CUOTA_MES_MIN = 9600;
 const LIMITE_BANO_SEG = 1200;
 
 @Injectable()
@@ -113,6 +113,17 @@ export class PracticanteService {
     });
   }
 
+  private async arrastreMes(idEmpleado: bigint, mesKey: string) {
+    const previos = await this.prisma.practicante_asistencia_diaria.findMany({
+      where: {
+        id_empleado: idEmpleado,
+        fecha: { lt: new Date(`${mesKey}-01`) },
+      },
+      select: { fecha: true, minutos_trabajados: true },
+    });
+    return calcularArrastreMin(previos, mesKey);
+  }
+
   /* ────────── ESTADO ─────────── */
   async estado(idEmpleado: bigint) {
     const now = this.ahoraPeru();
@@ -152,6 +163,9 @@ export class PracticanteService {
       mesRows.reduce((sum, r) => sum + (r.minutos_trabajados || 0), 0) +
       minutosHoy;
 
+    const arrastreMin = await this.arrastreMes(idEmpleado, mesKey);
+    const cuotaMes = CUOTA_MES_MIN + arrastreMin;
+
     let pausaActiva: 'break' | 'almuerzo' | 'bano' | 'tiempo' | null = null;
     let pausaInicio: string | null = null;
 
@@ -182,8 +196,9 @@ export class PracticanteService {
       minutosSemana,
       debidasSemana: Math.max(0, CUOTA_SEMANA_MIN - minutosSemana),
       minutosMes,
-      debidasMes: Math.max(0, CUOTA_MES_MIN - minutosMes),
-      extrasMes: Math.max(0, minutosMes - CUOTA_MES_MIN),
+      arrastreMes: arrastreMin,
+      debidasMes: Math.max(0, cuotaMes - minutosMes),
+      extrasMes: Math.max(0, minutosMes - cuotaMes),
       pausaActiva,
       pausaInicio,
       breakUsado: !!hoy?.inicio_break,
@@ -495,6 +510,9 @@ export class PracticanteService {
       ),
     );
 
+    const arrastreMin = await this.arrastreMes(idEmpleado, mesKey);
+    const cuotaMes = CUOTA_MES_MIN + arrastreMin;
+
     return {
       periodo: mesKey,
       cards: {
@@ -502,10 +520,11 @@ export class PracticanteService {
         faltas,
         ausencias: faltas,
         horasLaboradasMin,
-        horasDebidasMin: Math.max(0, CUOTA_MES_MIN - horasLaboradasMin),
+        arrastreMin,
+        horasDebidasMin: Math.max(0, cuotaMes - horasLaboradasMin),
         justificaciones: fechasJustificadas.size,
         excesoBanoMin,
-        horasDeMasMin: Math.max(0, horasLaboradasMin - CUOTA_MES_MIN),
+        horasDeMasMin: Math.max(0, horasLaboradasMin - cuotaMes),
       },
       calendario,
     };
