@@ -22,10 +22,8 @@ const ESTADO_LABEL: Record<string, string> = {
   cancelada: 'Cancelada',
 };
 
-// Tiempo que una tarea cancelada puede rehabilitarse antes de eliminarse sola.
 const HORAS_REHABILITACION = 24;
 
-// Estado al que vuelve una tarea rehabilitada según su última acción real.
 const ESTADO_POR_ACCION: Record<string, { estado: string }> = {
   creada: { estado: 'pendiente' },
   iniciada: { estado: 'en_progreso' },
@@ -493,7 +491,7 @@ export class TareasService {
         },
       });
     } catch (e) {
-      console.error('⚠️ No se registró historial de edición:', e);
+      console.error('No se registró historial de edición:', e);
     }
 
     const completa = await this.prisma.tarea.findUnique({
@@ -557,7 +555,7 @@ export class TareasService {
         },
       });
     } catch (e) {
-      console.error('⚠️ No se registró historial/comentario/evidencia:', e);
+      console.error('No se registró historial/comentario/evidencia:', e);
     }
 
     const completa = await this.prisma.tarea.findUnique({
@@ -658,7 +656,6 @@ export class TareasService {
     return this.transicionarSegura(id, 'rehabilitada', { estado });
   }
 
-  // Las tareas canceladas que no se rehabilitan a tiempo se eliminan solas.
   @Cron(CronExpression.EVERY_10_MINUTES)
   async eliminarCanceladasVencidas() {
     try {
@@ -682,7 +679,7 @@ export class TareasService {
         await this.eliminar(t.id.toString());
       }
     } catch (e) {
-      console.error('⚠️ Error eliminando tareas canceladas vencidas:', e);
+      console.error('Error eliminando tareas canceladas vencidas:', e);
     }
   }
 
@@ -727,7 +724,7 @@ export class TareasService {
           if (existsSync(absoluta)) unlinkSync(absoluta);
         }
       } catch (e) {
-        console.error('⚠️ No se pudo borrar el archivo físico:', e);
+        console.error('No se pudo borrar el archivo físico:', e);
       }
     }
     if (evidencias.length > 0) {

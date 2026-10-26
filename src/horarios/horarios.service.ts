@@ -40,7 +40,6 @@ export class HorariosService {
     return new Date(`${this.hoyLimaKey()}T00:00:00Z`);
   }
 
-  /** Deja en `horario_dias` solo la versión de cada día vigente en `fecha` (por defecto hoy, Lima). */
   private soloVigentes<T extends { horario_dias: any[] }>(
     h: T,
     fecha: string = this.hoyLimaKey(),
@@ -135,14 +134,6 @@ export class HorariosService {
     }
   }
 
-  /**
-   * Edita un horario. Los días NO se reescriben: se cierra la versión que
-   * regía y se crea una nueva desde `fecha_vigencia` (hoy por defecto). Así el
-   * pasado se sigue evaluando con las horas que tenía.
-   *  - No se aceptan fechas anteriores a hoy (reescribirían el pasado).
-   *  - Si hay versiones programadas después de esa fecha, se pide confirmación
-   *    (`confirmar_reemplazo`) porque quedarían reemplazadas.
-   */
   async update(id: string, dto: UpdateHorarioDto, usuarioId?: bigint) {
     await this.findById(id);
     const idH = BigInt(id);
@@ -221,11 +212,9 @@ export class HorariosService {
         });
       }
 
-      // Versiones que empiezan ese día o después quedan reemplazadas.
       await tx.horario_dias.deleteMany({
         where: { id_horario: idH, vigente_desde: { gte: desde } },
       });
-      // Las que regían antes se cierran el día anterior.
       await tx.horario_dias.updateMany({
         where: {
           id_horario: idH,
@@ -250,7 +239,6 @@ export class HorariosService {
     return completo;
   }
 
-  /** Historial de versiones de los días del horario, con lo que cambió en cada una. */
   async historial(id: string) {
     await this.findById(id);
     const filas = await this.prisma.horario_dias.findMany({
@@ -354,7 +342,6 @@ export class HorariosService {
     return completo;
   }
 
-  /** Empleados activos con el horario que tienen asignado (null si no tienen). */
   async listarAsignaciones() {
     return this.prisma.usuario_detalle.findMany({
       where: {
@@ -374,10 +361,6 @@ export class HorariosService {
     });
   }
 
-  /**
-   * Asigna un horario a un empleado desde hoy. Actualiza el perfil y el
-   * historial de asignaciones en una sola transacción.
-   */
   async asignarHorario(dto: AsignarHorarioDto) {
     const horario = await this.findById(dto.id_horario);
     if (horario.estado !== 'activo') {

@@ -30,8 +30,6 @@ export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   constructor(private readonly jwtService: JwtService) { }
 
-  // Cada socket entra solo a su sala personal (y a la de admins si lo es):
-  // así los eventos llegan únicamente a quienes corresponden.
   handleConnection(client: Socket) {
     try {
       const token =
@@ -57,7 +55,6 @@ export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   handleDisconnect(_client: Socket) { }
 
-  // Destinatarios de un cambio: el asignado, el creador y los administradores.
   notificarCambio(
     action: 'INSERT' | 'UPDATE' | 'DELETE',
     tarea: any,
@@ -68,7 +65,6 @@ export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to([...salas]).emit('tarea_actualizada', { action, tarea });
   }
 
-  // Notificación dirigida solo al usuario destinatario.
   notificarNotificacion(
     tipo: 'asignada' | 'iniciada' | 'entregada' | 'aprobada' | 'rechazada',
     tarea: any,

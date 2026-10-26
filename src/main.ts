@@ -35,9 +35,6 @@ async function bootstrap() {
           'frame-ancestors': ["'self'", ...allowedOrigins],
         },
       },
-      // La CSP frame-ancestors de arriba ya controla quién puede embeber
-      // /uploads en un <iframe>; X-Frame-Options no admite múltiples
-      // orígenes y bloquearía la vista previa de PDFs entre app.* y api.*.
       xFrameOptions: false,
     }),
   );
@@ -84,6 +81,5 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
-  console.log("🚀 Backend corriendo en: http://localhost:${port}/api");
 }
 bootstrap();

@@ -48,7 +48,6 @@ export class BanosService {
     return config['bano_maximo_minutos'] ?? 20;
   }
 
-  /** Tiempo ilimitado para administradores: sin auto-liberación ni exceso. */
   private async esAdmin(idEmpleado: bigint): Promise<boolean> {
     const detalle = await this.prisma.usuario_detalle.findUnique({
       where: { id_empleado: idEmpleado },
@@ -72,7 +71,7 @@ export class BanosService {
         tipo: 'bano',
       });
     } catch (e) {
-      console.error('[Banos] fallo puente estadisticas:', e);
+      console.error('fallo puente estadisticas:', e);
     }
   }
 
@@ -178,13 +177,19 @@ export class BanosService {
         throw new BadRequestException('Ya existe un baño con ese nombre');
       }
     }
+    const urlImagenUpdate = archivo
+      ? `/uploads/banos/${archivo.filename}`
+      : dto.eliminar_imagen === 'true' || dto.eliminar_imagen === '1'
+      ? null
+      : undefined;
+
     const actualizado = await this.prisma.bano.update({
       where: { id },
       data: {
         ...(dto.nombre && { nombre: dto.nombre }),
         ...(dto.piso && { piso: dto.piso }),
         ...(dto.estado && { estado: dto.estado }),
-        ...(archivo && { url_imagen: `/uploads/banos/${archivo.filename}` }),
+        ...(urlImagenUpdate !== undefined && { url_imagen: urlImagenUpdate }),
       },
     });
     this.emitir('estado_cambiado', { bano: this.serializar(actualizado) });
@@ -276,7 +281,6 @@ export class BanosService {
       throw new BadRequestException('Este baño está en mantenimiento');
     }
     const hoy = this.soloFecha(this.ahoraPeru());
-    // ✅ Admin puede ir al baño sin marcar entrada (verifica por JWT primero, luego BD)
     const esAdminPorJwt = rolJwt === 'admin';
     const esAdminBd = esAdminPorJwt ? true : await this.esAdmin(idEmpleado);
     if (!esAdminBd) {
@@ -402,7 +406,6 @@ export class BanosService {
       data: { estado: 'disponible' },
     });
     const hoy = this.soloFecha(ahora);
-    // ✅ Administradores: tiempo ilimitado, nunca acumulan exceso
     await this.prisma.bano_diario.upsert({
       where: {
         id_empleado_fecha: { id_empleado: turno.id_empleado, fecha: hoy },
@@ -495,7 +498,6 @@ export class BanosService {
     };
   }
 
-  /** Historial de uso de baños del día de HOY (solo hoy), para admin/supervisor. */
   async obtenerHistorialHoy() {
     const hoy = this.soloFecha(this.ahoraPeru());
     const ahora = new Date();
@@ -573,7 +575,6 @@ export class BanosService {
     });
     const resultados: any[] = [];
     for (const turno of turnosActivos) {
-      // ✅ Administradores: tiempo ilimitado, nunca se liberan automáticamente
       const esAdmin =
         (turno.usuario?.usuario_detalle?.rol?.nombre ?? '').toLowerCase() ===
         'admin';

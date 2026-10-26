@@ -12,4 +12,8 @@ export class EditarBanoDto {
   @IsOptional()
   @IsString()
   estado?: string;
+
+  @IsOptional()
+  @IsString()
+  eliminar_imagen?: string;
 }

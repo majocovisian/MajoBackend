@@ -7,12 +7,14 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EquiposService } from '../equipos/equipos.service';
+import { PerfilGateway } from '../usuarios/usuarios.gateway';
 
 @Injectable()
 export class EmpleadosService {
   constructor(
     private prisma: PrismaService,
     private equiposService: EquiposService,
+    private perfilGateway: PerfilGateway,
   ) { }
 
   private includeEmpleado() {
@@ -624,12 +626,23 @@ export class EmpleadosService {
       }
     });
 
-    return this.mapEmpleado(
+    const updated = this.mapEmpleado(
       await this.prisma.usuario.findUnique({
         where: { id: bid },
         include: this.includeEmpleado(),
       }),
     );
+
+    if (updated) {
+      this.perfilGateway.notificarCambioPerfil('FOTO_UPDATE', {
+        id: id.toString(),
+        url_foto_perfil: updated.photo || null,
+        nombres: updated.nombres,
+        apellidos: updated.apellidos,
+      });
+    }
+
+    return updated;
   }
 
   async desactivar(id: string) {

@@ -4,11 +4,16 @@ import { ROLES_SUPERVISORES, ESTADOS_USUARIO } from '../config';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 import { registrarAsignacion } from '../horarios/horario-empleado';
 
+import { PerfilGateway } from './usuarios.gateway';
+
 const DEFAULT_AVATAR_URL = '/uploads/images/perfildefault.png';
 
 @Injectable()
 export class UsuariosService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private perfilGateway: PerfilGateway,
+  ) {}
 
   async getSupervisores() {
     const users = await this.prisma.usuario.findMany({
@@ -313,7 +318,6 @@ export class UsuariosService {
         });
       }
 
-      // El cambio de horario del perfil también queda en el historial de asignaciones.
       if (dto.id_horario !== undefined) {
         const ahora = new Date();
         const hoy = new Date(
@@ -383,7 +387,16 @@ export class UsuariosService {
       }
     });
 
-    return this.getValeUsuario(id);
+    const updatedUser = await this.getValeUsuario(id);
+    if (updatedUser) {
+      this.perfilGateway.notificarCambioPerfil('FOTO_UPDATE', {
+        id: id.toString(),
+        url_foto_perfil: updatedUser.url_foto_perfil,
+        nombres: updatedUser.nombres,
+        apellidos: updatedUser.apellidos,
+      });
+    }
+    return updatedUser;
   }
 
   async getAllEmpleadosParaReportes() {

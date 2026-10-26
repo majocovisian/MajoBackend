@@ -19,7 +19,6 @@ export class PracticanteService {
     });
   }
 
-  /* ────────── Tiempo (Perú) ─────────── */
   private ahoraPeru(): Date {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Lima',
@@ -63,11 +62,13 @@ export class PracticanteService {
     return Math.max(0, Math.floor((b.getTime() - a.getTime()) / 1000));
   }
 
-  private abierta(ini: Date | null | undefined, fin: Date | null | undefined): boolean {
+  private abierta(
+    ini: Date | null | undefined,
+    fin: Date | null | undefined,
+  ): boolean {
     return !!ini && (!fin || ini.getTime() > fin.getTime());
   }
 
-  /* ────────── CÁLCULO DE MINUTOS TRABAJADOS ─────────── */
   private calcularMinutos(registro: any, now: Date): number {
     if (!registro.hora_entrada) return 0;
 
@@ -85,7 +86,10 @@ export class PracticanteService {
       const finAlmuerzo = registro.fin_almuerzo
         ? new Date(registro.fin_almuerzo)
         : fin;
-      totalSeg -= this.segEntre(new Date(registro.inicio_almuerzo), finAlmuerzo);
+      totalSeg -= this.segEntre(
+        new Date(registro.inicio_almuerzo),
+        finAlmuerzo,
+      );
     }
 
     totalSeg -= registro.tiempo_bano_seg || 0;
@@ -101,7 +105,6 @@ export class PracticanteService {
     return Math.max(0, Math.floor(totalSeg / 60));
   }
 
-  /* ────────── OBTENER REGISTRO DE HOY ─────────── */
   private async obtenerHoy(idEmpleado: bigint, hoyKey: string) {
     return this.prisma.practicante_asistencia_diaria.findUnique({
       where: {
@@ -207,7 +210,6 @@ export class PracticanteService {
     };
   }
 
-  /* ────────── ENTRADA ────────── */
   async entrada(idEmpleado: bigint) {
     const now = this.ahoraPeru();
     const hoyKey = this.key(now);
@@ -242,7 +244,6 @@ export class PracticanteService {
     return registro;
   }
 
-  /* ────────── PAUSAS ─────────── */
   async parar(
     idEmpleado: bigint,
     origen: 'break' | 'almuerzo' | 'bano' | 'parar_horas',
@@ -298,7 +299,6 @@ export class PracticanteService {
     return registro;
   }
 
-  /* ────────── REANUDAR ─────────── */
   async reanudar(idEmpleado: bigint) {
     const now = this.ahoraPeru();
     const hoyKey = this.key(now);
@@ -352,7 +352,6 @@ export class PracticanteService {
     return registro;
   }
 
-  /* ────────── FINALIZAR DÍA ─────────── */
   async finalizarDia(idEmpleado: bigint) {
     const now = this.ahoraPeru();
     const hoyKey = this.key(now);
@@ -382,7 +381,10 @@ export class PracticanteService {
       }
       if (this.abierta(hoy.ultimo_pausa_ini, hoy.ultimo_pausa_fin)) {
         updateData.ultimo_pausa_fin = now;
-        const duracionPausa = this.segEntre(new Date(hoy.ultimo_pausa_ini!), now);
+        const duracionPausa = this.segEntre(
+          new Date(hoy.ultimo_pausa_ini!),
+          now,
+        );
         updateData.tiempo_pausado_seg = { increment: duracionPausa };
       }
     }
@@ -411,7 +413,6 @@ export class PracticanteService {
     return registro;
   }
 
-  /* ────────── ESTADÍSTICAS ────────── */
   async estadisticas(idEmpleado: bigint, periodo?: string) {
     const now = this.ahoraPeru();
     const hoyKey = this.key(now);
@@ -450,7 +451,7 @@ export class PracticanteService {
         if (f) fechasJustificadas.add(this.key(new Date(f)));
       }
     } catch {
-      /* defensivo */
+      /* empty */
     }
 
     const calendario: {

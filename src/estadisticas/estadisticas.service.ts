@@ -129,7 +129,6 @@ export class EstadisticasService {
     return d === 0 ? 7 : d;
   }
 
-  // Tolerancia fija en 0: 07:00 es puntual, 07:01 es tardanza (ver minutosTardanza).
   private calcularMinutosTardanza(
     entradaIso: string | null | undefined,
     horaEsperadaIso: string | null | undefined,
@@ -185,8 +184,6 @@ export class EstadisticasService {
     return map;
   }
 
-  // Horario del empleado EN esa fecha (historial de asignaciones; el del perfil
-  // solo como respaldo).
   private async obtenerHorarioVigente(idEmpleado: bigint, fechaRef: Date) {
     return obtenerHorarioEmpleado(this.prisma, idEmpleado, fechaRef);
   }
@@ -436,7 +433,6 @@ export class EstadisticasService {
     const horariosSnap = await this.getHorariosPorIds(idsHorario);
 
     const registroPorDia = new Map<string, any>();
-    // Si hay varios registros en un día, se usa la entrada más temprana.
     const ordenados = [...registros].sort(
       (a, b) =>
         new Date(a.entrada ?? 0).getTime() - new Date(b.entrada ?? 0).getTime(),
@@ -527,7 +523,6 @@ export class EstadisticasService {
         reglaPorFecha(horarioDelRegistro?.horario_dias, diaSemana, fechaDia) ??
         reglaPorFecha(horarioDelDia?.horario_dias, diaSemana, fechaDia);
 
-      // El estado lo decide UNA sola función compartida por todo el sistema.
       const decision = decidirEstadoDia({
         entrada: registro?.entrada ?? null,
         regla: regla ?? null,
@@ -562,7 +557,6 @@ export class EstadisticasService {
           exceso_almuerzo: reporte.exceso_almuerzo ?? metricas.exceso_almuerzo,
         };
       }
-      // La tardanza NUNCA se toma del reporte guardado (puede estar desactualizado).
       metricas = { ...metricas, tardanza_minutos: decision.tardanzaMinutos };
 
       const horarioProgramado = decision.horarioProgramado
@@ -572,7 +566,6 @@ export class EstadisticasService {
           }
         : null;
 
-      // Modal "Aplicar horario a días": qué días se pueden elegir y de qué horario son.
       const horarioDiaId =
         horarioDelRegistro?.id != null
           ? String(horarioDelRegistro.id)
@@ -649,7 +642,6 @@ export class EstadisticasService {
           }
           : null,
         justificacionDetalle: infoJustificacion || null,
-        // Horario que le correspondía ese día (según la versión vigente en esa fecha).
         horario_programado: horarioProgramado,
         sin_horario: sinHorario,
         horario_id: horarioDiaId,
@@ -662,29 +654,17 @@ export class EstadisticasService {
     return { usuario, dias, kpis };
   }
 
-  /**
-   * Días del mes con su estado (puntual, tardanza, falta, justificado, ...) de un
-   * empleado. Es la fuente única para TODOS los calendarios de asistencia: el
-   * estado lo decide el horario que regía cada día.
-   */
   async getDiasEstado(anio: number, mes: number, idEmpleado: bigint) {
     const core = await this.construirResumenMensual(
       anio,
       mes,
       idEmpleado,
-      idEmpleado, // el propio empleado: no requiere permisos adicionales
+      idEmpleado,
       'empleado',
     );
     return core.dias as Record<string, any>;
   }
 
-  /**
-   * Estado de asistencia de MUCHOS empleados en un rango de fechas, evaluado con
-   * la misma función (decidirEstadoDia) y los mismos datos que el calendario de
-   * Estadísticas. Es la fuente que deben usar las demás vistas (reporte del día,
-   * panel admin, equipos, ranking...) para que nunca difieran.
-   * Devuelve: empleado → fecha (YYYY-MM-DD) → resultado.
-   */
   async evaluarRango(ids: bigint[], desdeKey: string, hastaKey: string) {
     const out = new Map<string, Map<string, EstadoDiaEvaluado>>();
     if (!ids.length || desdeKey > hastaKey) return out;
@@ -773,7 +753,7 @@ export class EstadisticasService {
       perfiles.map((p) => [p.id_empleado.toString(), p.horario ?? null]),
     );
 
-    // Registro por empleado y día (la entrada más temprana).
+    // Registro por empleado y día
     const regPorEmpDia = new Map<string, Map<string, any>>();
     [...registros]
       .filter((r) => r.entrada)
@@ -809,7 +789,7 @@ export class EstadisticasService {
 
     for (const id of ids) {
       const e = id.toString();
-      // Feriados que le aplican (los de fecha posterior pisan a los anteriores).
+      // Feriados que le aplican
       const feriadoPorDia = new Map<string, any>();
       for (const fer of feriados) {
         if (!fer.aplica_todos && fer.id_empleado?.toString() !== e) continue;
@@ -1667,7 +1647,6 @@ export class EstadisticasService {
           horario,
         );
         const reglaDia = reglaPorFecha(horarioDia?.horario_dias, diaSemana, fecha);
-        // Sin horario ese día no hay contra qué evaluar: no se cuenta.
         if (!horarioDia && !reglaDia) continue;
         const esLaborableRanking = reglaDia
           ? !!reglaDia.es_laborable
@@ -1675,7 +1654,6 @@ export class EstadisticasService {
         if (!esLaborableRanking) continue;
 
         const fechaKey = this.aFechaKey(fecha);
-        // Feriados y días no laborables no cuentan (ni como falta).
         const esFeriadoNoLab = (feriadosPorFecha.get(fechaKey ?? '') ?? []).some(
           (x) => x.todos || x.id === empleado.id_empleado,
         );
@@ -1685,7 +1663,6 @@ export class EstadisticasService {
           ? (registrosDia.get(fechaKey) ?? [])
           : [];
 
-        // Hoy, sin marcación y con la jornada en curso: todavía no es falta.
         if (esMesActual && dia === hoyDia && registrosDelDia.length === 0) {
           const salida = reglaDia?.hora_salida
             ? new Date(reglaDia.hora_salida)
@@ -1900,7 +1877,6 @@ export class EstadisticasService {
     );
   }
 
-  /** Estados de Estadísticas → estados que muestra el reporte del día. */
   private estadoReporteDia(
     estado?: string,
   ): 'puntual' | 'tardanza' | 'ausente' | 'sin_marcar' | 'justificado' | 'no_laborable' {
@@ -1917,7 +1893,7 @@ export class EstadisticasService {
       case 'feriado':
         return 'no_laborable';
       default:
-        return 'sin_marcar'; // hoy con la jornada en curso, o sin horario
+        return 'sin_marcar'; 
     }
   }
 
@@ -2167,7 +2143,6 @@ export class EstadisticasService {
       );
       const hm = (d: Date | null) =>
         d ? new Date(d).toISOString().slice(11, 16) : null;
-      // El estado de cada empleado lo da Estadísticas (fuente única de verdad).
       const fechaKey = this.aFechaKey(hoy) as string;
       const estadosDia = await this.evaluarRango(idsUsuarios, fechaKey, fechaKey);
 
@@ -2248,8 +2223,6 @@ export class EstadisticasService {
       const conEntrada = resultado
         .filter((f) => f.horaEntradaISO)
         .sort((a, b) => b.horaEntradaISO!.localeCompare(a.horaEntradaISO!));
-      // Hoy: solo quienes ya marcaron. Día pasado: primero los que asistieron
-      // (más recientes arriba) y después los AUSENTES.
       const ausentes =
         !esHoy && tipoUsuario === 'empleado'
           ? resultado
@@ -2407,16 +2380,12 @@ export class EstadisticasService {
       const hObj = reg.id_horario
         ? snaps.get(reg.id_horario.toString())
         : horarioVigentePorEmpleado.get(reg.id_empleado.toString());
-      // Solo si el día no tiene regla se usa la hora general del horario; un día
-      // marcado como no laborable no genera tardanza.
       const horaEsperada = regla
         ? regla.es_laborable !== false && regla.hora_entrada
           ? regla.hora_entrada
           : null
         : (hObj?.hora_entrada ?? null);
 
-      // La hora marcada vs. el horario es la fuente de verdad; el reporte
-      // diario puede estar desactualizado, solo se usa si no hay horario.
       if (!horaEsperada) return rep ?? 0;
       return this.calcularMinutosTardanza(
         new Date(reg.entrada).toISOString(),
@@ -2451,9 +2420,7 @@ export class EstadisticasService {
       ),
     ]);
 
-    // Estados de TODO el periodo: los da Estadísticas (fuente única de verdad).
     const hoyKeyPanel = this.aFechaKey(hoy) as string;
-    // Se incluye AYER aunque la serie sea "diario" para comparar los KPI.
     const ayer = new Date(hoy);
     ayer.setUTCDate(ayer.getUTCDate() - 1);
     const ayerKeyPanel = this.aFechaKey(ayer) as string;
@@ -2465,7 +2432,6 @@ export class EstadisticasService {
     );
     const estadoHoy = (idStr: string) => estadosPanel.get(idStr)?.get(hoyKeyPanel);
 
-    // Presentes de ayer con el mismo criterio que hoy: personas con entrada.
     const registrosAyer = await this.prisma.horario_registro.findMany({
       where: {
         id_empleado: { in: idsEmpleadosActivos },
@@ -2487,22 +2453,54 @@ export class EstadisticasService {
       else if (e === 'falta') ausentesAyer++;
     }
 
-    const conEntradaHoy = registrosHoyEmpleados.filter((r) => r.entrada);
-    const personasHoy = new Set(conEntradaHoy.map((r) => String(r.id_empleado)))
-      .size;
+    const recientesPract =
+      await this.prisma.practicante_asistencia_diaria.findMany({
+        where: {
+          id_empleado: { in: idsEmpleadosActivos },
+          fecha: { gte: hoyInicio, lte: hoyFin },
+          hora_entrada: { not: null },
+        },
+        select: {
+          id_empleado: true,
+          hora_entrada: true,
+          hora_salida: true,
+          inicio_break: true,
+          fin_break: true,
+          inicio_almuerzo: true,
+          fin_almuerzo: true,
+          estado: true,
+        },
+        orderBy: { hora_entrada: 'desc' },
+      });
+
+    const idsPractConEntrada = recientesPract.map((p) => String(p.id_empleado));
+    const conEntradaHoyIds = [
+      ...registrosHoyEmpleados.filter((r) => r.entrada).map((r) => String(r.id_empleado)),
+      ...idsPractConEntrada,
+    ];
+    const personasHoy = new Set(conEntradaHoyIds).size;
+    const practConEntradaSet = new Set(idsPractConEntrada);
+
     let tardanzaHoy = 0;
     let tempranoHoy = 0;
     let ausentesHoy = 0;
+    let descansoHoy = 0;
+
     for (const idStr of activosSet) {
-      const e = estadoHoy(idStr)?.estado;
+      if (practConEntradaSet.has(idStr)) {
+        tempranoHoy++;
+        continue;
+      }
+      const info = estadoHoy(idStr);
+      const e = info?.estado;
       if (e === 'tardanza') tardanzaHoy++;
       else if (e === 'puntual') tempranoHoy++;
-      else if (e === 'falta') ausentesHoy++;
+      else if (e === 'falta' || (info?.sinHorario && !practConEntradaSet.has(idStr))) {
+        ausentesHoy++;
+      } else if ((e === 'no_laborable' || e === 'feriado' || info?.esLaborable === false) && !info?.sinHorario) {
+        descansoHoy++;
+      }
     }
-    const descansoHoy = Math.max(
-      0,
-      empleadosActivos - personasHoy - ausentesHoy,
-    );
     const asistenciaPorcentaje =
       empleadosActivos > 0
         ? Math.round((personasHoy / empleadosActivos) * 100)
@@ -2598,26 +2596,6 @@ export class EstadisticasService {
       orderBy: { entrada: 'desc' },
     });
 
-    const recientesPract =
-      await this.prisma.practicante_asistencia_diaria.findMany({
-        where: {
-          id_empleado: { in: idsEmpleadosActivos },
-          fecha: { gte: hoyInicio, lte: hoyFin },
-          hora_entrada: { not: null },
-        },
-        select: {
-          id_empleado: true,
-          hora_entrada: true,
-          hora_salida: true,
-          inicio_break: true,
-          fin_break: true,
-          inicio_almuerzo: true,
-          fin_almuerzo: true,
-          estado: true,
-        },
-        orderBy: { hora_entrada: 'desc' },
-      });
-
     const todosRecientes = [
       ...recientesEmp.map((r) => ({
         id_empleado: r.id_empleado,
@@ -2701,8 +2679,6 @@ export class EstadisticasService {
       });
     }
 
-    // El Top 5 del panel usa la misma lógica de puntos/rachas que la
-    // vista de Ranking de Asistencia, para que ambas tablas coincidan.
     const rankingAsistencia = await this.getRankingAsistencia(
       usuarioId,
       rolRaw,

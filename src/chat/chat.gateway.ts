@@ -133,9 +133,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  /**
-   * Emite evento SOLO a la sala específica del usuario
-   */
   private emitirAUsuario(idEmpleado: number, evento: string, data: any) {
     try {
       this.server.to(`user_${idEmpleado}`).emit(evento, serializarBigInt(data));
@@ -144,11 +141,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  /**
-   * true si el usuario superó `maxEventos` en los últimos `ventanaMs` para
-   * la `clave` dada (un evento se cuenta aparte por tipo, para que spamear
-   * "escribiendo" no consuma el cupo de "enviar_mensaje").
-   */
   private estaLimitado(
     userId: number,
     clave: string,
@@ -398,8 +390,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
-  /** Grupo borrado de la BD: avisamos a cada participante para que lo
-   * saquen de su lista igual que un "eliminar para todos" normal. */
   emitirGrupoEliminado(idConversacion: number, idsEmpleados: number[]) {
     idsEmpleados.forEach((idEmpleado) => {
       this.emitirAUsuario(idEmpleado, 'conversacion_eliminada', {
@@ -409,22 +399,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
-  /** Alguien fue agregado a un grupo: si tiene la app abierta, le avisamos
-   * para que refresque su lista de conversaciones y le aparezca al toque. */
   emitirAgregadoAConversacion(idEmpleado: number, idConversacion: number) {
     this.emitirAUsuario(idEmpleado, 'agregado_a_conversacion', {
       id_conversacion: idConversacion,
     });
   }
 
-  /** true si el usuario tiene al menos un socket abierto ahora mismo. */
   estaConectado(idEmpleado: number): boolean {
     return this.usuariosConectados.has(idEmpleado);
   }
 
-  /** Última vez que se quedó sin sockets abiertos desde que esta instancia
-   * arrancó. null si nunca se desconectó estando esta instancia arriba (el
-   * llamador debe caer a `ultimo_login` de la BD como aproximación). */
   obtenerUltimaConexion(idEmpleado: number): Date | null {
     return this.ultimaConexion.get(idEmpleado) ?? null;
   }

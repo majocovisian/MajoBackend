@@ -3,9 +3,10 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { EmpleadosController } from './empleados.controller';
 import { EmpleadosService } from './empleados.service';
 import { EquiposModule } from '../equipos/equipos.module';
+import { UsuariosModule } from '../usuarios/usuarios.module';
 
 @Module({
-  imports: [PrismaModule, EquiposModule],
+  imports: [PrismaModule, EquiposModule, UsuariosModule],
   controllers: [EmpleadosController],
   providers: [EmpleadosService],
   exports: [EmpleadosService],

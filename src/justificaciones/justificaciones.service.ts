@@ -255,7 +255,6 @@ export class JustificacionesService {
     });
 
     if (actual.archivo_ruta) {
-      // Best-effort: si el archivo ya no existe no se considera error.
       await unlink(
         join(process.cwd(), 'uploads', 'justificaciones', basename(actual.archivo_ruta)),
       ).catch(() => undefined);
@@ -286,8 +285,6 @@ export class JustificacionesService {
     });
 
     if (!actual) throw new NotFoundException('Justificación no encontrada');
-    // Se permite cambiar de decisión (aprobado ↔ rechazado); solo se bloquea
-    // repetir el mismo estado.
     if (actual.estado === nuevoEstado)
       throw new BadRequestException(
         `Esta justificación ya está ${nuevoEstado === 'aprobado' ? 'aprobada' : 'rechazada'}`,

@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { existsSync, unlinkSync } from 'fs';
+import { existsSync, unlinkSync, readFileSync } from 'fs';
 import { join } from 'path';
+import AdmZip from 'adm-zip';
 import { CreateFacturaDto } from './dto/create-factura.dto';
 import { FacturasGateway } from './facturas.gateway';
 
@@ -42,7 +43,6 @@ export class FacturasService {
     private gateway: FacturasGateway,
   ) {}
 
-  /** Shape exacto del frontend (sin monto) */
   private row(d: any, f: any, mes: string) {
     return {
       id: Number(d.id_empleado),
@@ -71,7 +71,6 @@ export class FacturasService {
     };
   }
 
-  /** Planilla: filas con factura + pendiente del mes actual por empleado activo */
   async planilla() {
     const detalles = await this.prisma.usuario_detalle.findMany({
       where: { usuario: { estado: 'activo' } },
@@ -94,7 +93,6 @@ export class FacturasService {
     return rows;
   }
 
-  /** Última factura de un empleado */
   async mia(empleadoId: string) {
     const f = await this.prisma.factura_pago.findFirst({
       where: { id_empleado: BigInt(empleadoId) },
@@ -113,7 +111,6 @@ export class FacturasService {
     return this.row(d, f, f.mes_facturacion);
   }
 
-  /** Subir o reemplazar (borra el archivo físico anterior) */
   async subir(dto: CreateFacturaDto, archivo: any) {
     const idEmp = BigInt(dto.id_empleado);
     const mes = dto.mes_facturacion || mesKey();
@@ -177,7 +174,6 @@ export class FacturasService {
     };
   }
 
-  /** Eliminar factura + archivo físico */
   async eliminar(empleadoId: string, mes: string) {
     const f = await this.prisma.factura_pago.findUnique({
       where: {
@@ -199,5 +195,38 @@ export class FacturasService {
       periodo: periodoDe(mes),
     });
     return { success: true };
+  }
+
+  async generarZip(ids: number[], mes?: string): Promise<Buffer> {
+    const where: any = { archivo_ruta: { not: null } };
+    if (mes && mes !== 'todos') {
+      where.mes_facturacion = mes;
+    }
+    if (ids.length > 0) {
+      where.id_empleado = { in: ids.map((id) => BigInt(id)) };
+    }
+
+    const facturas = await this.prisma.factura_pago.findMany({ where });
+    if (facturas.length === 0) {
+      throw new BadRequestException('No hay facturas para descargar');
+    }
+
+    const zip = new AdmZip();
+    let filesAdded = 0;
+    for (const f of facturas) {
+      if (!f.archivo_ruta) continue;
+      const filePath = join(process.cwd(), f.archivo_ruta.replace(/^\//, ''));
+      if (existsSync(filePath)) {
+        const fileName = f.archivo_nombre || `factura_${f.id_empleado}.pdf`;
+        zip.addFile(fileName, readFileSync(filePath));
+        filesAdded++;
+      }
+    }
+
+    if (filesAdded === 0) {
+      throw new BadRequestException('No hay archivos físicos para comprimir');
+    }
+
+    return zip.toBuffer();
   }
 }

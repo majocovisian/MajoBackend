@@ -13,14 +13,12 @@ import { Server } from 'socket.io';
     },
     credentials: true,
   },
-  transports: ['websocket', 'polling'], 
+  transports: ['websocket', 'polling'],
 })
 
 export class EstadisticasGateway {
   @WebSocketServer() server: Server;
 
-  // Evento unificado que escuchan las pantallas de estadísticas, asistencia y
-  // dashboard: { tipo, payload }. Se emite junto a los eventos específicos.
   private emitirRegistro(tipo: 'actualizado' | 'eliminado', payload: any) {
     this.server.emit('estadisticas:registro', { tipo, payload });
   }

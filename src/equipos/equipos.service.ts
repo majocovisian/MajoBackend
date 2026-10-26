@@ -17,7 +17,7 @@ export class EquiposService {
     private prisma: PrismaService,
     private gateway: EquiposGateway,
     private estadisticas: EstadisticasService,
-  ) {}
+  ) { }
 
   async findAll() {
     const equipos = await this.prisma.equipo.findMany({
@@ -112,10 +112,10 @@ export class EquiposService {
           supervisor_id: data.supervisorId ? BigInt(data.supervisorId) : null,
         },
         include: {
-        supervisor: {
-          include: { usuario_detalle: { include: { tipo_empleado: true } } },
+          supervisor: {
+            include: { usuario_detalle: { include: { tipo_empleado: true } } },
+          },
         },
-      },
       });
 
       if (data.miembroIds?.length) {
@@ -748,11 +748,6 @@ export class EquiposService {
     });
   }
 
-  /**
-   * % de asistencia puntual del mes: días puntuales / días laborables evaluados.
-   * Los estados salen de Estadísticas (única fuente de verdad), no de lo guardado
-   * en cada registro.
-   */
   private async calcAsistencia(empleadoIds: number[]): Promise<number> {
     if (empleadoIds.length === 0) return 0;
 

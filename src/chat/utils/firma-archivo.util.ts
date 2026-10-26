@@ -2,7 +2,6 @@ import { open } from 'fs/promises';
 
 interface Firma {
   bytes: number[];
-  /** offset en bytes donde empieza la firma (0 por defecto) */
   offset?: number;
 }
 

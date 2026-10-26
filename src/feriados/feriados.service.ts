@@ -166,7 +166,7 @@ export class FeriadosService {
       }
       await this.prisma.anuncio.create({
         data: {
-          titulo: `📅 ${dto.nombre}`,
+          titulo: `${dto.nombre}`,
           subtitulo: tipo === 'jornada_parcial' ? `Jornada Parcial (${horaLimite})` : 'Día Feriado / Especial',
           descripcion: descAnuncio,
           fecha_publicacion: new Date(),
