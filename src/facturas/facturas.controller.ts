@@ -12,14 +12,11 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { mkdirSync } from 'fs';
 import { join } from 'path';
+import { almacenamientoEn } from '../core/common/utils/subida-archivos.util';
 import { FacturasService } from './facturas.service';
 import { CreateFacturaDto } from './dto/create-factura.dto';
-import { Public } from '../common/decorators/public.decorator';
 
-@Public()
 @Controller('facturas')
 export class FacturasController {
   constructor(private readonly service: FacturasService) {}
@@ -29,30 +26,15 @@ export class FacturasController {
     return this.service.planilla();
   }
 
-  @Get('mia/:empleadoId')
+  @Get(['mia/:empleadoId', 'por-empleado/:empleadoId'])
   mia(@Param('empleadoId') id: string) {
-    return this.service.mia(id);
-  }
-
-  @Get('por-empleado/:empleadoId')
-  porEmpleado(@Param('empleadoId') id: string) {
     return this.service.mia(id);
   }
 
   @Post()
   @UseInterceptors(
     FileInterceptor('archivo', {
-      storage: diskStorage({
-        destination: (_req, _file, cb) => {
-          const dir = join(process.cwd(), 'uploads', 'facturas');
-          mkdirSync(dir, { recursive: true });
-          cb(null, dir);
-        },
-        filename: (_req, file, cb) => {
-          const seguro = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-          cb(null, `${Date.now()}_${seguro}`);
-        },
-      }),
+      storage: almacenamientoEn(join(process.cwd(), 'uploads', 'facturas'), '_'),
       limits: { fileSize: 10 * 1024 * 1024 },
     }),
   )

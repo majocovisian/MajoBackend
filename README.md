@@ -49,7 +49,7 @@ flowchart LR
 - `registros`: registros relacionados con autenticación y asistencia.
 - `practicante`: flujo de practicantes.
 - `equipos`: equipos, supervisores y miembros.
-- `comision-venta`: comisiones y eventos de ventas.
+- `comisiones`: comisiones y eventos de ventas.
 - `facturas`: facturas y archivos asociados.
 - `honorarios`: recibos y documentos de honorarios.
 - `documentos`: documentos, uploads y descargas ZIP.
@@ -60,7 +60,7 @@ flowchart LR
 - `reportes`: generación de reportes.
 - `catalogos`: bancos, campañas, carreras, ciclos, distritos, documentos de identidad, institutos, nacionalidades, roles, categorías de tareas, tipos de empleado y tipos de noticia.
 - `meta`: endpoints auxiliares y metadatos.
-- `common`: decoradores, utilidades y gateways compartidos.
+- `core/common`: decoradores, utilidades y gateways compartidos (junto a `core/prisma` y `core/config`).
 
 ## API HTTP
 
@@ -122,7 +122,7 @@ El origen permitido se configura con `CORS_ORIGINS` y `FRONTEND_URL`.
 
 - Esquema: `prisma/schema.prisma`.
 - Configuración Prisma: `prisma.config.ts`.
-- Servicio de conexión: `src/prisma/prisma.service.ts`.
+- Servicio de conexión: `src/core/prisma/prisma.service.ts`.
 - Adaptador: PostgreSQL mediante `PrismaPg`.
 - Actualmente no existe `prisma/migrations/`; el primer despliegue usa `npx prisma db push`.
 

@@ -1,15 +1,24 @@
 import { Controller, Post, Get, UseGuards, Req, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
 import { LocalAuthGuard } from './guards/local-auth.guard';
-import { Public } from '../common/decorators/public.decorator';
-import type { Request } from 'express';
+import { Public } from './decorators/public.decorator';
 
 @Controller('auth')
 export class AuthController {
   constructor(private authService: AuthService) { }
+
+  private opcionesCookie() {
+    const isProduction = process.env.NODE_ENV === 'production';
+    return {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? ('none' as const) : ('lax' as const),
+      path: '/',
+    };
+  }
 
   @Public()
   @UseGuards(LocalAuthGuard)
@@ -20,14 +29,9 @@ export class AuthController {
   ) {
     const result = this.authService.login(req.user);
 
-    const isProduction = process.env.NODE_ENV === 'production';
-
     res.cookie('token', result.access_token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
+      ...this.opcionesCookie(),
       maxAge: 8 * 60 * 60 * 1000,
-      path: '/',
     });
 
     return result;
@@ -53,14 +57,7 @@ export class AuthController {
 
   @Post('logout')
   logout(@Res({ passthrough: true }) res: Response) {
-    const isProduction = process.env.NODE_ENV === 'production';
-
-    res.clearCookie('token', {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
-      path: '/',
-    });
+    res.clearCookie('token', this.opcionesCookie());
 
     return { message: 'Sesión cerrada correctamente' };
   }

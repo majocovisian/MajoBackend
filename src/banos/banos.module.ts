@@ -3,9 +3,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { BanosService } from './banos.service';
 import { BanosController } from './banos.controller';
-import { BanoGateway } from './bano.gateway';
+import { BanoGateway } from './banos.gateway';
 import { EstadisticasModule } from '../estadisticas/estadisticas.module';
-import { PrismaModule } from '../prisma/prisma.module';
+import { PrismaModule } from '../core/prisma/prisma.module';
 
 @Module({
   imports: [
@@ -21,6 +21,5 @@ import { PrismaModule } from '../prisma/prisma.module';
   ],
   controllers: [BanosController],
   providers: [BanosService, BanoGateway],
-  exports: [BanosService, BanoGateway],
 })
-export class BanosModule { }
+export class BanosModule {}

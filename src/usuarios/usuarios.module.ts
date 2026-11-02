@@ -6,6 +6,6 @@ import { PerfilGateway } from './usuarios.gateway';
 @Module({
   controllers: [UsuariosController],
   providers: [UsuariosService, PerfilGateway],
-  exports: [UsuariosService, PerfilGateway],
+  exports: [PerfilGateway],
 })
 export class UsuariosModule {}

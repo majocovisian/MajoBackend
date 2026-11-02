@@ -20,22 +20,8 @@ import { extname, join } from 'path';
 import { existsSync, mkdirSync, createReadStream } from 'fs';
 import type { Response } from 'express';
 import { HonorariosService } from './honorarios.service';
-import { UploadHonorarioDto } from 'src/honorarios/dto/upload-honorario.dto';
-
-const MESES_NOMBRES = [
-  'ENERO',
-  'FEBRERO',
-  'MARZO',
-  'ABRIL',
-  'MAYO',
-  'JUNIO',
-  'JULIO',
-  'AGOSTO',
-  'SEPTIEMBRE',
-  'OCTUBRE',
-  'NOVIEMBRE',
-  'DICIEMBRE',
-];
+import { UploadHonorarioDto } from './dto/upload-honorario.dto';
+import { MESES_NOMBRES } from '../core/common/utils/meses.util';
 
 const UPLOAD_DIR = join(process.cwd(), 'uploads', 'honorarios');
 if (!existsSync(UPLOAD_DIR)) {
@@ -48,6 +34,17 @@ export class HonorariosController {
 
   private isAdmin(rol: string | undefined): boolean {
     return rol?.toLowerCase() === 'admin';
+  }
+
+  private exigirAcceso(
+    req: any,
+    recibo: { id_empleado: unknown },
+    mensaje = 'No tienes permiso',
+  ) {
+    const userId = Number(req.user?.id);
+    if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
+      throw new ForbiddenException(mensaje);
+    }
   }
 
   @Post('subir')
@@ -162,7 +159,16 @@ export class HonorariosController {
   }
 
   @Get('lista')
-  async lista(@Query('mes') mes?: string, @Query('anio') anio?: string) {
+  async lista(
+    @Req() req: any,
+    @Query('mes') mes?: string,
+    @Query('anio') anio?: string,
+  ) {
+    if (!this.isAdmin(req.user?.rol)) {
+      throw new ForbiddenException(
+        'Solo administradores pueden ver la lista de honorarios',
+      );
+    }
     const ahora = new Date();
     return this.service.getListaAdmin(
       mes ? Number(mes) : ahora.getMonth() + 1,
@@ -179,10 +185,7 @@ export class HonorariosController {
     const recibo = await this.service.getReciboById(Number(id));
     if (!recibo) throw new NotFoundException('Recibo no encontrado');
 
-    const userId = Number(req.user?.id);
-    if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
-      throw new ForbiddenException('No tienes permiso');
-    }
+    this.exigirAcceso(req, recibo);
 
     if (!recibo.ruta_archivo) throw new NotFoundException('Sin archivo');
 
@@ -198,10 +201,7 @@ export class HonorariosController {
     const recibo = await this.service.getReciboById(Number(id));
     if (!recibo) throw new NotFoundException('Recibo no encontrado');
 
-    const userId = Number(req.user?.id);
-    if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
-      throw new ForbiddenException('No tienes permiso');
-    }
+    this.exigirAcceso(req, recibo);
 
     if (!recibo.ruta_archivo) throw new NotFoundException('Sin archivo');
 
@@ -249,13 +249,7 @@ export class HonorariosController {
     const recibo = await this.service.getReciboById(Number(id));
     if (!recibo) throw new NotFoundException('Recibo no encontrado');
 
-    const userId = Number(req.user?.id);
-
-    if (!this.isAdmin(req.user?.rol) && Number(recibo.id_empleado) !== userId) {
-      throw new ForbiddenException(
-        'No tienes permiso para eliminar este recibo',
-      );
-    }
+    this.exigirAcceso(req, recibo, 'No tienes permiso para eliminar este recibo');
 
     return this.service.eliminarRecibo(Number(id));
   }

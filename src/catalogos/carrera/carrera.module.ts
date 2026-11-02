@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CarreraController } from './carrera.controller';
 import { CarreraService } from './carrera.service';
-import { CatalogosGatewayModule } from '../../common/catalogos-gateway/catalogos-gateway.module';
+import { CatalogosGatewayModule } from '../../core/common/catalogos-gateway/catalogos-gateway.module';
 
 @Module({
   imports: [CatalogosGatewayModule],

@@ -4,12 +4,13 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { EstadisticasService } from '../estadisticas/estadisticas.service';
 import { EquiposGateway } from './equipos.gateway';
 import { CreateEquipoDto } from './dto/create-equipo.dto';
 import { UpdateEquipoDto } from './dto/update-equipo.dto';
 import { FusionarEquiposDto } from './dto/fusionar-equipos.dto';
+import type { EditarGrupoFusionadoData } from './dto/editar-grupo-fusionado.dto';
 
 @Injectable()
 export class EquiposService {
@@ -556,11 +557,7 @@ export class EquiposService {
 
   async editarGrupoFusionado(
     id: string,
-    data: {
-      nombre?: string;
-      agregarEquipos?: { equipoId: string; supervisorId: string }[];
-      quitarEquipos?: string[];
-    },
+    data: EditarGrupoFusionadoData,
   ) {
     const grupo = await this.prisma.grupo_fusionado.findUnique({
       where: { id: BigInt(id) },

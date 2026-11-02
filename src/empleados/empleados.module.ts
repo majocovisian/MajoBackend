@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { PrismaModule } from '../prisma/prisma.module';
+import { PrismaModule } from '../core/prisma/prisma.module';
 import { EmpleadosController } from './empleados.controller';
 import { EmpleadosService } from './empleados.service';
 import { EquiposModule } from '../equipos/equipos.module';

@@ -11,22 +11,14 @@ import {
   Req,
   ForbiddenException,
   Patch,
-  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
-import { IsString, IsNotEmpty } from 'class-validator';
 import { BanosService } from './banos.service';
 import { CrearBanoDto } from './dto/crear-bano.dto';
 import { EditarBanoDto } from './dto/editar-bano.dto';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-
-class OcuparBanoDto {
-  @IsNotEmpty()
-  @IsString()
-  id_bano: string;
-}
+import { OcuparBanoDto } from './dto/ocupar-bano.dto';
 
 const storageBanos = diskStorage({
   destination: './uploads/banos',
@@ -40,10 +32,22 @@ const uploadLimits = { fileSize: 5 * 1024 * 1024 };
 
 @Controller('banos')
 export class BanosController {
-  constructor(private readonly banosService: BanosService) { }
+  constructor(private readonly banosService: BanosService) {}
 
   private isAdmin(rol: string | undefined): boolean {
     return rol?.toLowerCase() === 'admin';
+  }
+
+  private rolDe(req: any): string {
+    return (req.user?.rol ?? '').toLowerCase().trim();
+  }
+
+  private idEmpleadoDe(req: any): bigint {
+    return BigInt(req.user?.id_empleado ?? req.user?.id ?? req.user?.sub);
+  }
+
+  private esAdminOSupervisor(rol: string): boolean {
+    return ['admin', 'supervisor'].includes(rol);
   }
 
   @Get()
@@ -52,35 +56,29 @@ export class BanosController {
   }
 
   @Post('ocupar')
-  @UseGuards(JwtAuthGuard)
   ocupar(@Req() req: any, @Body() dto: OcuparBanoDto) {
-    const rolJwt: string = (req.user?.rol ?? '').toLowerCase().trim();
+    const rolJwt = this.rolDe(req);
     return this.banosService.ocuparBano(
       BigInt(dto.id_bano),
-      BigInt(req.user?.id_empleado ?? req.user?.id ?? req.user?.sub),
+      this.idEmpleadoDe(req),
       rolJwt,
     );
   }
 
   @Post('liberar')
-  @UseGuards(JwtAuthGuard)
   liberar(@Req() req: any) {
-    return this.banosService.liberarBano(
-      BigInt(req.user?.id_empleado ?? req.user?.id ?? req.user?.sub),
-    );
+    return this.banosService.liberarBano(this.idEmpleadoDe(req));
   }
 
   @Get('exceso-diario/:idEmpleado')
-  @UseGuards(JwtAuthGuard)
   excesoDiario(@Param('idEmpleado') idEmpleado: string) {
     return this.banosService.obtenerExcesoDiario(BigInt(idEmpleado));
   }
 
   @Get('historial-hoy')
-  @UseGuards(JwtAuthGuard)
   historialHoy(@Req() req: any) {
-    const rol = (req.user?.rol ?? '').toLowerCase().trim();
-    if (!['admin', 'supervisor'].includes(rol)) {
+    const rol = this.rolDe(req);
+    if (!this.esAdminOSupervisor(rol)) {
       throw new ForbiddenException(
         'Solo administradores o supervisores pueden ver el historial de baños',
       );
@@ -89,14 +87,16 @@ export class BanosController {
   }
 
   @Post(':id/ocupar')
-  @UseGuards(JwtAuthGuard)
   ocuparPorId(@Req() req: any, @Param('id') id: string) {
-    const rolJwt: string = (req.user?.rol ?? '').toLowerCase().trim();
-    return this.banosService.ocuparBano(BigInt(id), BigInt(req.user.id), rolJwt);
+    const rolJwt = this.rolDe(req);
+    return this.banosService.ocuparBano(
+      BigInt(id),
+      BigInt(req.user.id),
+      rolJwt,
+    );
   }
 
   @Post(':id/liberar')
-  @UseGuards(JwtAuthGuard)
   liberarPorId(
     @Req() req: any,
     @Param('id') _id: string,
@@ -105,8 +105,8 @@ export class BanosController {
     const idPropio = String(req.user?.id_empleado ?? req.user?.id ?? '');
     const idObjetivo = body?.userId ? String(body.userId) : idPropio;
 
-    const rol = (req.user?.rol ?? '').toLowerCase().trim();
-    if (idObjetivo !== idPropio && !['admin', 'supervisor'].includes(rol)) {
+    const rol = this.rolDe(req);
+    if (idObjetivo !== idPropio && !this.esAdminOSupervisor(rol)) {
       throw new ForbiddenException(
         'Solo administradores o supervisores pueden liberar el baño de otro empleado',
       );
@@ -116,7 +116,9 @@ export class BanosController {
   }
 
   @Post()
-  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos, limits: uploadLimits }))
+  @UseInterceptors(
+    FileInterceptor('imagen', { storage: storageBanos, limits: uploadLimits }),
+  )
   crear(
     @Req() req: any,
     @Body() dto: CrearBanoDto,
@@ -129,7 +131,9 @@ export class BanosController {
   }
 
   @Put(':id')
-  @UseInterceptors(FileInterceptor('imagen', { storage: storageBanos, limits: uploadLimits }))
+  @UseInterceptors(
+    FileInterceptor('imagen', { storage: storageBanos, limits: uploadLimits }),
+  )
   editar(
     @Req() req: any,
     @Param('id') id: string,
@@ -145,7 +149,9 @@ export class BanosController {
   @Delete(':id')
   eliminar(@Req() req: any, @Param('id') id: string) {
     if (!this.isAdmin(req.user?.rol)) {
-      throw new ForbiddenException('Solo administradores pueden eliminar baños');
+      throw new ForbiddenException(
+        'Solo administradores pueden eliminar baños',
+      );
     }
     return this.banosService.eliminarBano(BigInt(id));
   }
@@ -156,7 +162,6 @@ export class BanosController {
   }
 
   @Post('liberacion-automatica')
-  @UseGuards(JwtAuthGuard)
   liberacionAutomatica(@Req() req: any) {
     if (!this.isAdmin(req.user?.rol)) {
       throw new ForbiddenException(

@@ -6,7 +6,7 @@ import {
     Logger,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { CrearNoticiaDto } from './dto/crear-noticia.dto';
 import { ActualizarNoticiaDto } from './dto/actualizar-noticia.dto';
 import { CrearChisteDto } from './dto/crear-chiste.dto';

@@ -4,6 +4,7 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
@@ -27,12 +28,14 @@ export class JustificacionesGateway
   @WebSocketServer()
   server: Server;
 
+  private readonly logger = new Logger(JustificacionesGateway.name);
+
   handleConnection(client: Socket) {
-    console.log(`[WS Justificaciones] Cliente conectado: ${client.id}`);
+    this.logger.log(`Cliente conectado: ${client.id}`);
   }
 
   handleDisconnect(client: Socket) {
-    console.log(`[WS Justificaciones] Cliente desconectado: ${client.id}`);
+    this.logger.log(`Cliente desconectado: ${client.id}`);
   }
 
   notificarCreada(justificacion: any) {

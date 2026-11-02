@@ -2,7 +2,6 @@ import {
   WebSocketGateway,
   WebSocketServer,
   OnGatewayConnection,
-  OnGatewayDisconnect,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
@@ -24,7 +23,7 @@ const salaUsuario = (id: number | string) => `tareas_user_${id}`;
   },
   transports: ['websocket', 'polling'],
 })
-export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class TareasGateway implements OnGatewayConnection {
   @WebSocketServer()
   server: Server;
 
@@ -52,8 +51,6 @@ export class TareasGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.disconnect(true);
     }
   }
-
-  handleDisconnect(_client: Socket) { }
 
   notificarCambio(
     action: 'INSERT' | 'UPDATE' | 'DELETE',

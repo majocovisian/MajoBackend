@@ -8,14 +8,13 @@ import {
   Body,
   Param,
 } from '@nestjs/common';
-import { Public } from '../common/decorators/public.decorator';
 import { EquiposService } from './equipos.service';
 import { CreateEquipoDto } from './dto/create-equipo.dto';
 import { UpdateEquipoDto } from './dto/update-equipo.dto';
 import { FusionarEquiposDto } from './dto/fusionar-equipos.dto';
+import type { EditarGrupoFusionadoData } from './dto/editar-grupo-fusionado.dto';
 
 @Controller('equipos')
-@Public()
 export class EquiposController {
   constructor(private readonly equiposService: EquiposService) {}
 
@@ -67,12 +66,7 @@ export class EquiposController {
   @Patch('grupos/:id')
   editarGrupoFusionado(
     @Param('id') id: string,
-    @Body()
-    data: {
-      nombre?: string;
-      agregarEquipos?: { equipoId: string; supervisorId: string }[];
-      quitarEquipos?: string[];
-    },
+    @Body() data: EditarGrupoFusionadoData,
   ) {
     return this.equiposService.editarGrupoFusionado(id, data);
   }

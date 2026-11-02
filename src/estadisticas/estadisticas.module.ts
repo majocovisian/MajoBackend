@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { EstadisticasController } from './estadisticas.controller';
 import { EstadisticasService } from './estadisticas.service';
 import { EstadisticasGateway } from './estadisticas.gateway';
-import { PrismaModule } from '../prisma/prisma.module';
+import { PrismaModule } from '../core/prisma/prisma.module';
 
 @Module({
   imports: [PrismaModule],

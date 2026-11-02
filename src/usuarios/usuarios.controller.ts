@@ -10,11 +10,13 @@ import {
   ParseIntPipe,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname, join } from 'path';
-import { Public } from '../common/decorators/public.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { UsuariosService } from './usuarios.service';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 
@@ -43,57 +45,59 @@ function fileFilter(_req: any, file: any, cb: any) {
 export class UsuariosController {
   constructor(private readonly usuariosService: UsuariosService) {}
 
-  @Public()
+  private exigirPropioOAdmin(user: JwtPayload, id: number) {
+    const esAdmin = String(user.rol ?? '').toLowerCase().includes('admin');
+    if (!esAdmin && Number(user.id_empleado) !== id && Number(user.id) !== id) {
+      throw new ForbiddenException('No puedes acceder a este usuario');
+    }
+  }
+
   @Get('supervisores')
   getSupervisores() {
     return this.usuariosService.getSupervisores();
   }
 
-  @Public()
   @Get('empleados/disponibles')
   getEmpleadosDisponibles() {
     return this.usuariosService.getEmpleadosDisponibles();
   }
 
-  @Public()
   @Get('roles')
   getRoles() {
     return this.usuariosService.getRoles();
   }
 
-  @Public()
   @Get('nacionalidades')
   getNacionalidades() {
     return this.usuariosService.getNacionalidades();
   }
 
-  @Public()
   @Get('distritos')
   getDistritos() {
     return this.usuariosService.getDistritos();
   }
 
-  @Public()
   @Get('bancos')
   getBancos() {
     return this.usuariosService.getBancos();
   }
 
-  @Public()
   @Get('ciclos')
   getCiclos() {
     return this.usuariosService.getCiclos();
   }
 
-  @Public()
   @Get('todos-empleados')
   getAllEmpleadosParaReportes() {
     return this.usuariosService.getAllEmpleadosParaReportes();
   }
 
-  @Public()
   @Get(':id')
-  async getValeUsuario(@Param('id', ParseIntPipe) id: number) {
+  async getValeUsuario(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    this.exigirPropioOAdmin(user, id);
     const vale = await this.usuariosService.getValeUsuario(id);
     if (!vale) {
       throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
@@ -101,12 +105,13 @@ export class UsuariosController {
     return vale;
   }
 
-  @Public()
   @Patch(':id')
   async updateUsuario(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateUsuarioDto,
+    @CurrentUser() user: JwtPayload,
   ) {
+    this.exigirPropioOAdmin(user, id);
     const updated = await this.usuariosService.updateUsuario(id, dto);
     if (!updated) {
       throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
@@ -114,7 +119,6 @@ export class UsuariosController {
     return updated;
   }
 
-  @Public()
   @Post(':id/foto')
   @UseInterceptors(
     FileInterceptor('foto', {
@@ -126,7 +130,9 @@ export class UsuariosController {
   async uploadFoto(
     @Param('id', ParseIntPipe) id: number,
     @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: JwtPayload,
   ) {
+    this.exigirPropioOAdmin(user, id);
     if (!file) {
       throw new BadRequestException('No se recibió ningún archivo');
     }

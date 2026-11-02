@@ -4,9 +4,7 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
-import { webSocket } from 'rxjs/webSocket';
 import { Server, Socket } from 'socket.io';
-import { transpileDeclaration } from 'typescript';
 
 @WebSocketGateway({
   namespace: "/comision",

@@ -5,7 +5,6 @@ import {
   Delete,
   Param,
   Body,
-  UseGuards,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -16,15 +15,13 @@ import { diskStorage } from 'multer';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
 import type { Response } from 'express';
-import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
-import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
-import type { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
-import { DocumentosService } from 'src/documentos/documentos.service';
-import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { DocumentosService } from './documentos.service';
+import { CrearDocumentoDto } from './dto/crear-documento.dto';
 
 
 @Controller('documentos')
-@UseGuards(JwtAuthGuard)
 export class DocumentosController {
   constructor(private readonly documentosService: DocumentosService) {}
 

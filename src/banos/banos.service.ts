@@ -6,11 +6,22 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { PrismaService } from '../prisma/prisma.service';
-import { BanoGateway } from './bano.gateway';
+import { PrismaService } from '../core/prisma/prisma.service';
+import { BanoGateway } from './banos.gateway';
 import { EstadisticasGateway } from '../estadisticas/estadisticas.gateway';
 import { CrearBanoDto } from './dto/crear-bano.dto';
 import { EditarBanoDto } from './dto/editar-bano.dto';
+
+const FORMATO_LIMA = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Lima',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
 
 @Injectable()
 export class BanosService {
@@ -37,10 +48,6 @@ export class BanosService {
     }
     this.configCache = { data, exp: now + 60_000 };
     return data;
-  }
-
-  invalidarConfigCache() {
-    this.configCache = null;
   }
 
   private async getLimiteDiario(): Promise<number> {
@@ -83,17 +90,7 @@ export class BanosService {
 
   private ahoraPeru(): Date {
     const ahora = new Date();
-    const formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/Lima',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    });
-    const parts = formatter.formatToParts(ahora);
+    const parts = FORMATO_LIMA.formatToParts(ahora);
     const get = (type: string) =>
       parts.find((part) => part.type === type)?.value || '0';
     return new Date(
@@ -120,14 +117,6 @@ export class BanosService {
       }, {} as any);
     }
     return obj;
-  }
-
-  private minutosAHHMM(minutos: number): string {
-    const h = Math.floor(minutos / 60)
-      .toString()
-      .padStart(2, '0');
-    const m = (minutos % 60).toString().padStart(2, '0');
-    return `${h}:${m}`;
   }
 
   private segundosAHHMMSS(segundos: number): string {
@@ -180,8 +169,8 @@ export class BanosService {
     const urlImagenUpdate = archivo
       ? `/uploads/banos/${archivo.filename}`
       : dto.eliminar_imagen === 'true' || dto.eliminar_imagen === '1'
-      ? null
-      : undefined;
+        ? null
+        : undefined;
 
     const actualizado = await this.prisma.bano.update({
       where: { id },
@@ -344,11 +333,11 @@ export class BanosService {
         ...this.serializar(banoActualizado),
         ocupado_por: ocupante
           ? {
-            id: ocupante.id_empleado.toString(),
-            nombres: ocupante.usuario?.usuario_detalle?.nombres ?? '',
-            apellidos: ocupante.usuario?.usuario_detalle?.apellidos ?? '',
-            hora_inicio: ocupante.hora_inicio,
-          }
+              id: ocupante.id_empleado.toString(),
+              nombres: ocupante.usuario?.usuario_detalle?.nombres ?? '',
+              apellidos: ocupante.usuario?.usuario_detalle?.apellidos ?? '',
+              hora_inicio: ocupante.hora_inicio,
+            }
           : null,
         bano_turno: undefined,
       },
@@ -518,8 +507,13 @@ export class BanosService {
       const detalle = t.usuario?.usuario_detalle;
       const enCurso = !t.hora_fin;
       const inicioMs = new Date(t.hora_inicio).getTime();
-      const finMs = t.hora_fin ? new Date(t.hora_fin).getTime() : ahora.getTime();
-      const duracionSegundos = Math.max(0, Math.floor((finMs - inicioMs) / 1000));
+      const finMs = t.hora_fin
+        ? new Date(t.hora_fin).getTime()
+        : ahora.getTime();
+      const duracionSegundos = Math.max(
+        0,
+        Math.floor((finMs - inicioMs) / 1000),
+      );
 
       return {
         id: t.id,
@@ -538,26 +532,6 @@ export class BanosService {
     });
 
     return this.serializar(resultado);
-  }
-
-  async obtenerExcesoMensual(
-    idEmpleado: bigint,
-    mesStr: string,
-  ): Promise<number> {
-    if (!/^\d{4}-\d{2}$/.test(mesStr)) {
-      throw new BadRequestException('Mes inválido, use YYYY-MM');
-    }
-    const [anio, mes] = mesStr.split('-').map(Number);
-    const inicioMes = new Date(Date.UTC(anio, mes - 1, 1));
-    const finMes = new Date(Date.UTC(anio, mes, 0, 23, 59, 59));
-    const result = await this.prisma.bano_diario.aggregate({
-      where: {
-        id_empleado: idEmpleado,
-        fecha: { gte: inicioMes, lte: finMes },
-      },
-      _sum: { exceso: true },
-    });
-    return result._sum.exceso ?? 0;
   }
 
   @Cron(CronExpression.EVERY_10_MINUTES)
@@ -588,9 +562,9 @@ export class BanosService {
           where: { id: turno.id_bano! },
         });
         this.emitir('liberacion_automatica', {
-        bano: { ...this.serializar(banoActual), ocupado_por: null },
-        id_empleado: turno.id_empleado.toString(),
-      });
+          bano: { ...this.serializar(banoActual), ocupado_por: null },
+          id_empleado: turno.id_empleado.toString(),
+        });
         resultados.push({
           turno_id: turno.id.toString(),
           bano_id: turno.id_bano?.toString(),

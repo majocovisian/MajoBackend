@@ -14,10 +14,18 @@ import { BanosService } from './banos.service';
 @WebSocketGateway({
   namespace: '/banos',
   cors: {
-    origin: (origin: string, callback: (err: Error | null, allow?: boolean) => void) => {
+    origin: (
+      origin: string,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
       const allowedOrigins = process.env.CORS_ORIGINS?.split(',') || [];
-      if (process.env.NODE_ENV === 'development' && origin?.includes('localhost')) return callback(null, true);
-      if (origin && allowedOrigins.includes(origin)) return callback(null, true);
+      if (
+        process.env.NODE_ENV === 'development' &&
+        origin?.includes('localhost')
+      )
+        return callback(null, true);
+      if (origin && allowedOrigins.includes(origin))
+        return callback(null, true);
       if (!origin) return callback(null, true);
       return callback(null, false);
     },
@@ -26,14 +34,15 @@ import { BanosService } from './banos.service';
   transports: ['websocket', 'polling'],
 })
 export class BanoGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer() server: Server;
 
   constructor(
     private readonly jwtService: JwtService,
     @Inject(forwardRef(() => BanosService))
     private readonly banosService: BanosService,
-  ) { }
+  ) {}
 
   afterInit() {
     console.log('[WS Baños] Gateway /banos inicializado');

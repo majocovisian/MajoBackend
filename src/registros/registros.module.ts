@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { PrismaModule } from '../prisma/prisma.module';
+import { PrismaModule } from '../core/prisma/prisma.module';
 import { EmpleadosModule } from '../empleados/empleados.module';
 import { RegistrosController } from './registros.controller';
 import { RegistrosService } from './registros.service';

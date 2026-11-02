@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { ROLES_SUPERVISORES, ESTADOS_USUARIO } from '../config';
+import { PrismaService } from '../core/prisma/prisma.service';
+import { ROLES_SUPERVISORES, ESTADOS_USUARIO } from '../core/config';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 import { registrarAsignacion } from '../horarios/horario-empleado';
 
@@ -302,7 +302,7 @@ export class UsuariosService {
     if (dto.id_ciclo !== undefined)
       practicanteData.id_ciclo = dto.id_ciclo ? BigInt(dto.id_ciclo) : null;
 
-    const result = await this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       if (Object.keys(detalleData).length > 0) {
         detalleData.actualizado_en = new Date();
         await tx.usuario_detalle.upsert({

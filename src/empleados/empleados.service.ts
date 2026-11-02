@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { EquiposService } from '../equipos/equipos.service';
 import { PerfilGateway } from '../usuarios/usuarios.gateway';
 
@@ -331,13 +331,6 @@ export class EmpleadosService {
     }
 
     if (rolId === 4) {
-      const ini = dto.practicaInicio
-        ? new Date(dto.practicaInicio)
-        : new Date();
-      const fin = dto.practicaFin
-        ? new Date(dto.practicaFin)
-        : new Date(new Date(ini).setMonth(ini.getMonth() + 6));
-
       await tx.usuario_practicante.create({
         data: {
           id_empleado: u.id,
@@ -536,13 +529,6 @@ export class EmpleadosService {
       }
 
       if (rolId === 4) {
-        const ini = dto.practicaInicio
-          ? new Date(dto.practicaInicio)
-          : new Date();
-        const fin = dto.practicaFin
-          ? new Date(dto.practicaFin)
-          : new Date(new Date(ini).setMonth(ini.getMonth() + 6));
-
         await tx.usuario_practicante.upsert({
           where: { id_empleado: bid },
           update: {

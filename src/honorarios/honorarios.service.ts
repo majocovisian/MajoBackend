@@ -3,30 +3,16 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { HonorariosGateway } from './honorarios.gateway';
 import { unlinkSync, existsSync, statSync } from 'fs';
 import { join } from 'path';
 import AdmZip from 'adm-zip';
 import { readFileSync } from 'fs';
+import { MESES_NOMBRES } from '../core/common/utils/meses.util';
 
 const MAX_ARCHIVE_FILES = 500;
 const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
-
-const MESES_NOMBRES = [
-  'ENERO',
-  'FEBRERO',
-  'MARZO',
-  'ABRIL',
-  'MAYO',
-  'JUNIO',
-  'JULIO',
-  'AGOSTO',
-  'SEPTIEMBRE',
-  'OCTUBRE',
-  'NOVIEMBRE',
-  'DICIEMBRE',
-];
 
 @Injectable()
 export class HonorariosService {

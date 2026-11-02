@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
 
 @Injectable()
@@ -8,7 +8,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
-  ) { }
+  ) {}
 
   private async findUserByLogin(usuario: string) {
     const uClean = (usuario ?? '').trim();
@@ -62,7 +62,9 @@ export class AuthService {
       `;
 
       const match = rows.find((row) => {
-        const fieldValue = String(row?.[lookupField] ?? '').trim().toLowerCase();
+        const fieldValue = String(row?.[lookupField] ?? '')
+          .trim()
+          .toLowerCase();
         return fieldValue === uClean.toLowerCase();
       });
 
@@ -86,37 +88,32 @@ export class AuthService {
         motivo_rechazo: match.motivo_rechazo,
         usuario_detalle: detalle?.[0]
           ? {
-            id_empleado: detalle[0].id_empleado,
-            rol: { nombre: detalle[0].nombre ?? 'empleado' },
-          }
+              id_empleado: detalle[0].id_empleado,
+              rol: { nombre: detalle[0].nombre ?? 'empleado' },
+            }
           : null,
       };
     }
   }
 
   async validateUser(usuario: string, pass: string): Promise<JwtPayload> {
-    console.log('Buscando usuario:', usuario);
-
     const user = await this.findUserByLogin(usuario);
-    console.log('Usuario encontrado:', user ? 'SÍ' : 'NO');
 
     if (!user) {
-      console.error('Usuario no existe en la BD');
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
 
-    console.log('Estado del usuario:', user.estado);
-    console.log('Password en BD:', `[${user.password}]`);
-    console.log('Password ingresado:', `[${pass}]`);
-    console.log('Longitud BD:', user.password.length, '| Longitud input:', pass.length);
-
     if (user.estado === 'pendiente') {
-      throw new UnauthorizedException('Tu cuenta está pendiente de aprobación por administración');
+      throw new UnauthorizedException(
+        'Tu cuenta está pendiente de aprobación por administración',
+      );
     }
 
     if (user.estado === 'rechazado') {
       throw new UnauthorizedException(
-        user.motivo_rechazo ? `Solicitud rechazada: ${user.motivo_rechazo}` : 'Tu solicitud fue rechazada',
+        user.motivo_rechazo
+          ? `Solicitud rechazada: ${user.motivo_rechazo}`
+          : 'Tu solicitud fue rechazada',
       );
     }
 
@@ -127,15 +124,9 @@ export class AuthService {
     const userPassword = String(user.password).trim();
     const inputPassword = String(pass).trim();
 
-    console.log('Password BD (trim):', `[${userPassword}]`);
-    console.log('Password input (trim):', `[${inputPassword}]`);
-
     if (userPassword !== inputPassword) {
-      console.error('Password NO coincide');
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
-
-    console.log('Login exitoso para:', user.usuario);
 
     return {
       id: Number(user.id),

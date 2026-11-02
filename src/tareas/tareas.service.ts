@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { TareasGateway } from './tareas.gateway';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
 import { EditarTareaDto } from './dto/editar-tarea.dto';

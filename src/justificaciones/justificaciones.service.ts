@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { unlink } from 'fs/promises';
 import { basename, join } from 'path';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { JustificacionesGateway } from './justificaciones.gateway';
 import { CrearJustificacionDto } from './dto/crear-justificacion.dto';
 import { ResponderJustificacionDto } from './dto/responder-justificacion.dto';

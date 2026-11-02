@@ -3,8 +3,8 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { ComisionGateway } from './comision.gateway';
+import { PrismaService } from '../core/prisma/prisma.service';
+import { ComisionGateway } from './comisiones.gateway';
 import { CrearComisionDto } from './dto/crear-comision.dto';
 import { ActualizarComisionDto } from './dto/actualizar-comision.dto';
 
@@ -155,26 +155,24 @@ export class ComisionVentaService {
   }
 
   async ventasTodos() {
-    const [ventas] = await Promise.all([
-      this.prisma.comision_venta.findMany({
-        include: {
-          campana: { select: { nombre: true } },
-          usuario: {
-            include: {
-              usuario_detalle: {
-                select: {
-                  nombres: true,
-                  apellidos: true,
-                  url_foto_perfil: true,
-                  campana: { select: { nombre: true } },
-                },
+    const ventas = await this.prisma.comision_venta.findMany({
+      include: {
+        campana: { select: { nombre: true } },
+        usuario: {
+          include: {
+            usuario_detalle: {
+              select: {
+                nombres: true,
+                apellidos: true,
+                url_foto_perfil: true,
+                campana: { select: { nombre: true } },
               },
             },
           },
         },
-        orderBy: { fecha_venta: 'desc' },
-      }),
-    ]);
+      },
+      orderBy: { fecha_venta: 'desc' },
+    });
 
     const asesorIds = [...new Set(ventas.map((v) => v.id_asesor))];
     const equipos = await this.prisma.equipo_miembro.findMany({

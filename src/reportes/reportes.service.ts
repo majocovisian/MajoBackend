@@ -1,10 +1,9 @@
 import { EstadisticasService } from '../estadisticas/estadisticas.service';
 import {
   Injectable,
-  BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import {
   ReporteDiarioDto,
   ReporteMensualDto,
@@ -15,7 +14,7 @@ import * as ExcelJS from 'exceljs';
 import {
   CUOTA_MES_MIN,
   calcularArrastreMin,
-} from '../practicante/horas-arrastre.util';
+} from '../practicantes/horas-arrastre.util';
 
 @Injectable()
 export class ReportesService {
@@ -250,7 +249,7 @@ export class ReportesService {
     });
 
     const nombreArchivo = `REPORTE_DIARIO_${fechaStr}.xlsx`;
-    const buffer = await this.crearExcelAsistencia(datosExcel, nombreArchivo);
+    const buffer = await this.crearExcelAsistencia(datosExcel);
     return { buffer, nombreArchivo };
   }
 
@@ -402,7 +401,7 @@ export class ReportesService {
       }
     });
 
-    const buffer = await this.crearExcelAsistencia(datosExcel, nombreArchivo);
+    const buffer = await this.crearExcelAsistencia(datosExcel);
     return { buffer, nombreArchivo };
   }
 
@@ -494,14 +493,11 @@ export class ReportesService {
       nombreArchivo = `REPORTE_VENTA_${tipoReporte}_${sufijoFecha}.xlsx`;
     }
 
-    const buffer = await this.crearExcelVentas(datosExcel, nombreArchivo);
+    const buffer = await this.crearExcelVentas(datosExcel);
     return { buffer, nombreArchivo };
   }
 
-  private async crearExcelAsistencia(
-    datos: any[],
-    nombreArchivo: string,
-  ): Promise<Buffer> {
+  private async crearExcelAsistencia(datos: any[]): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Reporte');
 
@@ -600,10 +596,7 @@ export class ReportesService {
     return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   }
 
-  private async crearExcelVentas(
-    datos: any[],
-    nombreArchivo: string,
-  ): Promise<Buffer> {
+  private async crearExcelVentas(datos: any[]): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Ventas');
 
@@ -642,6 +635,7 @@ export class ReportesService {
 
     const colorEstado: Record<string, string> = {
       FIRMADO: 'FFF59E0B',
+      VALIDADO: 'FF3B82F6',
       'CIERRE COMPLETO': 'FF10B981',
       CANCELADA: 'FFEF4444',
     };
@@ -685,8 +679,6 @@ export class ReportesService {
   private async crearExcelPracticantes(
     detalle: any[],
     resumen: any[],
-    nombreArchivo: string,
-    dto: ReportePracticantesDto,
   ): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
 
@@ -815,7 +807,7 @@ export class ReportesService {
 
     if (!practicantes.length) {
       return {
-        buffer: await this.crearExcelPracticantes([], [], nombreArchivo, dto),
+        buffer: await this.crearExcelPracticantes([], []),
         nombreArchivo,
       };
     }
@@ -970,12 +962,7 @@ export class ReportesService {
     }
 
     return {
-      buffer: await this.crearExcelPracticantes(
-        detalle,
-        resumen,
-        nombreArchivo,
-        dto,
-      ),
+      buffer: await this.crearExcelPracticantes(detalle, resumen),
       nombreArchivo,
     };
   }

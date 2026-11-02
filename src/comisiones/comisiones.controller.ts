@@ -9,20 +9,20 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { ComisionVentaService } from './comision-venta.service';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { ComisionVentaService } from './comisiones.service';
 import { CrearComisionDto } from './dto/crear-comision.dto';
 import { ActualizarComisionDto } from './dto/actualizar-comision.dto';
-
-interface JwtPayload {
-  id: number;
-  usuario: string;
-  rol: string;
-  id_empleado: number;
-}
 
 @Controller('comisiones')
 export class ComisionVentaController {
   constructor(private readonly service: ComisionVentaService) {}
+
+  private exigirRol(user: JwtPayload, ...roles: string[]) {
+    if (!roles.includes(user.rol)) {
+      throw new Error('Acceso denegado');
+    }
+  }
 
   @Get('mis-ventas')
   async misVentas(@CurrentUser() user: JwtPayload) {
@@ -39,9 +39,7 @@ export class ComisionVentaController {
 
   @Get('equipo')
   async ventasEquipo(@CurrentUser() user: JwtPayload) {
-    if (user.rol !== 'Supervisor' && user.rol !== 'Admin') {
-      throw new Error('Acceso denegado');
-    }
+    this.exigirRol(user, 'Supervisor', 'Admin');
     return this.service.ventasEquipo(user.id_empleado);
   }
 
@@ -59,17 +57,13 @@ export class ComisionVentaController {
     @Param('idAsesor', ParseIntPipe) idAsesor: number,
     @Body() dto: CrearComisionDto,
   ) {
-    if (user.rol !== 'Supervisor') {
-      throw new Error('Acceso denegado');
-    }
+    this.exigirRol(user, 'Supervisor');
     return this.service.crearVentaParaAsesor(user.id_empleado, idAsesor, dto);
   }
 
   @Get('todas')
   async ventasTodas(@CurrentUser() user: JwtPayload) {
-    if (user.rol !== 'Admin' && user.rol !== 'Supervisor' && user.rol !== 'Empleado') {
-      throw new Error('Acceso denegado');
-    }
+    this.exigirRol(user, 'Admin', 'Supervisor', 'Empleado');
     return this.service.ventasTodos();
   }
 
@@ -78,9 +72,7 @@ export class ComisionVentaController {
     @CurrentUser() user: JwtPayload,
     @Param('idAsesor', ParseIntPipe) idAsesor: number,
   ) {
-    if (user.rol !== 'Admin') {
-      throw new Error('Acceso denegado');
-    }
+    this.exigirRol(user, 'Admin');
     return this.service.ventasDeCualquierAsesor(idAsesor);
   }
 
@@ -90,9 +82,7 @@ export class ComisionVentaController {
     @Param('idAsesor', ParseIntPipe) idAsesor: number,
     @Body() dto: CrearComisionDto,
   ) {
-    if (user.rol !== 'Admin') {
-      throw new Error('Acceso denegado');
-    }
+    this.exigirRol(user, 'Admin');
     return this.service.crearVenta(idAsesor, dto);
   }
 
@@ -101,9 +91,7 @@ export class ComisionVentaController {
     @CurrentUser() user: JwtPayload,
     @Param('idVenta', ParseIntPipe) idVenta: number,
   ) {
-    if (user.rol !== 'Supervisor' && user.rol !== 'Admin') {
-      throw new Error('Acceso denegado');
-    }
+    this.exigirRol(user, 'Supervisor', 'Admin');
     return this.service.eliminarVenta(idVenta, user.id_empleado, user.rol);
   }
 
@@ -113,13 +101,7 @@ export class ComisionVentaController {
     @Param('idVenta', ParseIntPipe) idVenta: number,
     @Body() dto: ActualizarComisionDto,
   ) {
-    if (
-      user.rol !== 'Supervisor' &&
-      user.rol !== 'Admin' &&
-      user.rol !== 'Empleado'
-    ) {
-      throw new Error('Acceso denegado');
-    }
+    this.exigirRol(user, 'Supervisor', 'Admin', 'Empleado');
     return this.service.actualizarVenta(
       idVenta,
       user.id_empleado,

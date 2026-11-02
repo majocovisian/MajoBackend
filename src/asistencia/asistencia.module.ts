@@ -1,8 +1,7 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { AsistenciaService } from './asistencia.service';
 import { AsistenciaController } from './asistencia.controller';
 import { AsistenciaGateway } from './asistencia.gateway';
-import { BanosModule } from '../banos/banos.module';
 import { AuthModule } from '../auth/auth.module';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -10,7 +9,6 @@ import { EstadisticasModule } from '../estadisticas/estadisticas.module';
 
 @Module({
   imports: [
-    forwardRef(() => BanosModule),
     AuthModule,
     EstadisticasModule,
     JwtModule.registerAsync({

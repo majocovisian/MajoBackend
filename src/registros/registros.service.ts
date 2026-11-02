@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { RegistrosGateway } from './registros.gateway';
 import { EmpleadosService } from '../empleados/empleados.service';
 

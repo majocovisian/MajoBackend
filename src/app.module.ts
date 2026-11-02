@@ -3,7 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { PrismaModule } from './prisma/prisma.module';
+import { PrismaModule } from './core/prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { CampanasModule } from './catalogos/campanas/campanas.module';
@@ -21,7 +21,7 @@ import { PlantaModule } from './catalogos/planta/planta.module';
 import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module';
 import { TareasModule } from './tareas/tareas.module';
 import { HonorariosModule } from './honorarios/honorarios.module';
-import { ComisionVentaModule } from './comision-venta/comision-venta.module';
+import { ComisionVentaModule } from './comisiones/comisiones.module';
 import { EstadisticasModule } from './estadisticas/estadisticas.module';
 import { JustificacionesModule } from './justificaciones/justificaciones.module';
 import { HorariosModule } from './horarios/horarios.module';
@@ -36,8 +36,8 @@ import { CicloModule } from './catalogos/ciclo/ciclo.module';
 import { DistritoModule } from './catalogos/distrito/distrito.module';
 import { ChatModule } from './chat/chat.module';
 import { NoticiasModule } from './noticias/noticias.module';
-import { PracticanteModule } from './practicante/practicante.module';
-import { MetaModule } from './meta/meta.module';
+import { PracticanteModule } from './practicantes/practicantes.module';
+import { MetaModule } from './metas/metas.module';
 
 @Module({
   imports: [

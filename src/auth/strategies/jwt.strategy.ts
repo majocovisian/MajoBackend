@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private configService: ConfigService) {
+  constructor(configService: ConfigService) {
     const secret = configService.get<string>('JWT_SECRET');
 
     if (!secret) {
@@ -22,21 +22,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   validate(payload: any) {
-    try {
-      if (!payload || !payload.id || !payload.usuario) {
-        throw new UnauthorizedException('Token inválido o incompleto');
-      }
-
-      const safePayload = {
-        id: Number(payload.id),
-        usuario: String(payload.usuario),
-        rol: String(payload.rol),
-        id_empleado: Number(payload.id_empleado),
-      };
-
-      return safePayload;
-    } catch (error) {
+    if (!payload || !payload.id || !payload.usuario) {
       throw new UnauthorizedException('Error al validar token');
     }
+
+    return {
+      id: Number(payload.id),
+      usuario: String(payload.usuario),
+      rol: String(payload.rol),
+      id_empleado: Number(payload.id_empleado),
+    };
   }
 }

@@ -1,12 +1,11 @@
 import {
     WebSocketGateway,
     WebSocketServer,
-    OnGatewayConnection,
-    OnGatewayDisconnect,
     SubscribeMessage,
     MessageBody,
     ConnectedSocket,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
@@ -24,36 +23,11 @@ import { Server, Socket } from 'socket.io';
   transports: ['websocket', 'polling'], 
 })
 
-export class NotificacionesGateway
-    implements OnGatewayConnection, OnGatewayDisconnect {
+export class NotificacionesGateway {
     @WebSocketServer()
     server: Server;
 
-    private userSockets: Map<string, Set<string>> = new Map();
-
-    handleConnection(client: Socket) {
-        const userId = client.handshake.query.userId as string;
-
-        if (userId) {
-            if (!this.userSockets.has(userId)) {
-                this.userSockets.set(userId, new Set());
-            }
-            this.userSockets.get(userId)!.add(client.id);
-            console.log(`✅ Usuario ${userId} conectado. Total sockets: ${this.userSockets.get(userId)!.size}`);
-        }
-    }
-
-    handleDisconnect(client: Socket) {
-        const userId = client.handshake.query.userId as string;
-
-        if (userId && this.userSockets.has(userId)) {
-            this.userSockets.get(userId)!.delete(client.id);
-            if (this.userSockets.get(userId)!.size === 0) {
-                this.userSockets.delete(userId);
-            }
-            console.log(`Usuario ${userId} desconectado`);
-        }
-    }
+    private readonly logger = new Logger(NotificacionesGateway.name);
 
     emitAnuncioNuevo(payload: any) {
         this.server.emit('anuncio_publicado', payload);
@@ -73,6 +47,6 @@ export class NotificacionesGateway
         @MessageBody() data: { userId: string },
     ) {
         client.join(`user_${data.userId}`);
-        console.log(`Socket ${client.id} unido a sala user_${data.userId}`);
+        this.logger.log(`Socket ${client.id} unido a sala user_${data.userId}`);
     }
 }

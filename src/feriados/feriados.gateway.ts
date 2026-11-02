@@ -1,10 +1,5 @@
-import {
-  OnGatewayConnection,
-  OnGatewayDisconnect,
-  WebSocketGateway,
-  WebSocketServer,
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
+import { WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import { Server } from 'socket.io';
 
 @WebSocketGateway({
   namespace: "/feriados",
@@ -21,15 +16,9 @@ import { Server, Socket } from 'socket.io';
   transports: ['websocket', 'polling'], 
 })
 
-export class FeriadosGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
-{
+export class FeriadosGateway {
   @WebSocketServer()
   server: Server;
-
-  handleConnection(client: Socket) {}
-
-  handleDisconnect(client: Socket) {}
 
   notificarCambio(tipo: 'creado' | 'actualizado' | 'eliminado', feriado: any) {
     this.server?.emit('feriados:actualizado', {

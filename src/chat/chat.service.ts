@@ -10,7 +10,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { promises as fs } from 'fs';
 import { join } from 'path';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { CrearMensajeDto } from './dto/crear-mensaje.dto';
 import { CrearConversacionDto } from './dto/crear-conversacion.dto';
 import { ActualizarMensajeDto } from './dto/actualizar-mensaje.dto';
@@ -18,7 +18,7 @@ import { EditarGrupoDto } from './dto/editar-grupo.dto';
 import { AgregarMiembrosDto } from './dto/agregar-miembros.dto';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ChatGateway } from './chat.gateway';
-import { serializarBigInt } from '../common/utils/bigint.util';
+import { serializarBigInt, toBigInt } from '../core/common/utils/bigint.util';
 
 @Injectable()
 export class ChatService {
@@ -29,10 +29,6 @@ export class ChatService {
     @Inject(forwardRef(() => ChatGateway))
     private chatGateway: ChatGateway,
   ) {}
-
-  private toBigInt(value: number | string): bigint {
-    return BigInt(Number(value));
-  }
 
   private normalizarUrlAdjunto(url: string): string {
     if (!url) return url;
@@ -105,7 +101,7 @@ export class ChatService {
 
   private async obtenerRolUsuario(idEmpleado: number): Promise<string> {
     const usuario = await this.prisma.usuario.findUnique({
-      where: { id: this.toBigInt(idEmpleado) },
+      where: { id: toBigInt(idEmpleado) },
       select: {
         usuario_detalle: { select: { rol: { select: { nombre: true } } } },
       },
@@ -151,7 +147,7 @@ export class ChatService {
   ) {
     if (dto.tipo === 'directo' && participantesUnicos.length === 2) {
       const idsOrdenados = participantesUnicos
-        .map((id) => this.toBigInt(id))
+        .map((id) => toBigInt(id))
         .sort((a, b) => Number(a - b));
 
       const posiblesChats = await tx.chat_conversacion.findMany({
@@ -196,7 +192,7 @@ export class ChatService {
           await tx.chat_participante.updateMany({
             where: {
               id_conversacion: chatExistente.id,
-              id_empleado: this.toBigInt(idCreador),
+              id_empleado: toBigInt(idCreador),
             },
             data: {
               eliminado_para_mi: false,
@@ -263,7 +259,7 @@ export class ChatService {
         url_avatar: dto.url_avatar,
         chat_participante: {
           create: participantesUnicos.map((idEmpleado, index) => ({
-            id_empleado: this.toBigInt(idEmpleado),
+            id_empleado: toBigInt(idEmpleado),
             rol: dto.tipo === 'grupo' && index === 0 ? 'creador' : 'miembro',
           })),
         },
@@ -353,7 +349,7 @@ export class ChatService {
   async obtenerConversaciones(idEmpleado: number) {
     const participaciones = await this.prisma.chat_participante.findMany({
       where: {
-        id_empleado: this.toBigInt(idEmpleado),
+        id_empleado: toBigInt(idEmpleado),
         activo: true,
         eliminado_para_mi: false,
       },
@@ -417,9 +413,9 @@ export class ChatService {
       const mensajesNoLeidos = await this.prisma.chat_mensaje.findMany({
         where: {
           id_conversacion: {
-            in: idsConversaciones.map((id) => this.toBigInt(id)),
+            in: idsConversaciones.map((id) => toBigInt(id)),
           },
-          id_remitente: { not: this.toBigInt(idEmpleado) },
+          id_remitente: { not: toBigInt(idEmpleado) },
           anulado: false,
         },
         select: {
@@ -431,9 +427,9 @@ export class ChatService {
       const participantes = await this.prisma.chat_participante.findMany({
         where: {
           id_conversacion: {
-            in: idsConversaciones.map((id) => this.toBigInt(id)),
+            in: idsConversaciones.map((id) => toBigInt(id)),
           },
-          id_empleado: this.toBigInt(idEmpleado),
+          id_empleado: toBigInt(idEmpleado),
         },
         select: {
           id_conversacion: true,
@@ -567,8 +563,8 @@ export class ChatService {
       );
     }
 
-    const idConv = this.toBigInt(dto.id_conversacion);
-    const idRem = this.toBigInt(idRemitente);
+    const idConv = toBigInt(dto.id_conversacion);
+    const idRem = toBigInt(idRemitente);
 
     const participante = await this.prisma.chat_participante.findFirst({
       where: { id_conversacion: idConv, id_empleado: idRem },
@@ -642,7 +638,7 @@ export class ChatService {
         id_remitente: idRem,
         texto: dto.texto,
         id_respuesta_a: dto.id_respuesta_a
-          ? this.toBigInt(dto.id_respuesta_a)
+          ? toBigInt(dto.id_respuesta_a)
           : null,
         adjuntos:
           dto.adjuntos && dto.adjuntos.length > 0
@@ -714,8 +710,8 @@ export class ChatService {
       100,
       Math.max(1, Number.isFinite(Number(limit)) ? Number(limit) : 50),
     );
-    const idConv = this.toBigInt(idConversacion);
-    const idEmp = this.toBigInt(idEmpleado);
+    const idConv = toBigInt(idConversacion);
+    const idEmp = toBigInt(idEmpleado);
 
     const participante = await this.prisma.chat_participante.findFirst({
       where: { id_conversacion: idConv, id_empleado: idEmp },
@@ -727,7 +723,7 @@ export class ChatService {
       where: {
         id_conversacion: idConv,
         anulado: false,
-        ...(antesDeId ? { id: { lt: this.toBigInt(antesDeId) } } : {}),
+        ...(antesDeId ? { id: { lt: toBigInt(antesDeId) } } : {}),
       },
       orderBy: { id: 'desc' },
       take: limitNum,
@@ -782,8 +778,8 @@ export class ChatService {
     dto: ActualizarMensajeDto,
     idUsuario: number,
   ) {
-    const idMsg = this.toBigInt(idMensaje);
-    const idUsr = this.toBigInt(idUsuario);
+    const idMsg = toBigInt(idMensaje);
+    const idUsr = toBigInt(idUsuario);
 
     const mensaje = await this.prisma.chat_mensaje.findUnique({
       where: { id: idMsg },
@@ -851,10 +847,10 @@ export class ChatService {
   ) {
     await this.prisma.chat_participante.updateMany({
       where: {
-        id_conversacion: this.toBigInt(idConversacion),
-        id_empleado: this.toBigInt(idEmpleado),
+        id_conversacion: toBigInt(idConversacion),
+        id_empleado: toBigInt(idEmpleado),
       },
-      data: { ultimo_mensaje_leido_id: this.toBigInt(idMensaje) },
+      data: { ultimo_mensaje_leido_id: toBigInt(idMensaje) },
     });
   }
 
@@ -864,7 +860,7 @@ export class ChatService {
 
   async cambiarPermisoChatAdmin(idEmpleado: number, permitido: boolean) {
     const resultado = await this.prisma.usuario.update({
-      where: { id: this.toBigInt(idEmpleado) },
+      where: { id: toBigInt(idEmpleado) },
       data: {
         permiso_chat_admin: permitido,
         fecha_revocacion: permitido ? null : new Date(),
@@ -880,7 +876,7 @@ export class ChatService {
   }
 
   private async ocultarConversacionesConAdmin(idEmpleado: number) {
-    const idEmp = this.toBigInt(idEmpleado);
+    const idEmp = toBigInt(idEmpleado);
     const participaciones = await this.prisma.chat_participante.findMany({
       where: { id_empleado: idEmp, activo: true, eliminado_para_mi: false },
       include: {
@@ -920,7 +916,7 @@ export class ChatService {
     await this.prisma.chat_participante.updateMany({
       where: {
         id_conversacion: {
-          in: idsConversacionesAdmin.map((id) => this.toBigInt(id)),
+          in: idsConversacionesAdmin.map((id) => toBigInt(id)),
         },
         id_empleado: idEmp,
       },
@@ -933,7 +929,7 @@ export class ChatService {
   }
 
   private async restaurarConversacionesConAdmin(idEmpleado: number) {
-    const idEmp = this.toBigInt(idEmpleado);
+    const idEmp = toBigInt(idEmpleado);
     const participaciones = await this.prisma.chat_participante.findMany({
       where: { id_empleado: idEmp, activo: true, eliminado_para_mi: true },
       include: {
@@ -973,14 +969,11 @@ export class ChatService {
     await this.prisma.chat_participante.updateMany({
       where: {
         id_conversacion: {
-          in: idsConversacionesAdmin.map((id) => this.toBigInt(id)),
+          in: idsConversacionesAdmin.map((id) => toBigInt(id)),
         },
         id_empleado: idEmp,
       },
       data: { eliminado_para_mi: false, fecha_eliminacion: null },
-    });
-
-    idsConversacionesAdmin.forEach((idConv) => {
     });
   }
 
@@ -991,8 +984,8 @@ export class ChatService {
   ) {
     return this.prisma.chat_participante.updateMany({
       where: {
-        id_conversacion: this.toBigInt(idConversacion),
-        id_empleado: this.toBigInt(idEmpleado),
+        id_conversacion: toBigInt(idConversacion),
+        id_empleado: toBigInt(idEmpleado),
       },
       data: { fijado },
     });
@@ -1005,8 +998,8 @@ export class ChatService {
   ) {
     return this.prisma.chat_participante.updateMany({
       where: {
-        id_conversacion: this.toBigInt(idConversacion),
-        id_empleado: this.toBigInt(idEmpleado),
+        id_conversacion: toBigInt(idConversacion),
+        id_empleado: toBigInt(idEmpleado),
       },
       data: { notificaciones_activas: activas },
     });
@@ -1017,11 +1010,11 @@ export class ChatService {
     dto: EditarGrupoDto,
     idEmpleado: number,
   ) {
-    const idConv = this.toBigInt(idConversacion);
+    const idConv = toBigInt(idConversacion);
     const participante = await this.prisma.chat_participante.findFirst({
       where: {
         id_conversacion: idConv,
-        id_empleado: this.toBigInt(idEmpleado),
+        id_empleado: toBigInt(idEmpleado),
       },
     });
     if (!participante || !this.puedeGestionarGrupo(participante.rol)) {
@@ -1044,11 +1037,11 @@ export class ChatService {
     dto: AgregarMiembrosDto,
     idEmpleado: number,
   ) {
-    const idConv = this.toBigInt(idConversacion);
+    const idConv = toBigInt(idConversacion);
     const participante = await this.prisma.chat_participante.findFirst({
       where: {
         id_conversacion: idConv,
-        id_empleado: this.toBigInt(idEmpleado),
+        id_empleado: toBigInt(idEmpleado),
       },
     });
     if (!participante || !this.puedeGestionarGrupo(participante.rol)) {
@@ -1062,7 +1055,7 @@ export class ChatService {
           where: {
             id_conversacion_id_empleado: {
               id_conversacion: idConv,
-              id_empleado: this.toBigInt(id),
+              id_empleado: toBigInt(id),
             },
           },
           update: {
@@ -1072,7 +1065,7 @@ export class ChatService {
           },
           create: {
             id_conversacion: idConv,
-            id_empleado: this.toBigInt(id),
+            id_empleado: toBigInt(id),
             rol: 'miembro',
           },
         }),
@@ -1091,11 +1084,11 @@ export class ChatService {
     idMiembro: number,
     idEmpleado: number,
   ) {
-    const idConv = this.toBigInt(idConversacion);
+    const idConv = toBigInt(idConversacion);
     const participante = await this.prisma.chat_participante.findFirst({
       where: {
         id_conversacion: idConv,
-        id_empleado: this.toBigInt(idEmpleado),
+        id_empleado: toBigInt(idEmpleado),
       },
     });
     if (!participante || !this.puedeGestionarGrupo(participante.rol)) {
@@ -1105,14 +1098,14 @@ export class ChatService {
     }
 
     const objetivo = await this.prisma.chat_participante.findFirst({
-      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
+      where: { id_conversacion: idConv, id_empleado: toBigInt(idMiembro) },
     });
     if (objetivo?.rol === 'creador') {
       throw new ForbiddenException('No se puede expulsar al creador del grupo');
     }
 
     await this.prisma.chat_participante.updateMany({
-      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
+      where: { id_conversacion: idConv, id_empleado: toBigInt(idMiembro) },
       data: { activo: false },
     });
     return { status: 'ok' };
@@ -1124,11 +1117,11 @@ export class ChatService {
     idEmpleado: number,
     otorgar: boolean,
   ) {
-    const idConv = this.toBigInt(idConversacion);
+    const idConv = toBigInt(idConversacion);
     const solicitante = await this.prisma.chat_participante.findFirst({
       where: {
         id_conversacion: idConv,
-        id_empleado: this.toBigInt(idEmpleado),
+        id_empleado: toBigInt(idEmpleado),
       },
     });
     if (!solicitante || solicitante.rol !== 'creador') {
@@ -1140,7 +1133,7 @@ export class ChatService {
     const objetivo = await this.prisma.chat_participante.findFirst({
       where: {
         id_conversacion: idConv,
-        id_empleado: this.toBigInt(idMiembro),
+        id_empleado: toBigInt(idMiembro),
         activo: true,
       },
     });
@@ -1154,7 +1147,7 @@ export class ChatService {
     }
 
     await this.prisma.chat_participante.updateMany({
-      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idMiembro) },
+      where: { id_conversacion: idConv, id_empleado: toBigInt(idMiembro) },
       data: { rol: otorgar ? 'admin' : 'miembro' },
     });
     return { status: 'ok' };
@@ -1163,8 +1156,8 @@ export class ChatService {
   async salirDelGrupo(idConversacion: number, idEmpleado: number) {
     await this.prisma.chat_participante.updateMany({
       where: {
-        id_conversacion: this.toBigInt(idConversacion),
-        id_empleado: this.toBigInt(idEmpleado),
+        id_conversacion: toBigInt(idConversacion),
+        id_empleado: toBigInt(idEmpleado),
       },
       data: { activo: false },
     });
@@ -1172,7 +1165,7 @@ export class ChatService {
   }
 
   async eliminarGrupoDefinitivamente(idConversacion: number, idEmpleado: number) {
-    const idConv = this.toBigInt(idConversacion);
+    const idConv = toBigInt(idConversacion);
 
     const conversacion = await this.prisma.chat_conversacion.findUnique({
       where: { id: idConv },
@@ -1186,7 +1179,7 @@ export class ChatService {
     }
 
     const participante = await this.prisma.chat_participante.findFirst({
-      where: { id_conversacion: idConv, id_empleado: this.toBigInt(idEmpleado) },
+      where: { id_conversacion: idConv, id_empleado: toBigInt(idEmpleado) },
     });
     if (!participante || participante.rol !== 'creador') {
       throw new ForbiddenException(
@@ -1316,8 +1309,8 @@ export class ChatService {
   async eliminarConversacionParaMi(idConversacion: number, idEmpleado: number) {
     await this.prisma.chat_participante.updateMany({
       where: {
-        id_conversacion: this.toBigInt(idConversacion),
-        id_empleado: this.toBigInt(idEmpleado),
+        id_conversacion: toBigInt(idConversacion),
+        id_empleado: toBigInt(idEmpleado),
       },
       data: { eliminado_para_mi: true, fecha_eliminacion: new Date() },
     });
@@ -1334,62 +1327,10 @@ export class ChatService {
       );
     await this.prisma.chat_participante.updateMany({
       where: {
-        id_conversacion: this.toBigInt(idConversacion),
+        id_conversacion: toBigInt(idConversacion),
         activo: true,
       },
       data: { eliminado_para_mi: true, fecha_eliminacion: new Date() },
-    });
-  }
-
-  async agregarReaccion(idMensaje: number, idEmpleado: number, emoji: string) {
-    const reaccion = await this.prisma.chat_reaccion.upsert({
-      where: {
-        id_mensaje_id_empleado_emoji: {
-          id_mensaje: this.toBigInt(idMensaje),
-          id_empleado: this.toBigInt(idEmpleado),
-          emoji: emoji,
-        },
-      },
-      update: {},
-      create: {
-        id_mensaje: this.toBigInt(idMensaje),
-        id_empleado: this.toBigInt(idEmpleado),
-        emoji: emoji,
-      },
-    });
-    return serializarBigInt(reaccion);
-  }
-
-  async quitarReaccion(idMensaje: number, idEmpleado: number, emoji: string) {
-    await this.prisma.chat_reaccion.deleteMany({
-      where: {
-        id_mensaje: this.toBigInt(idMensaje),
-        id_empleado: this.toBigInt(idEmpleado),
-        emoji: emoji,
-      },
-    });
-  }
-
-  async obtenerUsuariosConectados() {
-    const cincoMinutosAtras = new Date(Date.now() - 5 * 60 * 1000);
-    return this.prisma.usuario.findMany({
-      where: { estado: 'activo', ultimo_login: { gte: cincoMinutosAtras } },
-      select: {
-        id: true,
-        usuario: true,
-        ultimo_login: true,
-        usuario_detalle: {
-          select: {
-            nombres: true,
-            apellidos: true,
-            url_foto_perfil: true,
-            fecha_ingreso: true,
-            rol: { select: { nombre: true } },
-            tipo_empleado: { select: { nombre: true } },
-          },
-        },
-        equipo_miembro: { select: { equipo: { select: { nombre: true } } } },
-      },
     });
   }
 

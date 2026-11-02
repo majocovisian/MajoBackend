@@ -1,10 +1,5 @@
-import {
-  OnGatewayConnection,
-  OnGatewayDisconnect,
-  WebSocketGateway,
-  WebSocketServer,
-} from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
+import { WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import { Server } from 'socket.io';
 
 @WebSocketGateway({
   namespace: '/horarios',
@@ -13,17 +8,9 @@ import { Server, Socket } from 'socket.io';
     credentials: true,
   },
 })
-export class HorariosGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
-{
+export class HorariosGateway {
   @WebSocketServer()
   server: Server;
-
-  handleConnection(client: Socket) {
-  }
-
-  handleDisconnect(client: Socket) {
-  }
 
   notificarCambio(tipo: 'creado' | 'actualizado' | 'estado', horario: any) {
     this.server?.emit('horarios:actualizado', {

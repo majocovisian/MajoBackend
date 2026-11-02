@@ -6,15 +6,23 @@ import {
   Param,
   Post,
   Query,
-  UseGuards,
+  ForbiddenException,
 } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { Public } from '../common/decorators/public.decorator';
+import { Public } from '../auth/decorators/public.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { RegistrosService } from './registros.service';
 
 @Controller('auth')
 export class RegistrosController {
   constructor(private readonly service: RegistrosService) {}
+
+  private exigirAdminOSupervisor(user: JwtPayload) {
+    const rol = String(user.rol ?? '').toLowerCase();
+    if (!rol.includes('admin') && !rol.includes('super')) {
+      throw new ForbiddenException('No tienes permiso para esta acción');
+    }
+  }
 
   @Public()
   @Post('registro')
@@ -22,39 +30,43 @@ export class RegistrosController {
     return this.service.registrar(dto);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Get('codigo-registro')
-  codigo() {
+  codigo(@CurrentUser() user: JwtPayload) {
+    this.exigirAdminOSupervisor(user);
     return this.service.codigoVigente();
   }
 
-  @UseGuards(JwtAuthGuard)
   @Post('codigo-registro/generar')
-  generar(@Body() body: any) {
+  generar(@CurrentUser() user: JwtPayload, @Body() body: any) {
+    this.exigirAdminOSupervisor(user);
     return this.service.generarHoy(body?.generadoPor);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Get('solicitudes')
-  solicitudes() {
+  solicitudes(@CurrentUser() user: JwtPayload) {
+    this.exigirAdminOSupervisor(user);
     return this.service.solicitudes();
   }
 
-  @UseGuards(JwtAuthGuard)
   @Post('solicitudes/:id/aprobar')
-  aprobar(@Param('id') id: string) {
+  aprobar(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    this.exigirAdminOSupervisor(user);
     return this.service.aprobar(id);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Post('solicitudes/:id/rechazar')
-  rechazar(@Param('id') id: string, @Body() body: any) {
+  rechazar(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() body: any,
+  ) {
+    this.exigirAdminOSupervisor(user);
     return this.service.rechazar(id, body?.motivo);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Delete('solicitudes/:id')
-  borrar(@Param('id') id: string) {
+  borrar(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    this.exigirAdminOSupervisor(user);
     return this.service.borrarUsuario(id);
   }
 

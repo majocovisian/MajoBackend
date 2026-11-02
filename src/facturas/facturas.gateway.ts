@@ -4,6 +4,7 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
@@ -26,11 +27,13 @@ export class FacturasGateway
 {
   @WebSocketServer() server: Server;
 
+  private readonly logger = new Logger(FacturasGateway.name);
+
   handleConnection(client: Socket) {
-    console.log(`[WS Facturas] conectado: ${client.id}`);
+    this.logger.log(`Conectado: ${client.id}`);
   }
   handleDisconnect(client: Socket) {
-    console.log(`[WS Facturas] desconectado: ${client.id}`);
+    this.logger.log(`Desconectado: ${client.id}`);
   }
 
   notificar(payload: {

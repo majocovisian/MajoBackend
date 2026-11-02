@@ -1,26 +1,13 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { existsSync, unlinkSync, readFileSync } from 'fs';
 import { join } from 'path';
 import AdmZip from 'adm-zip';
 import { CreateFacturaDto } from './dto/create-factura.dto';
 import { FacturasGateway } from './facturas.gateway';
+import { MESES_NOMBRES } from '../core/common/utils/meses.util';
 
-const MESES = [
-  'ENERO',
-  'FEBRERO',
-  'MARZO',
-  'ABRIL',
-  'MAYO',
-  'JUNIO',
-  'JULIO',
-  'AGOSTO',
-  'SEPTIEMBRE',
-  'OCTUBRE',
-  'NOVIEMBRE',
-  'DICIEMBRE',
-];
-const mesKey = (d = new Date()) => `${MESES[d.getMonth()]}_${d.getFullYear()}`;
+const mesKey = (d = new Date()) => `${MESES_NOMBRES[d.getMonth()]}_${d.getFullYear()}`;
 const periodoDe = (key: string) => key.replace('_', ' ');
 const formatFileSize = (b: number) =>
   b < 1024 * 1024

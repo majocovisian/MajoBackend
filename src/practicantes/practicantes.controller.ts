@@ -1,16 +1,14 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
-import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
-import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
-import type { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
-import { PracticanteService } from './practicante.service';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { PracticanteService } from './practicantes.service';
 
 @Controller('practicante')
-@UseGuards(JwtAuthGuard)
 export class PracticanteController {
   constructor(private readonly service: PracticanteService) {}
 
   private idDe(user: JwtPayload): bigint {
-    return BigInt((user as any).id_empleado ?? (user as any).id);
+    return BigInt(user.id_empleado ?? user.id);
   }
 
   @Get('estado')

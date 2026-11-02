@@ -8,7 +8,6 @@ import {
   Patch,
   Post,
   Put,
-  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -16,6 +15,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { TareasService } from './tareas.service';
 import { CrearTareaDto } from './dto/crear-tarea.dto';
 import { EditarTareaDto } from './dto/editar-tarea.dto';
@@ -28,24 +29,32 @@ import {
 export class TareasController {
   constructor(private readonly tareasService: TareasService) { }
 
+  private idDe(user: JwtPayload): string {
+    return String(user.id_empleado ?? user.id);
+  }
+
+  private exigirJefe(user: JwtPayload) {
+    const rol = String(user.rol ?? '').toLowerCase();
+    if (!rol.includes('admin') && !rol.includes('super')) {
+      throw new ForbiddenException(
+        'Solo el administrador o supervisor puede realizar esta acción',
+      );
+    }
+  }
+
   @Get('personas')
-  async getPersonas(
-    @Query('role') role: string,
-    @Query('userId') userId?: string,
-  ) {
-    return this.tareasService.findPersonas(role, userId);
+  async getPersonas(@CurrentUser() user: JwtPayload) {
+    return this.tareasService.findPersonas(user.rol, this.idDe(user));
   }
 
   @Get()
-  async getTareas(
-    @Query('role') role: string,
-    @Query('userId') userId?: string,
-  ) {
-    return this.tareasService.findAll(role, userId);
+  async getTareas(@CurrentUser() user: JwtPayload) {
+    return this.tareasService.findAll(user.rol, this.idDe(user));
   }
 
   @Post()
-  async crearTarea(@Body() dto: CrearTareaDto) {
+  async crearTarea(@Body() dto: CrearTareaDto, @CurrentUser() user: JwtPayload) {
+    this.exigirJefe(user);
     return this.tareasService.crear(dto);
   }
 
@@ -53,10 +62,9 @@ export class TareasController {
   async editarTarea(
     @Param('id') id: string,
     @Body() dto: EditarTareaDto,
-    @Query('userId') userId: string,
-    @Query('role') role: string,
+    @CurrentUser() user: JwtPayload,
   ) {
-    return this.tareasService.editar(id, dto, userId, role);
+    return this.tareasService.editar(id, dto, this.idDe(user), user.rol);
   }
 
   @Patch(':id/iniciar')
@@ -98,7 +106,12 @@ export class TareasController {
   }
 
   @Patch(':id/aprobar')
-  async aprobarTarea(@Param('id') id: string, @Body() dto: ComentarioTareaDto) {
+  async aprobarTarea(
+    @Param('id') id: string,
+    @Body() dto: ComentarioTareaDto,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    this.exigirJefe(user);
     return this.tareasService.aprobar(id, dto.comentario);
   }
 
@@ -106,26 +119,27 @@ export class TareasController {
   async devolverTarea(
     @Param('id') id: string,
     @Body() dto: ComentarioTareaDto,
+    @CurrentUser() user: JwtPayload,
   ) {
+    this.exigirJefe(user);
     return this.tareasService.devolver(id, dto.comentario);
   }
 
   @Patch(':id/cancelar')
-  async cancelarTarea(@Param('id') id: string) {
+  async cancelarTarea(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    this.exigirJefe(user);
     return this.tareasService.cancelar(id);
   }
 
   @Patch(':id/rehabilitar')
-  async rehabilitarTarea(@Param('id') id: string) {
+  async rehabilitarTarea(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    this.exigirJefe(user);
     return this.tareasService.rehabilitar(id);
   }
 
   @Delete(':id')
-  async eliminarTarea(
-    @Param('id') id: string,
-    @Query('role') role: string,
-  ) {
-    const rol = String(role ?? '').toLowerCase();
+  async eliminarTarea(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    const rol = String(user.rol ?? '').toLowerCase();
     if (!rol.includes('admin') && !rol.includes('super')) {
       throw new ForbiddenException(
         'Solo el administrador o supervisor puede eliminar tareas',

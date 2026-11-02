@@ -4,6 +4,7 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 
 @WebSocketGateway({
@@ -27,12 +28,14 @@ export class HonorariosGateway
   @WebSocketServer()
   server: Server;
 
+  private readonly logger = new Logger(HonorariosGateway.name);
+
   handleConnection(client: Socket) {
-    console.log(`[WS Honorarios] Cliente conectado: ${client.id}`);
+    this.logger.log(`Cliente conectado: ${client.id}`);
   }
 
   handleDisconnect(client: Socket) {
-    console.log(`[WS Honorarios] Cliente desconectado: ${client.id}`);
+    this.logger.log(`Cliente desconectado: ${client.id}`);
   }
 
   notificarReciboSubido(data: any) {

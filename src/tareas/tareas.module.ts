@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { TareasService } from './tareas.service';
 import { TareasController } from './tareas.controller';
 import { TareasGateway } from './tareas.gateway';
-import { PrismaModule } from 'src/prisma/prisma.module';
+import { PrismaModule } from '../core/prisma/prisma.module';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
@@ -19,6 +19,5 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
   ],
   controllers: [TareasController],
   providers: [TareasService, TareasGateway],
-  exports: [TareasService],
 })
 export class TareasModule {}

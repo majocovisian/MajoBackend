@@ -1,5 +1,5 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { TipoMarca } from './dto/registrar-tiempo.dto';
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { minutosTardanza, reglaPorFecha } from '../horarios/regla-horario';
@@ -26,10 +26,6 @@ export class AsistenciaService {
     }
     this.configCache = { data, exp: now + 60_000 };
     return data;
-  }
-
-  invalidarConfigCache() {
-    this.configCache = null;
   }
 
   private soloFecha(date: Date): Date {
@@ -83,13 +79,6 @@ export class AsistenciaService {
         0,
       ),
     );
-  }
-
-  async obtenerRegistroHoy(idEmpleado: bigint) {
-    const hoy = this.soloFecha(this.ahoraPeru());
-    return this.prisma.horario_registro.findFirst({
-      where: { id_empleado: idEmpleado, fecha: hoy },
-    });
   }
 
   async registrarTiempo(idEmpleado: bigint, tipo: TipoMarca) {
@@ -221,30 +210,12 @@ export class AsistenciaService {
     return { durBreak, durAlmuerzo };
   }
 
-  private calcularHorasLaborales(registro: any): number {
-    if (!registro?.entrada || !registro?.salida) return 0;
-    const total = this.minutosEntre(new Date(registro.entrada), new Date(registro.salida));
-    const { durBreak, durAlmuerzo } = this.calcularDuraciones(registro);
-    return Math.max(0, total - durBreak - durAlmuerzo);
-  }
-
   private calcularMinutosEsperados(fecha: Date, regla: any, feriado: any): number {
     if (!regla?.es_laborable || !regla.hora_entrada || !regla.hora_salida) return 0;
     const ent = this.combinar(fecha, regla.hora_entrada);
     let sal = this.combinar(fecha, regla.hora_salida);
     if (feriado?.es_medio_dia && feriado.hora_limite) sal = this.combinar(fecha, feriado.hora_limite);
     return Math.max(0, this.minutosEntre(ent, sal));
-  }
-
-  private calcularHorasExtras(idEmpleado: bigint, registro: any, fecha: Date, feriado: any): number {
-    if (!registro?.entrada || !registro?.salida) return 0;
-    const regla = this.resolverReglaDiaSync(idEmpleado, registro, fecha);
-    if (!regla?.hora_salida) return 0;
-    if (feriado?.horas_extras_aplica) return this.calcularHorasLaborales(registro);
-    let salidaOficial = this.combinar(this.soloFecha(fecha), regla.hora_salida);
-    if (feriado?.es_medio_dia && feriado.hora_limite)
-      salidaOficial = this.combinar(this.soloFecha(fecha), feriado.hora_limite);
-    return Math.max(0, this.minutosEntre(salidaOficial, new Date(registro.salida)));
   }
 
   async procesarSalidaAutomatica() {
@@ -636,12 +607,6 @@ export class AsistenciaService {
     }
     const horario = await this.getHorarioVigente(idEmpleado, fecha);
     return reglaPorFecha(horario?.horario_dias, diaSemana, fecha) ?? null;
-  }
-
-  private resolverReglaDiaSync(idEmpleado: bigint, registro: any, fecha: Date): any {
-    void idEmpleado;
-    void fecha;
-    return registro?.__regla ?? null;
   }
 
   private async getHorarioVigente(idEmpleado: bigint, fecha: Date) {

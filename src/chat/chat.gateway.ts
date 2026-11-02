@@ -24,8 +24,8 @@ import {
   EscribiendoDto,
   EliminarConversacionDto,
 } from './dto/socket-payloads.dto';
-import { PrismaService } from '../prisma/prisma.service';
-import { serializarBigInt } from '../common/utils/bigint.util';
+import { PrismaService } from '../core/prisma/prisma.service';
+import { serializarBigInt, toBigInt } from '../core/common/utils/bigint.util';
 
 @WebSocketGateway({
   namespace: '/chat',
@@ -141,6 +141,27 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  private async emitirAParticipantes(
+    idConversacion: bigint,
+    evento: string,
+    data: any,
+    excluirEmpleado?: number,
+  ) {
+    const participantes = await this.prisma.chat_participante.findMany({
+      where: {
+        id_conversacion: idConversacion,
+        activo: true,
+        ...(excluirEmpleado !== undefined && {
+          id_empleado: { not: toBigInt(excluirEmpleado) },
+        }),
+      },
+      select: { id_empleado: true },
+    });
+    participantes.forEach((part) => {
+      this.emitirAUsuario(Number(part.id_empleado), evento, data);
+    });
+  }
+
   private estaLimitado(
     userId: number,
     clave: string,
@@ -186,17 +207,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const mensaje = await this.chatService.enviarMensaje(dto, userId);
 
-      const participantes = await this.prisma.chat_participante.findMany({
-        where: {
-          id_conversacion: this.toBigInt(dto.id_conversacion),
-          activo: true,
-        },
-        select: { id_empleado: true },
-      });
-
-      participantes.forEach((part) => {
-        this.emitirAUsuario(Number(part.id_empleado), 'nuevo_mensaje', mensaje);
-      });
+      await this.emitirAParticipantes(
+        toBigInt(dto.id_conversacion),
+        'nuevo_mensaje',
+        mensaje,
+      );
 
       return { status: 'ok', mensaje };
     } catch (error: any) {
@@ -221,22 +236,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       );
 
       const msg = await this.prisma.chat_mensaje.findUnique({
-        where: { id: this.toBigInt(data.id_mensaje) },
+        where: { id: toBigInt(data.id_mensaje) },
         select: { id_conversacion: true },
       });
 
       if (msg) {
-        const participantes = await this.prisma.chat_participante.findMany({
-          where: { id_conversacion: msg.id_conversacion, activo: true },
-          select: { id_empleado: true },
-        });
-        participantes.forEach((part) => {
-          this.emitirAUsuario(
-            Number(part.id_empleado),
-            'mensaje_actualizado',
-            mensaje,
-          );
-        });
+        await this.emitirAParticipantes(
+          msg.id_conversacion,
+          'mensaje_actualizado',
+          mensaje,
+        );
       }
 
       return { status: 'ok', mensaje };
@@ -259,22 +268,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       userId,
     );
 
-    const participantes = await this.prisma.chat_participante.findMany({
-      where: {
-        id_conversacion: this.toBigInt(data.id_conversacion),
-        activo: true,
-        id_empleado: { not: this.toBigInt(userId) },
-      },
-      select: { id_empleado: true },
-    });
-
-    participantes.forEach((part) => {
-      this.emitirAUsuario(Number(part.id_empleado), 'mensaje_leido', {
+    await this.emitirAParticipantes(
+      toBigInt(data.id_conversacion),
+      'mensaje_leido',
+      {
         id_conversacion: data.id_conversacion,
         id_mensaje: data.id_mensaje,
         id_empleado: userId,
-      });
-    });
+      },
+      userId,
+    );
   }
 
   @SubscribeMessage('escribiendo')
@@ -287,31 +290,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     if (this.estaLimitado(userId, 'escribiendo', 10, 10_000)) return;
 
-    const participantes = await this.prisma.chat_participante.findMany({
-      where: {
-        id_conversacion: this.toBigInt(data.id_conversacion),
-        activo: true,
-        id_empleado: { not: this.toBigInt(userId) },
-      },
-      select: { id_empleado: true },
-    });
-
-    participantes.forEach((part) => {
-      this.emitirAUsuario(Number(part.id_empleado), 'usuario_escribiendo', {
+    await this.emitirAParticipantes(
+      toBigInt(data.id_conversacion),
+      'usuario_escribiendo',
+      {
         idEmpleado: userId,
         id_conversacion: data.id_conversacion,
-      });
-    });
-  }
-
-  @SubscribeMessage('agregar_reaccion')
-  async manejarAgregarReaccion() {
-    return { status: 'error', message: 'Las reacciones no están disponibles' };
-  }
-
-  @SubscribeMessage('quitar_reaccion')
-  async manejarQuitarReaccion() {
-    return { status: 'error', message: 'Las reacciones no están disponibles' };
+      },
+      userId,
+    );
   }
 
   @SubscribeMessage('eliminar_conversacion_para_mi')
@@ -352,19 +339,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         userId,
       );
 
-      const participantes = await this.prisma.chat_participante.findMany({
-        where: {
-          id_conversacion: this.toBigInt(data.id_conversacion),
-          activo: true,
-        },
-        select: { id_empleado: true },
-      });
-      participantes.forEach((part) => {
-        this.emitirAUsuario(Number(part.id_empleado), 'conversacion_eliminada', {
+      await this.emitirAParticipantes(
+        toBigInt(data.id_conversacion),
+        'conversacion_eliminada',
+        {
           id_conversacion: data.id_conversacion,
           paraTodos: true,
-        });
-      });
+        },
+      );
 
       return { status: 'ok' };
     } catch (error: any) {
@@ -411,9 +393,5 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   obtenerUltimaConexion(idEmpleado: number): Date | null {
     return this.ultimaConexion.get(idEmpleado) ?? null;
-  }
-
-  private toBigInt(value: number | string): bigint {
-    return BigInt(Number(value));
   }
 }

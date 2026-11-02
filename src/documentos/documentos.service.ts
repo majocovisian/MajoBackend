@@ -1,7 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { PrismaService } from 'src/prisma/prisma.service';
-import { CrearDocumentoDto } from 'src/documentos/dto/crear-documento.dto';
+import { PrismaService } from '../core/prisma/prisma.service';
+import { CrearDocumentoDto } from './dto/crear-documento.dto';
+import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import AdmZip from 'adm-zip';
 import { existsSync, readFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
@@ -42,14 +43,14 @@ export class DocumentosService {
     this.logger.log(`Documentos vencidos eliminados: ${vencidos.length}`);
   }
 
-  private normalizarRol(user: any) {
+  private normalizarRol(user: JwtPayload) {
     const rol = String(user.rol ?? '').toLowerCase().trim();
     if (rol === 'administrador' || rol === 'administrator') return 'admin';
     if (rol === 'supervisor de ventas' || rol === 'supervisor de operaciones') return 'supervisor';
     return rol;
   }
 
-  async listarDocumentos(user: any, supervisorId?: string) {
+  async listarDocumentos(user: JwtPayload, supervisorId?: string) {
     const rol = this.normalizarRol(user);
     if (rol !== 'admin' && rol !== 'supervisor' && rol !== 'empleado' && rol !== 'practicante') {
       throw new ForbiddenException('No tienes permisos para consultar documentos');
@@ -78,7 +79,7 @@ export class DocumentosService {
     }));
   }
 
-  async listarPorEmpleado(user: any, empleadoId: bigint) {
+  async listarPorEmpleado(user: JwtPayload, empleadoId: bigint) {
     const rol = this.normalizarRol(user);
     const usuarioId = BigInt(user.id_empleado ?? user.id);
     if (rol !== 'admin' && rol !== 'supervisor' && rol !== 'empleado' && rol !== 'practicante') {
@@ -104,7 +105,7 @@ export class DocumentosService {
     return documentos.map((doc) => ({ ...doc, id: doc.id.toString(), id_empleado: doc.id_empleado.toString(), peso_bytes: doc.peso_bytes?.toString() ?? '0' }));
   }
 
-  async crearZip(user: any, empleadoId?: string) {
+  async crearZip(user: JwtPayload, empleadoId?: string) {
     const rol = this.normalizarRol(user);
     if (rol !== 'admin' && rol !== 'supervisor') {
       throw new ForbiddenException('No tienes permisos para descargar documentos');
@@ -145,7 +146,7 @@ export class DocumentosService {
     return zip.toBuffer();
   }
 
-  async crearDocumento(user: any, dto: CrearDocumentoDto, archivo?: Express.Multer.File) {
+  async crearDocumento(user: JwtPayload, dto: CrearDocumentoDto, archivo?: Express.Multer.File) {
     if (this.normalizarRol(user) !== 'supervisor') {
       throw new ForbiddenException('Solo los supervisores pueden subir documentos');
     }
@@ -161,7 +162,7 @@ export class DocumentosService {
     });
   }
 
-  async eliminarDocumento(user: any, docId: bigint) {
+  async eliminarDocumento(user: JwtPayload, docId: bigint) {
     const rol = this.normalizarRol(user);
     const idEmpleado = BigInt(user.id_empleado ?? user.id);
     if (rol !== 'admin' && rol !== 'supervisor') {

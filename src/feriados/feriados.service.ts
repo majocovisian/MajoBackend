@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { FeriadosGateway } from './feriados.gateway';
 import { CreateFeriadoDto } from './dto/create-feriado.dto';
 import { UpdateFeriadoDto } from './dto/update-feriado.dto';
@@ -47,17 +47,6 @@ export class FeriadosService {
       fecha: { lte: f },
       OR: [{ fecha_fin: null, fecha: { gte: f } }, { fecha_fin: { gte: f } }],
     };
-  }
-
-  private validarBase(dto: { aplica_todos?: boolean; id_empleado?: string }) {
-    if (dto.aplica_todos === false && !dto.id_empleado) {
-      throw new BadRequestException(
-        'Si no aplica a todos, debes indicar el empleado',
-      );
-    }
-    if (dto.aplica_todos !== false && dto.id_empleado) {
-      throw new BadRequestException('Si aplica a todos, no envíes id_empleado');
-    }
   }
 
   private async validarSolape(

@@ -2,12 +2,11 @@ import { Module } from '@nestjs/common';
 import { HorariosService } from './horarios.service';
 import { HorariosController } from './horarios.controller';
 import { HorariosGateway } from './horarios.gateway';
-import { PrismaModule } from '../prisma/prisma.module';
+import { PrismaModule } from '../core/prisma/prisma.module';
 
 @Module({
   imports: [PrismaModule],
   controllers: [HorariosController],
   providers: [HorariosService, HorariosGateway],
-  exports: [HorariosService, HorariosGateway],
 })
 export class HorariosModule {}

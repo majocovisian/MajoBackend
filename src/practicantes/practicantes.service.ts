@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../core/prisma/prisma.service';
 import { EstadisticasGateway } from '../estadisticas/estadisticas.gateway';
 import { CUOTA_MES_MIN, calcularArrastreMin } from './horas-arrastre.util';
 

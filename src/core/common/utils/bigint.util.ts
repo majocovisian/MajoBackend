@@ -25,3 +25,7 @@ export function serializarBigInt<T>(valor: T): T {
 
   return valor;
 }
+
+export function toBigInt(valor: number | string): bigint {
+  return BigInt(Number(valor));
+}
