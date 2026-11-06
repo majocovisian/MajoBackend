@@ -31,6 +31,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       usuario: String(payload.usuario),
       rol: String(payload.rol),
       id_empleado: Number(payload.id_empleado),
+      cargo: payload.cargo ? String(payload.cargo) : null,
     };
   }
 }

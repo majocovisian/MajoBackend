@@ -1,5 +1,6 @@
 import {
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Put,
@@ -24,8 +25,24 @@ export class ComisionVentaController {
     }
   }
 
+  private exigirAccesoComisiones(user: JwtPayload) {
+    if (user.rol === 'Admin' || user.rol === 'Supervisor') return;
+    const cargo = (user.cargo ?? '')
+      .trim()
+      .replace(/[\s_]+/g, ' ')
+      .toLowerCase();
+    if (
+      user.rol === 'Empleado' &&
+      (cargo === 'asesor' || cargo === 'asesor vodafone')
+    ) {
+      return;
+    }
+    throw new ForbiddenException('Acceso denegado');
+  }
+
   @Get('mis-ventas')
   async misVentas(@CurrentUser() user: JwtPayload) {
+    this.exigirAccesoComisiones(user);
     return this.service.misVentas(user.id_empleado);
   }
 
@@ -34,6 +51,7 @@ export class ComisionVentaController {
     @CurrentUser() user: JwtPayload,
     @Body() dto: CrearComisionDto,
   ) {
+    this.exigirAccesoComisiones(user);
     return this.service.crearVenta(user.id_empleado, dto);
   }
 
@@ -48,6 +66,7 @@ export class ComisionVentaController {
     @CurrentUser() user: JwtPayload,
     @Param('idAsesor', ParseIntPipe) idAsesor: number,
   ) {
+    this.exigirRol(user, 'Supervisor', 'Admin');
     return this.service.ventasDeUnAsesor(user.id_empleado, idAsesor);
   }
 
@@ -63,7 +82,7 @@ export class ComisionVentaController {
 
   @Get('todas')
   async ventasTodas(@CurrentUser() user: JwtPayload) {
-    this.exigirRol(user, 'Admin', 'Supervisor', 'Empleado');
+    this.exigirAccesoComisiones(user);
     return this.service.ventasTodos();
   }
 
@@ -101,7 +120,7 @@ export class ComisionVentaController {
     @Param('idVenta', ParseIntPipe) idVenta: number,
     @Body() dto: ActualizarComisionDto,
   ) {
-    this.exigirRol(user, 'Supervisor', 'Admin', 'Empleado');
+    this.exigirAccesoComisiones(user);
     return this.service.actualizarVenta(
       idVenta,
       user.id_empleado,
