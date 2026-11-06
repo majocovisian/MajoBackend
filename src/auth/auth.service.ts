@@ -25,6 +25,7 @@ export class AuthService {
             select: {
               id_empleado: true,
               rol: { select: { nombre: true } },
+              tipo_empleado: { select: { nombre: true } },
             },
           },
         },
