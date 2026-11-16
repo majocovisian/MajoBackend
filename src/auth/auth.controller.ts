@@ -38,13 +38,32 @@ export class AuthController {
   }
 
   @Get('me')
-  async getProfile(@CurrentUser() user: JwtPayload) {
+  async getProfile(
+    @CurrentUser() user: JwtPayload,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const fullProfile = await this.authService.getFullProfile(user.id);
+    const rolActual = fullProfile.rol ?? user.rol;
+    const cargoActual = fullProfile.cargo ?? null;
+
+    let accessToken: string | undefined;
+    if (rolActual !== user.rol || cargoActual !== (user.cargo ?? null)) {
+      accessToken = this.authService.login({
+        ...user,
+        rol: rolActual,
+        cargo: cargoActual,
+      }).access_token;
+      res.cookie('token', accessToken, {
+        ...this.opcionesCookie(),
+        maxAge: 8 * 60 * 60 * 1000,
+      });
+    }
 
     return {
       id: user.id,
       usuario: user.usuario,
-      rol: user.rol,
+      rol: rolActual,
+      access_token: accessToken,
       id_empleado: user.id_empleado,
       nombres: fullProfile.nombres,
       apellidos: fullProfile.apellidos,
