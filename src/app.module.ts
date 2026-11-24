@@ -38,6 +38,7 @@ import { ChatModule } from './chat/chat.module';
 import { NoticiasModule } from './noticias/noticias.module';
 import { PracticanteModule } from './practicantes/practicantes.module';
 import { MetaModule } from './metas/metas.module';
+import { BasesModule } from './bases/bases.module';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { MetaModule } from './metas/metas.module';
     NoticiasModule,
     PracticanteModule,
     MetaModule,
+    BasesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

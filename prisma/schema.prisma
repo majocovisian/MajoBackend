@@ -310,7 +310,7 @@ model horario_dias {
   vigente_desde  DateTime  @default(dbgenerated("'2000-01-01'::date")) @db.Date
   vigente_hasta  DateTime? @db.Date
   creado_por     BigInt?
-  creado_en     DateTime? @default(now()) @db.Timestamp(6)
+  creado_en      DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en DateTime? @default(now()) @db.Timestamp(6)
   horario        horario   @relation(fields: [id_horario], references: [id], onUpdate: NoAction, map: "fk_horario_dias_horario")
 
@@ -643,6 +643,9 @@ model usuario {
   permiso_chat_admin                                 Boolean                   @default(false)
   fecha_revocacion                                   DateTime?                 @db.Timestamp(6)
   notificacions                                      notificacion[]            @relation(map: "fk_notificacion_usuario")
+  base_registro_asesor                               base_registro[]           @relation("base_registro_asesor")
+  base_registro_asignador                            base_registro[]           @relation("base_registro_asignador")
+  base_comentario                                    base_comentario[]
 
   @@index([correo_empresarial], map: "idx_usuario_correo")
   @@index([estado], map: "idx_usuario_estado")
@@ -937,4 +940,56 @@ model planta {
   creado_en      DateTime? @default(now()) @db.Timestamp(6)
   actualizado_en DateTime? @default(now()) @db.Timestamp(6)
   activo         Boolean   @default(true)
+}
+
+model base_estado {
+  id             BigInt          @id @default(autoincrement())
+  nombre         String          @unique @db.VarChar(60)
+  color          String          @db.VarChar(7)
+  orden          Int             @default(0)
+  activo         Boolean         @default(true)
+  creado_en      DateTime?       @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime?       @default(now()) @db.Timestamp(6)
+  base_registro  base_registro[]
+
+  @@index([activo, orden], map: "idx_base_estado_activo_orden")
+}
+
+model base_registro {
+  id                  BigInt            @id @default(autoincrement())
+  dni                 String?           @db.VarChar(20)
+  nombre              String?           @db.VarChar(200)
+  numero              String            @unique(map: "uq_base_registro_numero") @db.VarChar(20)
+  fibra               String?           @db.VarChar(50)
+  operador            String?           @db.VarChar(100)
+  fecha_planificacion DateTime?         @db.Timestamp(6)
+  fecha_texto         String?           @db.VarChar(200)
+  id_estado           BigInt?
+  id_asesor           BigInt
+  asignado_por        BigInt
+  asignado_en         DateTime          @default(now()) @db.Timestamp(6)
+  nombre_archivo      String?           @db.VarChar(255)
+  creado_en           DateTime?         @default(now()) @db.Timestamp(6)
+  actualizado_en      DateTime?         @default(now()) @db.Timestamp(6)
+  estado              base_estado?      @relation(fields: [id_estado], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_estado")
+  asesor              usuario           @relation("base_registro_asesor", fields: [id_asesor], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_asesor")
+  comentarios         base_comentario[]
+  asignador           usuario           @relation("base_registro_asignador", fields: [asignado_por], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_asignador")
+
+  @@index([id_asesor, asignado_en(sort: Desc)], map: "idx_base_registro_asesor")
+  @@index([id_estado], map: "idx_base_registro_estado")
+  @@index([dni], map: "idx_base_registro_dni")
+  @@index([asignado_en(sort: Desc)], map: "idx_base_registro_asignado_en")
+}
+
+model base_comentario {
+  id          BigInt        @id @default(autoincrement())
+  id_registro BigInt
+  id_usuario  BigInt
+  texto       String
+  creado_en   DateTime      @default(now()) @db.Timestamp(6)
+  registro    base_registro @relation(fields: [id_registro], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_base_comentario_registro")
+  usuario     usuario       @relation(fields: [id_usuario], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_comentario_usuario")
+
+  @@index([id_registro, creado_en(sort: Desc)], map: "idx_base_comentario_registro")
 }
