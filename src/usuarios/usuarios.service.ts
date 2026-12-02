@@ -224,7 +224,7 @@ export class UsuariosService {
     };
   }
 
-  async updateUsuario(id: number, dto: UpdateUsuarioDto) {
+  async updateUsuario(id: number, dto: UpdateUsuarioDto, autor?: bigint) {
     const usuario = await this.prisma.usuario.findUnique({
       where: { id: BigInt(id) },
     });
@@ -328,6 +328,7 @@ export class UsuariosService {
           BigInt(id),
           dto.id_horario ? BigInt(dto.id_horario) : null,
           hoy,
+          autor ?? null,
         );
       }
 

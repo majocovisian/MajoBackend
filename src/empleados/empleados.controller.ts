@@ -83,8 +83,12 @@ export class EmpleadosController {
   }
 
   @Put(':id')
-  actualizar(@Param('id') id: string, @Body() dto: any) {
-    return this.service.actualizar(id, dto);
+  actualizar(
+    @Param('id') id: string,
+    @Body() dto: any,
+    @Req() req: PeticionAutenticada,
+  ) {
+    return this.service.actualizar(id, dto, this.idUsuarioDe(req));
   }
 
   @Delete(':id')
