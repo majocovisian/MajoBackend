@@ -16,6 +16,10 @@ import { TipoEmpleadoModule } from './catalogos/tipo-empleado/tipo-empleado.modu
 import { NacionalidadModule } from './catalogos/nacionalidad/nacionalidad.module';
 import { DocIdentidadModule } from './catalogos/doc-identidad/doc-identidad.module';
 import { BancoModule } from './catalogos/banco/banco.module';
+import { VentaTipoClienteModule } from './catalogos/venta-tipo-cliente/venta-tipo-cliente.module';
+import { VentaTipoDocumentoModule } from './catalogos/venta-tipo-documento/venta-tipo-documento.module';
+import { VentaEntidadBancariaModule } from './catalogos/venta-entidad-bancaria/venta-entidad-bancaria.module';
+import { VentaProvinciaModule } from './catalogos/venta-provincia/venta-provincia.module';
 import { TareaCategoriaModule } from './catalogos/tarea-categoria/tarea-categoria.module';
 import { PlantaModule } from './catalogos/planta/planta.module';
 import { TipoNoticiaModule } from './catalogos/tipo-noticia/tipo-noticia.module';
@@ -61,6 +65,10 @@ import { BasesModule } from './bases/bases.module';
     NacionalidadModule,
     DocIdentidadModule,
     BancoModule,
+    VentaTipoClienteModule,
+    VentaTipoDocumentoModule,
+    VentaEntidadBancariaModule,
+    VentaProvinciaModule,
     TareaCategoriaModule,
     TipoNoticiaModule,
     PlantaModule,

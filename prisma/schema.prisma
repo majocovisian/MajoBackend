@@ -645,6 +645,8 @@ model usuario {
   notificacions                                      notificacion[]            @relation(map: "fk_notificacion_usuario")
   base_registro_asesor                               base_registro[]           @relation("base_registro_asesor")
   base_registro_asignador                            base_registro[]           @relation("base_registro_asignador")
+  venta_formulario_supervisor                        venta_formulario[]        @relation("venta_formulario_supervisor")
+  venta_formulario_agente                            venta_formulario[]        @relation("venta_formulario_agente")
   base_comentario                                    base_comentario[]
 
   @@index([correo_empresarial], map: "idx_usuario_correo")
@@ -974,6 +976,7 @@ model base_registro {
   estado              base_estado?      @relation(fields: [id_estado], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_estado")
   asesor              usuario           @relation("base_registro_asesor", fields: [id_asesor], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_asesor")
   comentarios         base_comentario[]
+  formulario          venta_formulario?
   asignador           usuario           @relation("base_registro_asignador", fields: [asignado_por], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_asignador")
 
   @@index([id_asesor, asignado_en(sort: Desc)], map: "idx_base_registro_asesor")
@@ -992,4 +995,76 @@ model base_comentario {
   usuario     usuario       @relation(fields: [id_usuario], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_comentario_usuario")
 
   @@index([id_registro, creado_en(sort: Desc)], map: "idx_base_comentario_registro")
+}
+
+model venta_tipo_cliente {
+  id             BigInt             @id @default(autoincrement())
+  nombre         String             @unique @db.VarChar(60)
+  activo         Boolean            @default(true)
+  creado_en      DateTime?          @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime?          @default(now()) @db.Timestamp(6)
+  formularios    venta_formulario[]
+}
+
+model venta_tipo_documento {
+  id             BigInt             @id @default(autoincrement())
+  nombre         String             @unique @db.VarChar(60)
+  activo         Boolean            @default(true)
+  creado_en      DateTime?          @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime?          @default(now()) @db.Timestamp(6)
+  formularios    venta_formulario[]
+}
+
+model venta_entidad_bancaria {
+  id             BigInt             @id @default(autoincrement())
+  nombre         String             @unique @db.VarChar(100)
+  activo         Boolean            @default(true)
+  creado_en      DateTime?          @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime?          @default(now()) @db.Timestamp(6)
+  formularios    venta_formulario[]
+}
+
+model venta_provincia {
+  id             BigInt             @id @default(autoincrement())
+  nombre         String             @unique @db.VarChar(60)
+  activo         Boolean            @default(true)
+  creado_en      DateTime?          @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime?          @default(now()) @db.Timestamp(6)
+  formularios    venta_formulario[]
+}
+
+model venta_formulario {
+  id                        BigInt                  @id @default(autoincrement())
+  id_registro               BigInt                  @unique
+  id_supervisor             BigInt
+  id_agente                 BigInt
+  nombre_comercial          String                  @db.VarChar(250)
+  codigo_asesor             String                  @db.VarChar(50)
+  fecha_recupero            DateTime                @db.Date
+  id_tipo_cliente           BigInt
+  id_tipo_documento         BigInt
+  nro_documento             String                  @db.VarChar(20)
+  nombre_cliente            String                  @db.VarChar(200)
+  fecha_nacimiento          DateTime                @db.Date
+  email                     String?                 @db.VarChar(150)
+  movil_contacto            String                  @db.VarChar(9)
+  id_entidad_bancaria       BigInt?
+  cuenta                    String?                 @db.VarChar(34)
+  direccion                 String                  @db.VarChar(500)
+  id_provincia              BigInt
+  localidad                 String                  @db.VarChar(150)
+  movil_contacto_2          String?                 @db.VarChar(9)
+  cambio_titularidad_nombre String?                 @db.VarChar(200)
+  creado_en                 DateTime?               @default(now()) @db.Timestamp(6)
+  actualizado_en            DateTime?               @default(now()) @db.Timestamp(6)
+  registro                  base_registro           @relation(fields: [id_registro], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_venta_formulario_registro")
+  supervisor                usuario                 @relation("venta_formulario_supervisor", fields: [id_supervisor], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_supervisor")
+  agente                    usuario                 @relation("venta_formulario_agente", fields: [id_agente], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_agente")
+  tipo_cliente              venta_tipo_cliente      @relation(fields: [id_tipo_cliente], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_tipo_cliente")
+  tipo_documento            venta_tipo_documento    @relation(fields: [id_tipo_documento], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_tipo_documento")
+  entidad_bancaria          venta_entidad_bancaria? @relation(fields: [id_entidad_bancaria], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_entidad_bancaria")
+  provincia                 venta_provincia         @relation(fields: [id_provincia], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_provincia")
+
+  @@index([id_supervisor], map: "idx_venta_formulario_supervisor")
+  @@index([id_agente], map: "idx_venta_formulario_agente")
 }

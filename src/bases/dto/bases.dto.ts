@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsISO8601,
   IsOptional,
@@ -119,6 +120,14 @@ export class ListarRegistrosDto {
   @IsOptional()
   @IsISO8601({ strict: true })
   hasta?: string;
+
+  @IsOptional()
+  @IsIn(['actualizado'])
+  orden?: 'actualizado';
+
+  @IsOptional()
+  @Matches(/^\d{1,15}(,\d{1,15}){0,99}$/, { message: 'Registros no válidos' })
+  ids?: string;
 }
 
 export const PATRON_COLOR = /^#[0-9A-Fa-f]{6}$/;

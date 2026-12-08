@@ -12,10 +12,11 @@ import {
   ListarRegistrosDto,
   MAX_REGISTROS_POR_ASIGNACION,
 } from './dto/bases.dto';
+import { VentasGateway } from './ventas.gateway';
 
-const CARGOS_ASESOR = ['asesor', 'asesor vodafone'];
+export const CARGOS_ASESOR = ['asesor', 'asesor vodafone'];
 
-function normalizarCargo(cargo?: string | null) {
+export function normalizarCargo(cargo?: string | null) {
   return (cargo ?? '')
     .trim()
     .replace(/[\s_]+/g, ' ')
@@ -38,7 +39,10 @@ type Omitido = { numero: string; motivo: 'ya-en-base' | 'repetido' };
 
 @Injectable()
 export class BasesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gateway: VentasGateway,
+  ) {}
 
   async listarEstados() {
     const estados = await this.prisma.base_estado.findMany({
@@ -189,7 +193,7 @@ export class BasesService {
     };
   }
 
-  private async idsEquipoSupervisor(idSupervisor: bigint) {
+  async idsEquipoSupervisor(idSupervisor: bigint) {
     const equipos = await this.prisma.equipo.findMany({
       where: { supervisor_id: idSupervisor },
       select: { id: true },
@@ -258,7 +262,7 @@ export class BasesService {
     }
   }
 
-  private async validarEstados(ids: number[]) {
+  async validarEstados(ids: number[]) {
     if (ids.length === 0) return;
     const encontrados = await this.prisma.base_estado.count({
       where: { id: { in: ids.map((id) => BigInt(id)) }, activo: true },
@@ -320,6 +324,7 @@ export class BasesService {
             id_asesor: BigInt(asignacion.id_asesor),
             asignado_por: BigInt(user.id),
             asignado_en: asignadoEn,
+            actualizado_en: asignadoEn,
           },
         ];
       }),
@@ -363,6 +368,8 @@ export class BasesService {
       porAsesor.set(clave, (porAsesor.get(clave) ?? 0) + 1);
     });
 
+    if (creados.length > 0) this.gateway.avisarCambio();
+
     return {
       guardados: creados.length,
       numeros_guardados: [...guardados],
@@ -374,7 +381,7 @@ export class BasesService {
     };
   }
 
-  private async alcance(
+  async alcance(
     user: JwtPayload,
   ): Promise<Prisma.base_registroWhereInput> {
     if (user.rol === 'Admin') return {};
@@ -391,7 +398,7 @@ export class BasesService {
     throw new ForbiddenException('Acceso denegado');
   }
 
-  private async registroVisible(id: number, user: JwtPayload) {
+  async registroVisible(id: number, user: JwtPayload) {
     const registro = await this.prisma.base_registro.findFirst({
       where: { AND: [{ id: BigInt(id) }, await this.alcance(user)] },
       select: { id: true },
@@ -458,6 +465,7 @@ export class BasesService {
         })),
       }),
     ]);
+    this.gateway.avisarCambio();
 
     return {
       id: Number(id),
@@ -519,6 +527,7 @@ export class BasesService {
           })),
         }),
       ]);
+      this.gateway.avisarCambio();
     }
 
     return {
@@ -581,6 +590,7 @@ export class BasesService {
         },
       }),
     ]);
+    this.gateway.avisarCambio();
 
     return {
       id: Number(id),
@@ -595,6 +605,7 @@ export class BasesService {
       where: { id },
       select: { numero: true },
     });
+    this.gateway.avisarCambio();
     return { id: Number(id), numero, eliminado: true };
   }
 
@@ -634,13 +645,23 @@ export class BasesService {
       });
     }
 
+    if (query.ids) {
+      filtros.push({ id: { in: query.ids.split(',').map((id) => BigInt(id)) } });
+    }
+
     const where: Prisma.base_registroWhereInput = { AND: filtros };
 
     const [total, filas] = await Promise.all([
       this.prisma.base_registro.count({ where }),
       this.prisma.base_registro.findMany({
         where,
-        orderBy: [{ asignado_en: 'desc' }, { id: 'desc' }],
+        orderBy:
+          query.orden === 'actualizado'
+            ? [
+                { actualizado_en: { sort: 'desc', nulls: 'last' } },
+                { id: 'desc' },
+              ]
+            : [{ asignado_en: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
         select: {
@@ -654,6 +675,7 @@ export class BasesService {
           fecha_texto: true,
           nombre_archivo: true,
           asignado_en: true,
+          actualizado_en: true,
           estado: { select: { id: true, nombre: true, color: true } },
           asesor: {
             select: {
@@ -687,6 +709,7 @@ export class BasesService {
         fecha_texto: f.fecha_texto,
         nombre_archivo: f.nombre_archivo,
         asignado_en: f.asignado_en,
+        actualizado_en: f.actualizado_en,
         estado: f.estado
           ? {
               id: Number(f.estado.id),
@@ -889,6 +912,7 @@ export class BasesService {
       where: { id },
       data: { actualizado_en: new Date() },
     });
+    this.gateway.avisarCambio();
     const [comentario] = await this.listarComentarios(idRegistro, user);
     return comentario;
   }
@@ -975,7 +999,7 @@ function condicionesBusqueda(
   return condiciones;
 }
 
-function nombreUsuario(u: {
+export function nombreUsuario(u: {
   usuario: string;
   usuario_detalle: { nombres: string; apellidos: string } | null;
 }) {
