@@ -11,6 +11,11 @@ import { UpdateHorarioDto } from './dto/update-horario.dto';
 import { AsignarHorarioDto } from './dto/asignar-horario.dto';
 import { diasVigentes } from './regla-horario';
 import { horarioEnFecha, registrarAsignacion } from './horario-empleado';
+import {
+  FiltrosCambiosHorario,
+  listarCambiosHorario,
+  registrarCambioHorario,
+} from './historial-cambios';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
@@ -232,6 +237,30 @@ export class HorariosService {
           creado_por: usuarioId ?? null,
         })),
       });
+
+      const previos = new Map(
+        diasVigentes(existentes, desdeKey).map((d) => [d.dia_semana, d]),
+      );
+      const siguientes = new Map(nuevos.map((d) => [d.dia_semana, d]));
+      for (let n = 1; n <= 7; n++) {
+        const x = previos.get(n);
+        const y = siguientes.get(n);
+        if (!x && !y) continue;
+        if (x && y && this.firma(x) === this.firma(y)) continue;
+        const labX = !!x && x.es_laborable !== false;
+        const labY = !!y && y.es_laborable !== false;
+        await registrarCambioHorario(tx, {
+          tipo: 'plantilla',
+          id_horario: idH,
+          fecha_afectada: desde,
+          hora_entrada_anterior: labX ? x!.hora_entrada : null,
+          hora_salida_anterior: labX ? x!.hora_salida : null,
+          hora_entrada_nueva: labY ? y!.hora_entrada : null,
+          hora_salida_nueva: labY ? y!.hora_salida : null,
+          detalle: `${DIAS_NOMBRE[n]}${!labX && labY ? ': pasa a ser laborable' : labX && !labY ? ': deja de ser laborable' : ''}`,
+          modificado_por: usuarioId ?? null,
+        });
+      }
     });
 
     const completo = await this.conDias(idH);
@@ -342,6 +371,10 @@ export class HorariosService {
     return completo;
   }
 
+  async cambios(filtros: FiltrosCambiosHorario) {
+    return listarCambiosHorario(this.prisma, filtros);
+  }
+
   async listarAsignaciones() {
     return this.prisma.usuario_detalle.findMany({
       where: {
@@ -361,7 +394,7 @@ export class HorariosService {
     });
   }
 
-  async asignarHorario(dto: AsignarHorarioDto) {
+  async asignarHorario(dto: AsignarHorarioDto, autor?: bigint) {
     const horario = await this.findById(dto.id_horario);
     if (horario.estado !== 'activo') {
       throw new BadRequestException('El horario está inactivo');
@@ -386,7 +419,7 @@ export class HorariosService {
       });
       if (!detalle) throw new NotFoundException('Empleado no encontrado');
 
-      await registrarAsignacion(tx, idEmpleado, idHorario, hoy);
+      await registrarAsignacion(tx, idEmpleado, idHorario, hoy, autor ?? null);
       await tx.usuario_detalle.update({
         where: { id_empleado: idEmpleado },
         data: { id_horario: idHorario, actualizado_en: new Date() },
