@@ -285,19 +285,42 @@ model hijo_documento {
 }
 
 model horario {
-  id               BigInt             @id @default(autoincrement())
-  nombre           String             @unique @db.VarChar(100)
-  hora_entrada     DateTime           @db.Time(6)
-  hora_salida      DateTime           @db.Time(6)
-  creado_en        DateTime?          @default(now()) @db.Timestamp(6)
-  actualizado_en   DateTime?          @default(now()) @db.Timestamp(6)
-  estado           String             @default("activo") @db.VarChar(20)
-  empleado_horario empleado_horario[]
-  horario_dias     horario_dias[]
-  horario_registro horario_registro[]
-  usuario_detalle  usuario_detalle[]
+  id                 BigInt               @id @default(autoincrement())
+  nombre             String               @unique @db.VarChar(100)
+  hora_entrada       DateTime             @db.Time(6)
+  hora_salida        DateTime             @db.Time(6)
+  creado_en          DateTime?            @default(now()) @db.Timestamp(6)
+  actualizado_en     DateTime?            @default(now()) @db.Timestamp(6)
+  estado             String               @default("activo") @db.VarChar(20)
+  empleado_horario   empleado_horario[]
+  horario_dias       horario_dias[]
+  horario_registro   horario_registro[]
+  usuario_detalle    usuario_detalle[]
+  horario_cambio_log horario_cambio_log[]
 
   @@index([estado], map: "idx_horario_estado")
+}
+
+model horario_cambio_log {
+  id                    BigInt    @id @default(autoincrement())
+  tipo                  String    @db.VarChar(30)
+  id_empleado           BigInt?
+  id_horario            BigInt?
+  fecha_afectada        DateTime? @db.Date
+  hora_entrada_anterior DateTime? @db.Time(6)
+  hora_salida_anterior  DateTime? @db.Time(6)
+  hora_entrada_nueva    DateTime? @db.Time(6)
+  hora_salida_nueva     DateTime? @db.Time(6)
+  detalle               String?
+  modificado_por        BigInt?
+  creado_en             DateTime  @default(now()) @db.Timestamp(6)
+  empleado              usuario?  @relation("horario_cambio_log_empleado", fields: [id_empleado], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_horario_cambio_log_empleado")
+  autor                 usuario?  @relation("horario_cambio_log_autor", fields: [modificado_por], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_horario_cambio_log_autor")
+  horario               horario?  @relation(fields: [id_horario], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_horario_cambio_log_horario")
+
+  @@index([id_empleado, fecha_afectada], map: "idx_horario_cambio_log_empleado_fecha")
+  @@index([fecha_afectada], map: "idx_horario_cambio_log_fecha")
+  @@index([creado_en], map: "idx_horario_cambio_log_creado")
 }
 
 model horario_dias {
@@ -617,6 +640,8 @@ model usuario {
   comision_venta                                     comision_venta[]
   documentos                                         documentos[]
   empleado_horario                                   empleado_horario[]
+  horario_cambio_log_empleado                        horario_cambio_log[]      @relation("horario_cambio_log_empleado")
+  horario_cambio_log_autor                           horario_cambio_log[]      @relation("horario_cambio_log_autor")
   es_admin_chat                                      Boolean                   @default(false)
   equipo_supervisor                                  equipo[]                  @relation("equipo_supervisor")
   equipo_miembro                                     equipo_miembro[]

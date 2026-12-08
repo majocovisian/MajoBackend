@@ -1,3 +1,5 @@
+import { horasDeHorario, registrarCambioHorario } from './historial-cambios';
+
 export interface PeriodoHorario {
   id_horario: bigint;
   fecha_inicio: Date;
@@ -88,13 +90,37 @@ export async function registrarAsignacion(
   idEmpleado: bigint,
   idHorario: bigint | null,
   hoy: Date,
+  autor: bigint | null = null,
 ): Promise<void> {
   const abierto = await tx.empleado_horario.findFirst({
     where: { id_empleado: idEmpleado, fecha_fin: null },
     orderBy: { fecha_inicio: 'desc' },
+    include: { horario: { include: { horario_dias: true } } },
   });
   if (abierto && idHorario !== null && abierto.id_horario === idHorario) return;
   if (!abierto && idHorario === null) return;
+
+  const nuevo =
+    idHorario !== null
+      ? await tx.horario.findUnique({
+          where: { id: idHorario },
+          include: { horario_dias: true },
+        })
+      : null;
+  const antes = horasDeHorario(abierto?.horario, hoy);
+  const despues = horasDeHorario(nuevo, hoy);
+  await registrarCambioHorario(tx, {
+    tipo: 'asignacion',
+    id_empleado: idEmpleado,
+    id_horario: idHorario,
+    fecha_afectada: hoy,
+    hora_entrada_anterior: antes.entrada,
+    hora_salida_anterior: antes.salida,
+    hora_entrada_nueva: despues.entrada,
+    hora_salida_nueva: despues.salida,
+    detalle: `Horario asignado: ${abierto?.horario?.nombre ?? 'sin horario'} → ${nuevo?.nombre ?? 'sin horario'}`,
+    modificado_por: autor,
+  });
 
   if (abierto) {
     if (clave(abierto.fecha_inicio) >= clave(hoy)) {

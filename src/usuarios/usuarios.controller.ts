@@ -112,7 +112,11 @@ export class UsuariosController {
     @CurrentUser() user: JwtPayload,
   ) {
     this.exigirPropioOAdmin(user, id);
-    const updated = await this.usuariosService.updateUsuario(id, dto);
+    const updated = await this.usuariosService.updateUsuario(
+      id,
+      dto,
+      BigInt(user.id_empleado ?? user.id),
+    );
     if (!updated) {
       throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
     }

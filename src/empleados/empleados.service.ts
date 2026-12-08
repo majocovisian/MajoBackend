@@ -397,7 +397,7 @@ export class EmpleadosService {
     );
   }
 
-  async actualizar(id: string, dto: any) {
+  async actualizar(id: string, dto: any, autor?: bigint) {
     const bid = BigInt(id);
     const existe = await this.prisma.usuario.findUnique({ where: { id: bid } });
     if (!existe) throw new NotFoundException('Empleado no encontrado');
@@ -450,7 +450,7 @@ export class EmpleadosService {
         const hoy = new Date(
           Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()),
         );
-        await registrarAsignacion(tx, bid, r.horario.id, hoy);
+        await registrarAsignacion(tx, bid, r.horario.id, hoy, autor ?? null);
       }
 
       const numDoc = dto.numeroDocumento || dto.dni;

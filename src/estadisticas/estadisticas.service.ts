@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../core/prisma/prisma.service';
 import { minutosTardanza, reglaPorFecha } from '../horarios/regla-horario';
+import { registrarCambioHorario } from '../horarios/historial-cambios';
 import { decidirEstadoDia, type ResultadoEstadoDia } from './estado-dia';
 
 export interface EstadoDiaEvaluado extends ResultadoEstadoDia {
@@ -1354,6 +1355,40 @@ export class EstadisticasService {
           });
         }
 
+        const marcas: [string, string][] = [
+          ['entrada', 'Entrada'],
+          ['salida', 'Salida'],
+          ['inicio_break', 'Inicio break'],
+          ['fin_break', 'Fin break'],
+          ['inicio_almuerzo', 'Inicio almuerzo'],
+          ['fin_almuerzo', 'Fin almuerzo'],
+        ];
+        const hhmm = (d: any) => this.hhmm(d) ?? '--:--';
+        const cambiosMarcas = marcas
+          .filter(
+            ([k]) =>
+              datosActualizar[k] !== undefined &&
+              hhmm((registro as any)?.[k]) !== hhmm(registroFinal[k]),
+          )
+          .map(
+            ([k, etiqueta]) =>
+              `${etiqueta}: ${registro ? hhmm((registro as any)[k]) : '--:--'} → ${hhmm(registroFinal[k])}`,
+          );
+        if (cambiosMarcas.length) {
+          await registrarCambioHorario(tx, {
+            tipo: 'registro',
+            id_empleado: targetEmpleadoId,
+            id_horario: registroFinal.id_horario ?? null,
+            fecha_afectada: fechaDia,
+            hora_entrada_anterior: registro?.entrada ?? null,
+            hora_salida_anterior: registro?.salida ?? null,
+            hora_entrada_nueva: registroFinal.entrada ?? null,
+            hora_salida_nueva: registroFinal.salida ?? null,
+            detalle: cambiosMarcas.join(' · '),
+            modificado_por: usuarioId,
+          });
+        }
+
         await tx.reporte_diario_empleado.upsert({
           where: {
             id_empleado_fecha: {
@@ -1418,6 +1453,16 @@ export class EstadisticasService {
       await tx.horario_registro.delete({ where: { id: idBigInt } });
       await tx.reporte_diario_empleado.deleteMany({
         where: { id_empleado: registro.id_empleado, fecha: fechaEfectiva },
+      });
+      await registrarCambioHorario(tx, {
+        tipo: 'registro',
+        id_empleado: registro.id_empleado,
+        id_horario: registro.id_horario ?? null,
+        fecha_afectada: fechaEfectiva,
+        hora_entrada_anterior: registro.entrada,
+        hora_salida_anterior: registro.salida,
+        detalle: 'Registro del día eliminado',
+        modificado_por: BigInt(usuarioIdRaw),
       });
     });
     this.gateway.notificarRegistroEliminado({

@@ -30,6 +30,17 @@ export class HorariosController {
     return this.service.listarAsignaciones();
   }
 
+  @Get('cambios')
+  cambios(
+    @Query('fecha') fecha?: string,
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+    @Query('id_empleado') id_empleado?: string,
+    @Query('tipo') tipo?: string,
+  ) {
+    return this.service.cambios({ fecha, desde, hasta, id_empleado, tipo });
+  }
+
   @Get('empleado/:idEmpleado/vigente')
   vigente(@Param('idEmpleado') id: string, @Query('fecha') fecha?: string) {
     return this.service.getHorarioVigente(
@@ -54,8 +65,11 @@ export class HorariosController {
   }
 
   @Post('asignar')
-  asignar(@Body() dto: AsignarHorarioDto) {
-    return this.service.asignarHorario(dto);
+  asignar(
+    @Body() dto: AsignarHorarioDto,
+    @CurrentUser() user: { id: string },
+  ) {
+    return this.service.asignarHorario(dto, BigInt(user.id));
   }
 
   @Put(':id')
