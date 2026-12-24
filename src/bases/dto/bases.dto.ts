@@ -126,6 +126,10 @@ export class ListarRegistrosDto {
   orden?: 'actualizado';
 
   @IsOptional()
+  @IsIn(['si'])
+  con_formulario?: 'si';
+
+  @IsOptional()
   @Matches(/^\d{1,15}(,\d{1,15}){0,99}$/, { message: 'Registros no válidos' })
   ids?: string;
 }

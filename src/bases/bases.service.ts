@@ -649,6 +649,8 @@ export class BasesService {
       filtros.push({ id: { in: query.ids.split(',').map((id) => BigInt(id)) } });
     }
 
+    if (query.con_formulario) filtros.push({ formulario: { isNot: null } });
+
     const where: Prisma.base_registroWhereInput = { AND: filtros };
 
     const [total, filas] = await Promise.all([
