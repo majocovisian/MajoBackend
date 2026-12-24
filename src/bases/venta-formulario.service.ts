@@ -186,6 +186,7 @@ export class VentaFormularioService {
         dni: true,
         nombre: true,
         numero: true,
+        operador: true,
         id_estado: true,
         id_asesor: true,
         formulario: {
@@ -210,6 +211,7 @@ export class VentaFormularioService {
         dni: registro.dni,
         nombre: registro.nombre,
         numero: registro.numero,
+        operador: registro.operador,
         id_asesor: Number(registro.id_asesor),
       },
       formulario: f
@@ -342,6 +344,7 @@ export class VentaFormularioService {
             dni: dto.nro_documento,
             nombre: dto.nombre_cliente,
             numero: dto.movil_contacto,
+            operador: dto.operador_donante,
             actualizado_en: new Date(),
           },
         }),
@@ -367,6 +370,7 @@ export class VentaFormularioService {
       dni: dto.nro_documento,
       nombre: dto.nombre_cliente,
       numero: dto.movil_contacto,
+      operador: dto.operador_donante,
     };
   }
 }

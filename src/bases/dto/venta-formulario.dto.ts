@@ -60,6 +60,12 @@ export class GuardarVentaFormularioDto {
   @MaxLength(150)
   email?: string | null;
 
+  @IsOptional()
+  @Transform(mayusONulo)
+  @IsString()
+  @MaxLength(100)
+  operador_donante?: string | null;
+
   @Matches(PATRON_MOVIL, { message: 'Móvil de contacto no válido' })
   movil_contacto: string;
 
