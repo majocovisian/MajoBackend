@@ -130,6 +130,15 @@ export class ListarRegistrosDto {
   con_formulario?: 'si';
 
   @IsOptional()
+  @IsIn(['si', 'no'])
+  canceladas?: 'si' | 'no';
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Hoja no válida' })
+  @IsISO8601({ strict: true })
+  hoja?: string;
+
+  @IsOptional()
   @Matches(/^\d{1,15}(,\d{1,15}){0,99}$/, { message: 'Registros no válidos' })
   ids?: string;
 }

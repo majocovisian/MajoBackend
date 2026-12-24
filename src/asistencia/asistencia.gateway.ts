@@ -81,7 +81,6 @@ export class AsistenciaGateway
     console.log(`[Asistencia] Desconectado: ${u?.usuario ?? u?.id ?? 'sin-user'}`);
   }
 
-  /** Lo usa el controller (REST/cron) para avisar a todos */
   notificarCambio(tipo: string, idEmpleado: bigint, registro?: any) {
     this.server.emit('asistencia:cambio', {
       id_empleado: idEmpleado.toString(),

@@ -217,7 +217,7 @@ export class EstadisticasService {
   }) {
     const { fecha, registro, regla, feriado, config } = args;
     const breakLimite = config['break_limite_minutos'] ?? 15;
-    const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 40;
+    const almuerzoLimite = config['almuerzo_limite_minutos'] ?? 60;
     const horaDe = (d: any) => {
       const x = new Date(d);
       return { h: x.getUTCHours(), m: x.getUTCMinutes() };
@@ -1077,7 +1077,7 @@ export class EstadisticasService {
         almuerzo_minutos: durAlmuerzo,
         exceso_almuerzo: Math.max(
           0,
-          durAlmuerzo - (config['almuerzo_limite_minutos'] ?? 40),
+          durAlmuerzo - (config['almuerzo_limite_minutos'] ?? 60),
         ),
         exceso_bano: bano?.exceso || 0,
         horas_extras_minutos: horasExtras,
@@ -2222,7 +2222,7 @@ export class EstadisticasService {
           almuerzoExcedido: this.excedeLimite(
             reg?.inicio_almuerzo,
             reg?.fin_almuerzo,
-            config['almuerzo_limite_minutos'] ?? 40,
+            config['almuerzo_limite_minutos'] ?? 60,
           ),
           minutosTardanza: tardanza,
           registroId: reg?.id ? reg.id.toString() : null,

@@ -12,16 +12,12 @@ import {
   ListarRegistrosDto,
   MAX_REGISTROS_POR_ASIGNACION,
 } from './dto/bases.dto';
+import { CARGOS_ASESOR, esCargoAsesor, normalizarCargo } from './cargos';
+import { AccesosService, type Nivel } from './tablas/accesos.service';
+import { inicioDiaLima, inicioSemanaVisible } from './hojas';
 import { VentasGateway } from './ventas.gateway';
 
-export const CARGOS_ASESOR = ['asesor', 'asesor vodafone'];
-
-export function normalizarCargo(cargo?: string | null) {
-  return (cargo ?? '')
-    .trim()
-    .replace(/[\s_]+/g, ' ')
-    .toLowerCase();
-}
+const CLAVE_CANCELADO = 'cancelado';
 
 function texto(valor?: string | null) {
   const limpio = valor?.replace(/\s+/g, ' ').trim();
@@ -42,13 +38,14 @@ export class BasesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: VentasGateway,
+    private readonly accesos: AccesosService,
   ) {}
 
   async listarEstados() {
     const estados = await this.prisma.base_estado.findMany({
       where: { activo: true },
       orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-      select: { id: true, nombre: true, color: true, orden: true },
+      select: { id: true, nombre: true, clave: true, color: true, orden: true },
     });
     return estados.map((e) => ({ ...e, id: Number(e.id) }));
   }
@@ -151,9 +148,18 @@ export class BasesService {
   async eliminarEstado(id: number) {
     const estado = await this.prisma.base_estado.findUnique({
       where: { id: BigInt(id) },
-      select: { id: true, _count: { select: { base_registro: true } } },
+      select: {
+        id: true,
+        clave: true,
+        _count: { select: { base_registro: true } },
+      },
     });
     if (!estado) throw new NotFoundException('Estado no encontrado');
+    if (estado.clave) {
+      throw new BadRequestException(
+        'Este estado lo usa el sistema y no se puede eliminar',
+      );
+    }
     if (estado._count.base_registro > 0) {
       throw new BadRequestException(
         `Hay ${estado._count.base_registro} registros con este estado. Desactívalo en lugar de eliminarlo.`,
@@ -296,6 +302,11 @@ export class BasesService {
       ),
     ]);
 
+    const cancelado = await this.prisma.base_estado.findUnique({
+      where: { clave: CLAVE_CANCELADO },
+      select: { id: true },
+    });
+
     const omitidos: Omitido[] = [];
     const vistos = new Set<string>();
     const observaciones = new Map<string, string>();
@@ -320,6 +331,10 @@ export class BasesService {
             fecha_planificacion: fechaLocal(r.fecha_planificacion),
             fecha_texto: texto(r.fecha_texto),
             id_estado: r.id_estado ? BigInt(r.id_estado) : null,
+            cancelado_en:
+              r.id_estado && r.id_estado === Number(cancelado?.id)
+                ? asignadoEn
+                : null,
             nombre_archivo: texto(r.nombre_archivo),
             id_asesor: BigInt(asignacion.id_asesor),
             asignado_por: BigInt(user.id),
@@ -383,24 +398,23 @@ export class BasesService {
 
   async alcance(
     user: JwtPayload,
+    nivel: Nivel,
   ): Promise<Prisma.base_registroWhereInput> {
     if (user.rol === 'Admin') return {};
+    await this.accesos.exigirVodafone(user, nivel);
     if (user.rol === 'Supervisor') {
       const equipo = await this.idsEquipoSupervisor(BigInt(user.id));
       return { id_asesor: { in: [...equipo].map((id) => BigInt(id)) } };
     }
-    if (
-      user.rol === 'Empleado' &&
-      CARGOS_ASESOR.includes(normalizarCargo(user.cargo))
-    ) {
+    if (user.rol === 'Empleado' && esCargoAsesor(user.cargo)) {
       return { id_asesor: BigInt(user.id) };
     }
     throw new ForbiddenException('Acceso denegado');
   }
 
-  async registroVisible(id: number, user: JwtPayload) {
+  async registroVisible(id: number, user: JwtPayload, nivel: Nivel) {
     const registro = await this.prisma.base_registro.findFirst({
-      where: { AND: [{ id: BigInt(id) }, await this.alcance(user)] },
+      where: { AND: [{ id: BigInt(id) }, await this.alcance(user, nivel)] },
       select: { id: true },
     });
     if (!registro) throw new NotFoundException('Registro no encontrado');
@@ -413,7 +427,7 @@ export class BasesService {
     observacion: string | undefined,
     user: JwtPayload,
   ) {
-    const id = await this.registroVisible(idRegistro, user);
+    const id = await this.registroVisible(idRegistro, user, 'editar');
     if (idEstado !== null) await this.validarEstados([idEstado]);
 
     const actual = await this.prisma.base_registro.findUniqueOrThrow({
@@ -425,7 +439,7 @@ export class BasesService {
         ? null
         : await this.prisma.base_estado.findUniqueOrThrow({
             where: { id: BigInt(idEstado) },
-            select: { nombre: true },
+            select: { nombre: true, clave: true },
           });
 
     const cambiaEstado =
@@ -451,7 +465,11 @@ export class BasesService {
         where: { id },
         data: {
           ...(cambiaEstado
-            ? { id_estado: idEstado === null ? null : BigInt(idEstado) }
+            ? {
+                id_estado: idEstado === null ? null : BigInt(idEstado),
+                cancelado_en:
+                  nuevoEstado?.clave === CLAVE_CANCELADO ? ahora : null,
+              }
             : {}),
           actualizado_en: ahora,
         },
@@ -480,7 +498,9 @@ export class BasesService {
     const destino = BigInt(idAsesor);
 
     const registros = await this.prisma.base_registro.findMany({
-      where: { AND: [{ id: { in: unicos } }, await this.alcance(user)] },
+      where: {
+        AND: [{ id: { in: unicos } }, await this.alcance(user, 'editar')],
+      },
       select: {
         id: true,
         id_asesor: true,
@@ -543,7 +563,7 @@ export class BasesService {
     idAsesor: number,
     user: JwtPayload,
   ) {
-    const id = await this.registroVisible(idRegistro, user);
+    const id = await this.registroVisible(idRegistro, user, 'editar');
     await this.validarAsesores([idAsesor], user);
 
     const actual = await this.prisma.base_registro.findUniqueOrThrow({
@@ -600,7 +620,7 @@ export class BasesService {
   }
 
   async eliminarRegistro(idRegistro: number, user: JwtPayload) {
-    const id = await this.registroVisible(idRegistro, user);
+    const id = await this.registroVisible(idRegistro, user, 'editar');
     const { numero } = await this.prisma.base_registro.delete({
       where: { id },
       select: { numero: true },
@@ -613,7 +633,8 @@ export class BasesService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const filtros: Prisma.base_registroWhereInput[] = [
-      await this.alcance(user),
+      // Sin formulario es la vista Base, que exige permiso de edición.
+      await this.alcance(user, query.con_formulario ? 'ver' : 'editar'),
     ];
 
     let termino = (query.search ?? '').trim();
@@ -646,10 +667,45 @@ export class BasesService {
     }
 
     if (query.ids) {
-      filtros.push({ id: { in: query.ids.split(',').map((id) => BigInt(id)) } });
+      filtros.push({
+        id: { in: query.ids.split(',').map((id) => BigInt(id)) },
+      });
     }
 
-    if (query.con_formulario) filtros.push({ formulario: { isNot: null } });
+    // Las canceladas van en la hoja del día en que se cancelaron; las demás, en la del registro.
+    const soloCanceladas = query.canceladas === 'si';
+    const enFechas = (
+      rango: Prisma.DateTimeFilter,
+    ): Prisma.base_registroWhereInput =>
+      soloCanceladas
+        ? { cancelado_en: rango }
+        : { formulario: { creado_en: rango } };
+
+    if (query.con_formulario) {
+      filtros.push({ formulario: { isNot: null } });
+      if (user.rol !== 'Admin') {
+        filtros.push(enFechas({ gte: inicioSemanaVisible() }));
+      }
+    }
+    if (query.hoja) {
+      filtros.push(
+        enFechas({
+          gte: inicioDiaLima(query.hoja),
+          lt: inicioDiaLima(query.hoja, 1),
+        }),
+      );
+    }
+    if (soloCanceladas) {
+      filtros.push({ estado: { clave: CLAVE_CANCELADO } });
+    } else if (query.canceladas === 'no') {
+      filtros.push({
+        OR: [
+          { id_estado: null },
+          { estado: { clave: null } },
+          { estado: { clave: { not: CLAVE_CANCELADO } } },
+        ],
+      });
+    }
 
     const where: Prisma.base_registroWhereInput = { AND: filtros };
 
@@ -663,7 +719,12 @@ export class BasesService {
                 { actualizado_en: { sort: 'desc', nulls: 'last' } },
                 { id: 'desc' },
               ]
-            : [{ asignado_en: 'desc' }, { id: 'desc' }],
+            : [
+                soloCanceladas
+                  ? { cancelado_en: 'desc' }
+                  : { asignado_en: 'desc' },
+                { id: 'desc' },
+              ],
         skip: (page - 1) * limit,
         take: limit,
         select: {
@@ -807,7 +868,7 @@ export class BasesService {
   async resumenAsesores(user: JwtPayload) {
     const grupos = await this.prisma.base_registro.groupBy({
       by: ['id_asesor'],
-      where: await this.alcance(user),
+      where: await this.alcance(user, 'ver'),
       _count: { _all: true },
     });
     const clientes = new Map(
@@ -864,7 +925,7 @@ export class BasesService {
   }
 
   async listarComentarios(idRegistro: number, user: JwtPayload) {
-    const id = await this.registroVisible(idRegistro, user);
+    const id = await this.registroVisible(idRegistro, user, 'ver');
     const comentarios = await this.prisma.base_comentario.findMany({
       where: { id_registro: id },
       orderBy: [{ creado_en: 'desc' }, { id: 'desc' }],
@@ -904,7 +965,7 @@ export class BasesService {
     textoComentario: string,
     user: JwtPayload,
   ) {
-    const id = await this.registroVisible(idRegistro, user);
+    const id = await this.registroVisible(idRegistro, user, 'editar');
     const limpio = textoComentario.trim();
     if (!limpio) throw new BadRequestException('El comentario está vacío');
     await this.prisma.base_comentario.create({

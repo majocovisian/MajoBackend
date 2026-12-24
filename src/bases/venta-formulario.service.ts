@@ -6,12 +6,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../core/prisma/prisma.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
-import {
-  BasesService,
-  CARGOS_ASESOR,
-  nombreUsuario,
-  normalizarCargo,
-} from './bases.service';
+import { BasesService, nombreUsuario } from './bases.service';
+import { esCargoAsesor } from './cargos';
 import { VentasGateway } from './ventas.gateway';
 import { GuardarVentaFormularioDto } from './dto/venta-formulario.dto';
 
@@ -135,9 +131,7 @@ export class VentaFormularioService {
     const agentes = candidatos.filter(
       (u) =>
         u.id === BigInt(user.id) ||
-        CARGOS_ASESOR.includes(
-          normalizarCargo(u.usuario_detalle?.tipo_empleado?.nombre),
-        ),
+        esCargoAsesor(u.usuario_detalle?.tipo_empleado?.nombre),
     );
 
     const mapear = (lista: typeof supervisores): Opcion[] =>
@@ -179,7 +173,7 @@ export class VentaFormularioService {
   }
 
   async obtener(idRegistro: number, user: JwtPayload) {
-    const id = await this.bases.registroVisible(idRegistro, user);
+    const id = await this.bases.registroVisible(idRegistro, user, 'ver');
     const registro = await this.prisma.base_registro.findUniqueOrThrow({
       where: { id },
       select: {
@@ -272,7 +266,7 @@ export class VentaFormularioService {
     dto: GuardarVentaFormularioDto,
     user: JwtPayload,
   ) {
-    const id = await this.bases.registroVisible(idRegistro, user);
+    const id = await this.bases.registroVisible(idRegistro, user, 'editar');
     const previo = await this.prisma.venta_formulario.findUnique({
       where: { id_registro: id },
     });

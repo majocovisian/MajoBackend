@@ -29,4 +29,13 @@ export class VentasGateway {
   avisarCambio() {
     this.server?.emit('ventas:cambio');
   }
+
+  /** Cambió una plantilla o un permiso. */
+  avisarTablas() {
+    this.server?.emit('ventas:tablas');
+  }
+
+  avisarFilas(idTabla: number) {
+    this.server?.emit('ventas:filas', idTabla);
+  }
 }
