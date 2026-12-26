@@ -1,8 +1,6 @@
-import {
-  ForbiddenException,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
+import 'reflect-metadata';
+import { ActualizarMensajePayloadDto } from './dto/socket-payloads.dto';
+import { ForbiddenException, NotFoundException, BadRequestException, ValidationPipe } from '@nestjs/common';
 import { ChatService } from './chat.service';
 
 
@@ -107,7 +105,7 @@ describe('ChatService', () => {
       expect(prisma.chat_mensaje.update).toHaveBeenCalled();
     });
 
-    it('un participante que no es el autor ni admin no puede anular (borrar) el mensaje', async () => {
+    it('un participante que no es el autor ni admin no puede fijar el mensaje', async () => {
       prisma.chat_mensaje.findUnique.mockResolvedValue(mensajeBase);
       prisma.chat_participante.findFirst.mockResolvedValue({
         activo: true,
@@ -118,11 +116,11 @@ describe('ChatService', () => {
       });
 
       await expect(
-        service.actualizarMensaje(1, { anulado: true }, 999),
+        service.actualizarMensaje(1, { fijado_en: '2026-01-01T00:00:00Z' }, 999),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('un ADMIN (no autor) SÍ puede anular el mensaje de otra persona (moderación)', async () => {
+    it('un ADMIN (no autor) SÍ puede fijar el mensaje de otra persona (moderación)', async () => {
       prisma.chat_mensaje.findUnique.mockResolvedValue(mensajeBase);
       prisma.chat_participante.findFirst.mockResolvedValue({
         activo: true,
@@ -131,10 +129,25 @@ describe('ChatService', () => {
       prisma.usuario.findUnique.mockResolvedValue({
         usuario_detalle: { rol: { nombre: 'ADMIN' } },
       });
-      prisma.chat_mensaje.update.mockResolvedValue({ id: 1n, anulado: true });
+      prisma.chat_mensaje.update.mockResolvedValue({ id: 1n });
 
-      await service.actualizarMensaje(1, { anulado: true }, 999);
+      await service.actualizarMensaje(1, { fijado_en: '2026-01-01T00:00:00Z' }, 999);
       expect(prisma.chat_mensaje.update).toHaveBeenCalled();
+    });
+
+    it('rechaza cualquier intento de anular (borrar) un mensaje', async () => {
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      });
+
+      await expect(
+        pipe.transform(
+          { id_mensaje: 1, datos: { anulado: true } },
+          { type: 'body', metatype: ActualizarMensajePayloadDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 

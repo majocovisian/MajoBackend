@@ -69,6 +69,12 @@ export class NoticiasController {
     return this.noticiasService.getNotificacionesNoLeidas(usuarioId);
   }
 
+  @Patch('notificaciones/leidas')
+  async marcarTodasLeidas(@CurrentUser() user: UserPayload) {
+    const usuarioId = user.id_empleado ?? user.id;
+    return this.noticiasService.marcarTodasLeidas(usuarioId);
+  }
+
   @Patch('notificaciones/:id/leida')
   async marcarNotificacionLeida(
     @Param('id') id: string,

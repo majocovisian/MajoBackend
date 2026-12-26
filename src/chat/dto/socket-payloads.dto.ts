@@ -1,4 +1,10 @@
-import { IsInt, ValidateNested } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ActualizarMensajeDto } from './actualizar-mensaje.dto';
 
@@ -33,4 +39,15 @@ export class ActualizarMensajePayloadDto {
   @ValidateNested()
   @Type(() => ActualizarMensajeDto)
   datos: ActualizarMensajeDto;
+}
+
+export class ReaccionDto {
+  @Type(() => Number)
+  @IsInt()
+  id_mensaje: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(10)
+  emoji: string;
 }

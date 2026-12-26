@@ -1,3 +1,4 @@
+import { guardarNotificacion } from '../core/common/notificaciones';
 import {
   BadRequestException,
   ForbiddenException,
@@ -423,10 +424,15 @@ export class TareasService {
       ),
     );
     const mapeadas = this.serializar(creadas.map((t) => this.mapearTarea(t)));
-    mapeadas.forEach((t) => {
+    for (const t of mapeadas) {
       this.tareasGateway.notificarCambio('INSERT', t);
+      await guardarNotificacion(this.prisma, [t.idEmpleado], {
+        titulo: 'TAREA ASIGNADA',
+        descripcion: `${t.asignadoPor.nombre} te asignó "${t.titulo}".`,
+        href: '/tareas',
+      });
       this.tareasGateway.notificarNotificacion('asignada', t, t.idEmpleado);
-    });
+    }
     return mapeadas;
   }
 
@@ -582,6 +588,17 @@ export class TareasService {
           ? tarea.idEmpleado
           : null;
     if (tipo && destinatarioId != null) {
+      const aviso = {
+        iniciada: ['TAREA INICIADA', `${tarea.asignadoA.nombre} inició "${tarea.titulo}".`],
+        entregada: ['TAREA ENTREGADA', `${tarea.asignadoA.nombre} entregó "${tarea.titulo}" para revisión.`],
+        aprobada: ['TAREA APROBADA', `${tarea.asignadoPor.nombre} aprobó "${tarea.titulo}".`],
+        rechazada: ['TAREA RECHAZADA', `${tarea.asignadoPor.nombre} rechazó "${tarea.titulo}" y dejó observaciones.`],
+      }[tipo];
+      await guardarNotificacion(this.prisma, [destinatarioId], {
+        titulo: aviso[0],
+        descripcion: aviso[1],
+        href: '/tareas',
+      });
       this.tareasGateway.notificarNotificacion(tipo, tarea, destinatarioId);
     }
     return tarea;

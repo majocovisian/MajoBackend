@@ -1,3 +1,4 @@
+import { guardarNotificacion } from '../core/common/notificaciones';
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../core/prisma/prisma.service';
 import { existsSync, unlinkSync, readFileSync } from 'fs';
@@ -134,6 +135,14 @@ export class FacturasService {
           data,
         })
       : await this.prisma.factura_pago.create({ data });
+
+    await guardarNotificacion(this.prisma, [idEmp], {
+      titulo: previo ? 'FACTURA REEMPLAZADA' : 'FACTURA SUBIDA',
+      descripcion: previo
+        ? `Se reemplazó tu factura de ${data.periodo}.`
+        : `Se subió tu factura de ${data.periodo}.`,
+      href: '/facturas',
+    });
 
     this.gateway.notificar({
       action: previo ? 'REEMPLAZADA' : 'SUBIDA',

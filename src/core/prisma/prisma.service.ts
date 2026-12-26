@@ -63,6 +63,15 @@ export class PrismaService
             END LOOP;
         END $$;
       `);
+      await this.$executeRawUnsafe(`
+        SELECT setval(
+          pg_get_serial_sequence('chat_mensaje', 'id'),
+          GREATEST(
+            (SELECT COALESCE(MAX(id), 1) FROM chat_mensaje),
+            (SELECT COALESCE(MAX(ultimo_mensaje_leido_id), 1) FROM chat_participante)
+          )
+        );
+      `);
       console.log('[PrismaService] Secuencias de la base de datos resincronizadas automáticamente.');
     } catch (err: any) {
       console.warn('[PrismaService] No se pudieron resincronizar las secuencias:', err?.message);

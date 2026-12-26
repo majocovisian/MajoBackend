@@ -531,6 +531,14 @@ export class ChatService {
         ultimo_mensaje_leido_id: p.ultimo_mensaje_leido_id
           ? Number(p.ultimo_mensaje_leido_id)
           : null,
+        lecturas: Object.fromEntries(
+          p.conversacion.chat_participante
+            .filter((part) => Number(part.id_empleado) !== idEmpleado)
+            .map((part) => [
+              Number(part.id_empleado),
+              Number(part.ultimo_mensaje_leido_id ?? 0),
+            ]),
+        ),
         tiene_admin_en_chat: tieneAdminEnChat,
         otro_participante_ultimo_login: otroUltimaConexion,
         es_admin_grupo:
@@ -799,7 +807,7 @@ export class ChatService {
       throw new ForbiddenException('Solo el autor puede editar el mensaje');
     }
     if (
-      (dto.anulado !== undefined || dto.fijado_en !== undefined) &&
+      dto.fijado_en !== undefined &&
       !esAutor &&
       !(await this.esAdmin(idUsuario))
     ) {
@@ -812,7 +820,6 @@ export class ChatService {
       datosActualizacion.editado = true;
       datosActualizacion.editado_en = new Date();
     }
-    if (dto.anulado !== undefined) datosActualizacion.anulado = dto.anulado;
     if (dto.fijado_en !== undefined) {
       datosActualizacion.fijado_en = dto.fijado_en
         ? new Date(dto.fijado_en)
@@ -852,6 +859,57 @@ export class ChatService {
       },
       data: { ultimo_mensaje_leido_id: toBigInt(idMensaje) },
     });
+  }
+
+  private async mensajeDeParticipante(idMensaje: number, idEmpleado: number) {
+    const mensaje = await this.prisma.chat_mensaje.findUnique({
+      where: { id: toBigInt(idMensaje) },
+      select: { id: true, id_conversacion: true, anulado: true },
+    });
+    if (!mensaje || mensaje.anulado) {
+      throw new NotFoundException('Mensaje no encontrado');
+    }
+    const participante = await this.prisma.chat_participante.findFirst({
+      where: {
+        id_conversacion: mensaje.id_conversacion,
+        id_empleado: toBigInt(idEmpleado),
+        activo: true,
+      },
+    });
+    if (!participante) {
+      throw new ForbiddenException('No eres participante de esta conversación');
+    }
+    return mensaje;
+  }
+
+  async agregarReaccion(idMensaje: number, emoji: string, idEmpleado: number) {
+    const mensaje = await this.mensajeDeParticipante(idMensaje, idEmpleado);
+    const clave = {
+      id_mensaje: mensaje.id,
+      id_empleado: toBigInt(idEmpleado),
+      emoji,
+    };
+    const reaccion = await this.prisma.chat_reaccion.upsert({
+      where: { id_mensaje_id_empleado_emoji: clave },
+      create: clave,
+      update: {},
+    });
+    return {
+      idConversacion: mensaje.id_conversacion,
+      reaccion: serializarBigInt(reaccion),
+    };
+  }
+
+  async quitarReaccion(idMensaje: number, emoji: string, idEmpleado: number) {
+    const mensaje = await this.mensajeDeParticipante(idMensaje, idEmpleado);
+    await this.prisma.chat_reaccion.deleteMany({
+      where: {
+        id_mensaje: mensaje.id,
+        id_empleado: toBigInt(idEmpleado),
+        emoji,
+      },
+    });
+    return { idConversacion: mensaje.id_conversacion };
   }
 
   async esAdmin(idEmpleado: number): Promise<boolean> {

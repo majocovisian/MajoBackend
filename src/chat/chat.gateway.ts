@@ -23,6 +23,7 @@ import {
   MarcarLeidoDto,
   EscribiendoDto,
   EliminarConversacionDto,
+  ReaccionDto,
 } from './dto/socket-payloads.dto';
 import { PrismaService } from '../core/prisma/prisma.service';
 import { serializarBigInt, toBigInt } from '../core/common/utils/bigint.util';
@@ -249,6 +250,59 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       return { status: 'ok', mensaje };
+    } catch (error: any) {
+      return { status: 'error', message: error.message };
+    }
+  }
+
+  @SubscribeMessage('agregar_reaccion')
+  async manejarAgregarReaccion(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: ReaccionDto,
+  ) {
+    const userId = (client as any).userId;
+    if (!userId) return { status: 'error', message: 'No autenticado' };
+    if (this.estaLimitado(userId, 'reaccion', 30, 10_000)) return;
+
+    try {
+      const { idConversacion, reaccion } =
+        await this.chatService.agregarReaccion(
+          data.id_mensaje,
+          data.emoji,
+          userId,
+        );
+      await this.emitirAParticipantes(
+        idConversacion,
+        'reaccion_agregada',
+        reaccion,
+      );
+      return { status: 'ok' };
+    } catch (error: any) {
+      return { status: 'error', message: error.message };
+    }
+  }
+
+  @SubscribeMessage('quitar_reaccion')
+  async manejarQuitarReaccion(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: ReaccionDto,
+  ) {
+    const userId = (client as any).userId;
+    if (!userId) return { status: 'error', message: 'No autenticado' };
+    if (this.estaLimitado(userId, 'reaccion', 30, 10_000)) return;
+
+    try {
+      const { idConversacion } = await this.chatService.quitarReaccion(
+        data.id_mensaje,
+        data.emoji,
+        userId,
+      );
+      await this.emitirAParticipantes(idConversacion, 'reaccion_quitada', {
+        id_mensaje: data.id_mensaje,
+        id_empleado: userId,
+        emoji: data.emoji,
+      });
+      return { status: 'ok' };
     } catch (error: any) {
       return { status: 'error', message: error.message };
     }

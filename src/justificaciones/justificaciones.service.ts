@@ -1,3 +1,4 @@
+import { guardarNotificacion } from '../core/common/notificaciones';
 import {
   Injectable,
   ForbiddenException,
@@ -145,6 +146,19 @@ export class JustificacionesService {
         },
         select: { id_empleado: true },
       });
+      const autor = await this.prisma.usuario_detalle.findFirst({
+        where: { id_empleado: BigInt(serializado.id_empleado) },
+        select: { nombres: true, apellidos: true },
+      });
+      await guardarNotificacion(
+        this.prisma,
+        administradores.map((admin) => admin.id_empleado),
+        {
+          titulo: 'JUSTIFICACIÓN SUBIDA',
+          descripcion: `${`${autor?.nombres ?? ''} ${autor?.apellidos ?? ''}`.trim() || 'Un empleado'} registró una justificación para revisión.`,
+          href: '/justificaciones',
+        },
+      );
       administradores.forEach((admin) =>
         this.gateway.notificarNotificacion('subida', serializado, admin.id_empleado.toString()),
       );
@@ -302,6 +316,11 @@ export class JustificacionesService {
 
     const serializado = this.serializeBigInt(resultado);
     this.gateway.notificarActualizada(serializado);
+    await guardarNotificacion(this.prisma, [actual.id_supervisor], {
+      titulo: nuevoEstado === 'aprobado' ? 'JUSTIFICACIÓN APROBADA' : 'JUSTIFICACIÓN DESAPROBADA',
+      descripcion: `La justificación fue ${nuevoEstado === 'aprobado' ? 'aprobada' : 'desaprobada'} por administración.`,
+      href: '/justificaciones',
+    });
     this.gateway.notificarNotificacion(
       nuevoEstado === 'aprobado' ? 'aprobada' : 'rechazada',
       serializado,

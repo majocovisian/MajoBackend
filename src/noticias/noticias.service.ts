@@ -1,3 +1,4 @@
+import { guardarNotificacion } from '../core/common/notificaciones';
 import {
     Injectable,
     NotFoundException,
@@ -113,6 +114,16 @@ export class NoticiasService {
                         : null,
                     activa: true,
                 },
+            });
+
+            const usuarios = await this.prisma.usuario.findMany({
+                where: { estado: 'activo' },
+                select: { id: true },
+            });
+            await guardarNotificacion(this.prisma, usuarios.map((u) => u.id), {
+                titulo: dto.titulo,
+                descripcion: dto.descripcion.substring(0, 100) + '...',
+                href: '/noticias',
             });
 
             this.notificacionesGateway.emitAnuncioNuevo({
@@ -244,6 +255,14 @@ export class NoticiasService {
         }
     }
 
+
+    async marcarTodasLeidas(idUsuarioRaw: string | bigint) {
+        const { count } = await this.prisma.notificacion.updateMany({
+            where: { id_empleado: BigInt(idUsuarioRaw), leida: false },
+            data: { leida: true },
+        });
+        return { marcadas: count };
+    }
 
     async getChistes(rolRaw?: string) {
         try {
