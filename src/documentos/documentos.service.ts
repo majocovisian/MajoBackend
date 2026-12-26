@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../core/prisma/prisma.service';
+import { DocumentosGateway } from './documentos.gateway';
 import { CrearDocumentoDto } from './dto/crear-documento.dto';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import AdmZip from 'adm-zip';
@@ -15,7 +16,10 @@ const DIAS_VIGENCIA_DOCUMENTO = 15;
 export class DocumentosService {
   private readonly logger = new Logger(DocumentosService.name);
 
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gateway: DocumentosGateway,
+  ) { }
 
   private fechaLimiteVigencia() {
     return new Date(Date.now() - DIAS_VIGENCIA_DOCUMENTO * 24 * 60 * 60 * 1000);
@@ -41,6 +45,7 @@ export class DocumentosService {
       where: { id: { in: vencidos.map((d) => d.id) } },
     });
     this.logger.log(`Documentos vencidos eliminados: ${vencidos.length}`);
+    this.gateway.notificar('VENCIDOS');
   }
 
   private normalizarRol(user: JwtPayload) {
@@ -151,7 +156,7 @@ export class DocumentosService {
       throw new ForbiddenException('Solo los supervisores pueden subir documentos');
     }
     if (!archivo) throw new BadRequestException('Debe seleccionar un archivo');
-    return this.prisma.documentos.create({
+    const creado = await this.prisma.documentos.create({
       data: {
         id_empleado: BigInt(user.id_empleado ?? user.id),
         nombre_archivo: archivo.originalname,
@@ -160,6 +165,8 @@ export class DocumentosService {
         peso_bytes: BigInt(archivo.size),
       },
     });
+    this.gateway.notificar('SUBIDO');
+    return creado;
   }
 
   async eliminarDocumento(user: JwtPayload, docId: bigint) {
@@ -168,9 +175,11 @@ export class DocumentosService {
     if (rol !== 'admin' && rol !== 'supervisor') {
       throw new ForbiddenException('No tienes permisos para eliminar documentos');
     }
-    return this.prisma.documentos.delete({
+    const eliminado = await this.prisma.documentos.delete({
       where: rol === 'supervisor' ? { id: docId, id_empleado: idEmpleado } : { id: docId },
     });
+    this.gateway.notificar('ELIMINADO');
+    return eliminado;
   }
 
   private async getSupervisoresDelScope(empleadoId: bigint): Promise<bigint[]> {
