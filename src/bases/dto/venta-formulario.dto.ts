@@ -5,9 +5,11 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
-  MinLength,
   Min,
+  MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 const mayus = ({ value }: { value: unknown }) =>
@@ -31,7 +33,13 @@ const PATRON_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 export class GuardarVentaFormularioDto {
   @IsInt() @Min(1) id_supervisor: number;
   @IsInt() @Min(1) id_agente: number;
-  @IsInt() @Min(1) id_estado: number;
+  @IsOptional() @IsInt() @Min(1) id_estado?: number;
+
+  @ValidateIf((_, valor) => valor !== undefined && valor !== null)
+  @IsInt()
+  @Min(1)
+  @Max(7)
+  seguimiento?: number | null;
 
   @Transform(mayus) @IsString() @MinLength(1) @MaxLength(250)
   nombre_comercial: string;

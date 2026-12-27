@@ -9,6 +9,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -19,11 +20,13 @@ import {
   AsignarRegistrosDto,
   CrearEstadoDto,
   CrearComentarioDto,
+  DiasPermitidosDto,
   EditarRegistroDto,
   ListarRegistrosDto,
   OrdenEstadosDto,
   ReasignarMasivoDto,
   ReasignarRegistroDto,
+  VentasDesdeDto,
   VerificarNumerosDto,
 } from './dto/bases.dto';
 
@@ -122,6 +125,42 @@ export class BasesController {
   resumenAsesores(@CurrentUser() user: JwtPayload) {
     this.exigirAdminOSupervisor(user);
     return this.service.resumenAsesores(user);
+  }
+
+  @Get('asesores/:id/dias')
+  diasPermitidos(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.service.listarDiasPermitidos(id, user);
+  }
+
+  @Put('asesores/:id/dias')
+  guardarDiasPermitidos(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: DiasPermitidosDto,
+  ) {
+    this.exigirAdmin(user);
+    return this.service.guardarDiasPermitidos(id, dto.fechas, user);
+  }
+
+  @Get('asesores/:id/ventas-desde')
+  ventasDesde(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.service.obtenerVentasDesde(id, user);
+  }
+
+  @Put('asesores/:id/ventas-desde')
+  guardarVentasDesde(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: VentasDesdeDto,
+  ) {
+    this.exigirAdmin(user);
+    return this.service.guardarVentasDesde(id, dto.desde, user);
   }
 
   @Patch('registros/reasignar')

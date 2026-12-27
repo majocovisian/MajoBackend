@@ -1,6 +1,15 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Put,
+} from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
+import { EditarSeguimientoDto } from './dto/bases.dto';
 import { GuardarVentaFormularioDto } from './dto/venta-formulario.dto';
 import { VentaFormularioService } from './venta-formulario.service';
 
@@ -19,6 +28,15 @@ export class VentaFormularioController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.service.obtener(id, user);
+  }
+
+  @Patch('registros/:id/seguimiento')
+  seguimiento(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: EditarSeguimientoDto,
+  ) {
+    return this.service.cambiarSeguimiento(id, dto.seguimiento, user);
   }
 
   @Put('registros/:id/formulario')

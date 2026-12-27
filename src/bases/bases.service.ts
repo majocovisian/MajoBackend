@@ -14,7 +14,11 @@ import {
 } from './dto/bases.dto';
 import { CARGOS_ASESOR, esCargoAsesor, normalizarCargo } from './cargos';
 import { AccesosService, type Nivel } from './tablas/accesos.service';
-import { inicioDiaLima, inicioSemanaVisible } from './hojas';
+import {
+  inicioDiaLima,
+  inicioMesVisible,
+  inicioSemanaVisible,
+} from './hojas';
 import { VentasGateway } from './ventas.gateway';
 
 const CLAVE_CANCELADO = 'cancelado';
@@ -40,6 +44,83 @@ export class BasesService {
     private readonly gateway: VentasGateway,
     private readonly accesos: AccesosService,
   ) {}
+
+  async listarDiasPermitidos(idAsesor: number, user: JwtPayload) {
+    if (user.rol === 'Empleado' && Number(user.id) !== idAsesor) {
+      throw new ForbiddenException('Acceso denegado');
+    }
+    const dias = await this.prisma.asesor_dia_permitido.findMany({
+      where: { id_asesor: BigInt(idAsesor) },
+      orderBy: { fecha: 'desc' },
+      select: { fecha: true },
+    });
+    return dias.map((d) => d.fecha.toISOString().slice(0, 10));
+  }
+
+  async guardarDiasPermitidos(
+    idAsesor: number,
+    fechas: string[],
+    user: JwtPayload,
+  ) {
+    await this.validarAsesores([idAsesor], user);
+    const id = BigInt(idAsesor);
+    await this.prisma.$transaction([
+      this.prisma.asesor_dia_permitido.deleteMany({ where: { id_asesor: id } }),
+      this.prisma.asesor_dia_permitido.createMany({
+        data: [...new Set(fechas)].map((fecha) => ({
+          id_asesor: id,
+          fecha: new Date(`${fecha}T00:00:00Z`),
+          otorgado_por: BigInt(user.id),
+        })),
+      }),
+    ]);
+    this.gateway.avisarCambio();
+    return this.listarDiasPermitidos(idAsesor, user);
+  }
+
+  async obtenerVentasDesde(idAsesor: number, user: JwtPayload) {
+    if (user.rol === 'Empleado' && Number(user.id) !== idAsesor) {
+      throw new ForbiddenException('Acceso denegado');
+    }
+    const permiso = await this.prisma.asesor_ventas_desde.findUnique({
+      where: { id_asesor: BigInt(idAsesor) },
+      select: { desde: true },
+    });
+    return { desde: permiso?.desde.toISOString().slice(0, 10) ?? null };
+  }
+
+  async guardarVentasDesde(
+    idAsesor: number,
+    desde: string | null,
+    user: JwtPayload,
+  ) {
+    await this.validarAsesores([idAsesor], user);
+    const id = BigInt(idAsesor);
+    if (desde === null) {
+      await this.prisma.asesor_ventas_desde.deleteMany({
+        where: { id_asesor: id },
+      });
+    } else {
+      const datos = {
+        desde: new Date(`${desde}T00:00:00Z`),
+        otorgado_por: BigInt(user.id),
+      };
+      await this.prisma.asesor_ventas_desde.upsert({
+        where: { id_asesor: id },
+        create: { id_asesor: id, ...datos },
+        update: datos,
+      });
+    }
+    this.gateway.avisarCambio();
+    return { desde };
+  }
+
+  private async limiteVentasAsesor(user: JwtPayload) {
+    const mes = inicioMesVisible();
+    const { desde } = await this.obtenerVentasDesde(Number(user.id), user);
+    const permitido = desde ? inicioDiaLima(desde) : null;
+    return permitido && permitido < mes ? permitido : mes;
+  }
 
   async listarEstados() {
     const estados = await this.prisma.base_estado.findMany({
@@ -639,7 +720,11 @@ export class BasesService {
 
     let termino = (query.search ?? '').trim();
     if (/\bsin\s+estado\b/i.test(termino)) {
-      filtros.push({ id_estado: null });
+      filtros.push(
+        query.con_formulario
+          ? { formulario: { seguimiento: null } }
+          : { id_estado: null },
+      );
       termino = termino.replace(/\bsin\s+estado\b/gi, ' ').trim();
     }
     const palabras = termino.split(/\s+/).filter(Boolean);
@@ -650,6 +735,14 @@ export class BasesService {
     }
     if (query.estado === 'sin-estado') filtros.push({ id_estado: null });
     else if (query.estado) filtros.push({ id_estado: BigInt(query.estado) });
+    if (query.seguimiento) {
+      filtros.push({
+        formulario: {
+          seguimiento:
+            query.seguimiento === 'sin' ? null : Number(query.seguimiento),
+        },
+      });
+    }
     if (query.id_asesor) filtros.push({ id_asesor: BigInt(query.id_asesor) });
     if (query.id_supervisor) {
       const equipo = await this.idsEquipoSupervisor(
@@ -657,13 +750,30 @@ export class BasesService {
       );
       filtros.push({ id_asesor: { in: [...equipo].map((id) => BigInt(id)) } });
     }
-    if (query.desde || query.hasta) {
+    if (!query.con_formulario && user.rol === 'Empleado') {
+      const dias = await this.listarDiasPermitidos(Number(user.id), user);
       filtros.push({
-        asignado_en: {
-          ...(query.desde ? { gte: new Date(query.desde) } : {}),
-          ...(query.hasta ? { lt: new Date(query.hasta) } : {}),
-        },
+        OR: [
+          { asignado_en: { gte: inicioSemanaVisible() } },
+          ...dias.map((dia) => ({
+            asignado_en: {
+              gte: inicioDiaLima(dia),
+              lt: inicioDiaLima(dia, 1),
+            },
+          })),
+        ],
       });
+    }
+    if (query.desde || query.hasta) {
+      const rango = {
+        ...(query.desde ? { gte: new Date(query.desde) } : {}),
+        ...(query.hasta ? { lt: new Date(query.hasta) } : {}),
+      };
+      filtros.push(
+        query.con_formulario
+          ? { formulario: { creado_en: rango } }
+          : { asignado_en: rango },
+      );
     }
 
     if (query.ids) {
@@ -684,7 +794,14 @@ export class BasesService {
     if (query.con_formulario) {
       filtros.push({ formulario: { isNot: null } });
       if (user.rol !== 'Admin') {
-        filtros.push(enFechas({ gte: inicioSemanaVisible() }));
+        filtros.push(
+          enFechas({
+            gte:
+              user.rol === 'Empleado'
+                ? await this.limiteVentasAsesor(user)
+                : inicioSemanaVisible(),
+          }),
+        );
       }
     }
     if (query.hoja) {
@@ -753,6 +870,7 @@ export class BasesService {
             select: { texto: true, creado_en: true },
           },
           _count: { select: { comentarios: true } },
+          formulario: { select: { seguimiento: true } },
         },
       }),
     ]);
@@ -773,6 +891,8 @@ export class BasesService {
         nombre_archivo: f.nombre_archivo,
         asignado_en: f.asignado_en,
         actualizado_en: f.actualizado_en,
+        enviado: f.formulario !== null,
+        seguimiento: f.formulario?.seguimiento ?? null,
         estado: f.estado
           ? {
               id: Number(f.estado.id),

@@ -39,6 +39,12 @@ function aTexto(fecha: Date) {
   return fecha.toISOString().slice(0, 10);
 }
 
+const nombreSeguimiento = (dia: number | null) =>
+  dia === null ? 'SIN ESTADO' : `Seguimiento Día ${dia}`;
+
+const textoSeguimiento = (anterior: number | null, nuevo: number | null) =>
+  `Estado: ${nombreSeguimiento(anterior)} → ${nombreSeguimiento(nuevo)}`;
+
 @Injectable()
 export class VentaFormularioService {
   constructor(
@@ -238,6 +244,7 @@ export class VentaFormularioService {
             localidad: f.localidad,
             movil_contacto_2: f.movil_contacto_2,
             cambio_titularidad_nombre: f.cambio_titularidad_nombre,
+            seguimiento: f.seguimiento,
           }
         : null,
     };
@@ -294,12 +301,13 @@ export class VentaFormularioService {
       select: { id_estado: true },
     });
     const cambiaEstado =
+      dto.id_estado !== undefined &&
       (actual.id_estado === null ? null : Number(actual.id_estado)) !==
       dto.id_estado;
     if (cambiaEstado) {
       await this.bases.editarRegistro(
         idRegistro,
-        dto.id_estado,
+        dto.id_estado as number,
         undefined,
         user,
       );
@@ -328,7 +336,13 @@ export class VentaFormularioService {
       movil_contacto_2: dto.movil_contacto_2 ?? null,
       cambio_titularidad_nombre: dto.cambio_titularidad_nombre ?? null,
       actualizado_en: new Date(),
+      ...(dto.seguimiento !== undefined
+        ? { seguimiento: dto.seguimiento }
+        : {}),
     };
+    const anterior = previo?.seguimiento ?? null;
+    const cambiaSeguimiento =
+      dto.seguimiento !== undefined && dto.seguimiento !== anterior;
 
     try {
       await this.prisma.$transaction([
@@ -347,6 +361,17 @@ export class VentaFormularioService {
           create: { id_registro: id, ...datos },
           update: datos,
         }),
+        ...(cambiaSeguimiento
+          ? [
+              this.prisma.base_comentario.create({
+                data: {
+                  id_registro: id,
+                  id_usuario: BigInt(user.id),
+                  texto: textoSeguimiento(anterior, dto.seguimiento ?? null),
+                },
+              }),
+            ]
+          : []),
       ]);
     } catch (error) {
       if ((error as { code?: string })?.code === 'P2002') {
@@ -361,10 +386,50 @@ export class VentaFormularioService {
     return {
       id: Number(id),
       id_estado: dto.id_estado,
+      seguimiento:
+        dto.seguimiento !== undefined ? dto.seguimiento : anterior,
       dni: dto.nro_documento,
       nombre: dto.nombre_cliente,
       numero: dto.movil_contacto,
       operador: dto.operador_donante,
     };
+  }
+
+  async cambiarSeguimiento(
+    idRegistro: number,
+    seguimiento: number | null,
+    user: JwtPayload,
+  ) {
+    const id = await this.bases.registroVisible(idRegistro, user, 'editar');
+    const previo = await this.prisma.venta_formulario.findUnique({
+      where: { id_registro: id },
+      select: { seguimiento: true },
+    });
+    if (!previo) {
+      throw new BadRequestException('La venta todavía no se ha enviado');
+    }
+    if (previo.seguimiento !== seguimiento) {
+      const ahora = new Date();
+      await this.prisma.$transaction([
+        this.prisma.venta_formulario.update({
+          where: { id_registro: id },
+          data: { seguimiento, actualizado_en: ahora },
+        }),
+        this.prisma.base_registro.update({
+          where: { id },
+          data: { actualizado_en: ahora },
+        }),
+        this.prisma.base_comentario.create({
+          data: {
+            id_registro: id,
+            id_usuario: BigInt(user.id),
+            texto: textoSeguimiento(previo.seguimiento, seguimiento),
+            creado_en: ahora,
+          },
+        }),
+      ]);
+      this.gateway.avisarCambio();
+    }
+    return { id: Number(id), seguimiento };
   }
 }

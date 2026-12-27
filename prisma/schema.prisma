@@ -673,6 +673,8 @@ model usuario {
   venta_formulario_supervisor                        venta_formulario[]        @relation("venta_formulario_supervisor")
   venta_formulario_agente                            venta_formulario[]        @relation("venta_formulario_agente")
   base_comentario                                    base_comentario[]
+  asesor_dia_permitido                               asesor_dia_permitido[]
+  asesor_ventas_desde                                asesor_ventas_desde?
   venta_tabla_fila                                   venta_tabla_fila[]
   venta_tabla_permiso                                venta_tabla_permiso[]
   venta_tabla_historial                              venta_tabla_historial[]
@@ -1086,6 +1088,7 @@ model venta_formulario {
   localidad                 String                  @db.VarChar(150)
   movil_contacto_2          String?                 @db.VarChar(9)
   cambio_titularidad_nombre String?                 @db.VarChar(200)
+  seguimiento               Int?                    @db.SmallInt
   creado_en                 DateTime?               @default(now()) @db.Timestamp(6)
   actualizado_en            DateTime?               @default(now()) @db.Timestamp(6)
   registro                  base_registro           @relation(fields: [id_registro], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_venta_formulario_registro")
@@ -1153,4 +1156,22 @@ model venta_tabla_historial {
   usuario    usuario?         @relation(fields: [id_usuario], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_tabla_historial_usuario")
 
   @@index([id_fila, creado_en(sort: Desc)], map: "idx_venta_tabla_historial_fila")
+}
+
+model asesor_dia_permitido {
+  id_asesor    BigInt
+  fecha        DateTime  @db.Date
+  otorgado_por BigInt
+  creado_en    DateTime? @default(now()) @db.Timestamp(6)
+  asesor       usuario   @relation(fields: [id_asesor], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_asesor_dia_permitido_asesor")
+
+  @@id([id_asesor, fecha], map: "pk_asesor_dia_permitido")
+}
+
+model asesor_ventas_desde {
+  id_asesor    BigInt    @id(map: "pk_asesor_ventas_desde")
+  desde        DateTime  @db.Date
+  otorgado_por BigInt
+  creado_en    DateTime? @default(now()) @db.Timestamp(6)
+  asesor       usuario   @relation(fields: [id_asesor], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_asesor_ventas_desde_asesor")
 }

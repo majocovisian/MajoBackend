@@ -102,6 +102,10 @@ export class ListarRegistrosDto {
   estado?: string;
 
   @IsOptional()
+  @Matches(/^(sin|[1-7])$/, { message: 'Seguimiento no válido' })
+  seguimiento?: string;
+
+  @IsOptional()
   @IsInt()
   @Type(() => Number)
   @Min(1)
@@ -192,6 +196,29 @@ export class ReasignarMasivoDto {
   @Type(() => Number)
   @Min(1)
   id_asesor: number;
+}
+
+export class EditarSeguimientoDto {
+  @ValidateIf((_, valor) => valor !== null)
+  @IsInt()
+  @Min(1)
+  @Max(7)
+  seguimiento: number | null;
+}
+
+export class DiasPermitidosDto {
+  @IsArray()
+  @ArrayMaxSize(366)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { each: true, message: 'Fecha no válida' })
+  @IsISO8601({ strict: true }, { each: true })
+  fechas: string[];
+}
+
+export class VentasDesdeDto {
+  @ValidateIf((_, valor) => valor !== null)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Fecha no válida' })
+  @IsISO8601({ strict: true })
+  desde: string | null;
 }
 
 export class EditarRegistroDto {
