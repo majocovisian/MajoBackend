@@ -102,7 +102,7 @@ export class ListarRegistrosDto {
   estado?: string;
 
   @IsOptional()
-  @Matches(/^(sin|[1-7])$/, { message: 'Seguimiento no válido' })
+  @Matches(/^(sin|\d{1,15})$/, { message: 'Seguimiento no válido' })
   seguimiento?: string;
 
   @IsOptional()
@@ -132,6 +132,10 @@ export class ListarRegistrosDto {
   @IsOptional()
   @IsIn(['si'])
   con_formulario?: 'si';
+
+  @IsOptional()
+  @IsIn(['si'])
+  general?: 'si';
 
   @IsOptional()
   @IsIn(['si', 'no'])
@@ -202,7 +206,6 @@ export class EditarSeguimientoDto {
   @ValidateIf((_, valor) => valor !== null)
   @IsInt()
   @Min(1)
-  @Max(7)
   seguimiento: number | null;
 }
 

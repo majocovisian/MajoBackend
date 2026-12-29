@@ -18,7 +18,12 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PATRON_COLOR } from '../dto/bases.dto';
-import { NIVELES, type Nivel } from './accesos.service';
+import {
+  NIVELES,
+  SECCIONES,
+  type Nivel,
+  type Seccion,
+} from './accesos.service';
 import { CATALOGOS_COLUMNA } from './catalogos-columna';
 
 export class ColumnaDto {
@@ -40,7 +45,7 @@ export class ColumnaDto {
   catalogo?: string;
 }
 
-export class CrearTablaDto {
+export class CrearPlantillaDto {
   @IsString()
   @Matches(/\S/, { message: 'El nombre es obligatorio' })
   @MaxLength(60)
@@ -51,13 +56,18 @@ export class CrearTablaDto {
 
   @IsArray()
   @ArrayMinSize(1, { message: 'Agrega al menos una columna' })
-  @ArrayMaxSize(40, { message: 'Máximo 40 columnas por tabla' })
+  @ArrayMaxSize(40, { message: 'Máximo 40 columnas por plantilla' })
   @ValidateNested({ each: true })
   @Type(() => ColumnaDto)
   columnas: ColumnaDto[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  id_campana?: number | null;
 }
 
-export class ActualizarTablaDto extends PartialType(CrearTablaDto) {}
+export class ActualizarPlantillaDto extends PartialType(CrearPlantillaDto) {}
 
 export class ListarFilasDto {
   @IsOptional()
@@ -98,12 +108,29 @@ export class GuardarFilaDto {
 export class PermisoDto {
   @IsInt()
   @Min(1)
-  id_tabla: number;
-
-  @IsInt()
-  @Min(1)
   id_usuario: number;
+
+  @IsIn(SECCIONES)
+  seccion: Seccion;
 
   @IsIn(NIVELES)
   nivel: Nivel;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  seguimientos?: number[];
+}
+
+export class CrearTablaDto {
+  @IsString()
+  @Matches(/\S/, { message: 'El nombre de la tabla es obligatorio' })
+  @MaxLength(60)
+  nombre: string;
+
+  @IsInt({ message: 'Elige la persona asignada' })
+  @Min(1)
+  id_responsable: number;
 }

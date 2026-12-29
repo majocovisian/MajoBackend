@@ -1,47 +1,73 @@
-import { nivelEfectivo } from './accesos.service';
+import { conSeguimiento, nivelEfectivo } from './accesos.service';
 
 const asesor = { rol: 'Empleado', cargo: 'Asesor Vodafone' };
 const otro = { rol: 'Empleado', cargo: 'Contador' };
 const supervisor = { rol: 'Supervisor' };
+const propia = { esResponsable: true };
 
 describe('nivelEfectivo', () => {
   it.each([
+    ['admin siempre edita', 'personalizada', { rol: 'Admin' }, {}, 'editar'],
+    ['el asesor edita su tabla', 'vodafone', asesor, propia, 'editar'],
+    ['la tabla ajena empieza oculta', 'vodafone', asesor, {}, 'ninguno'],
     [
-      'admin siempre edita',
-      'personalizada',
-      { rol: 'Admin' },
-      'ninguno',
-      'editar',
+      'se comparte solo para ver',
+      'vodafone',
+      asesor,
+      { guardado: 'ver' },
+      'ver',
     ],
-    ['asesor conserva Vodafone', 'vodafone', asesor, undefined, 'editar'],
     [
-      'supervisor conserva Vodafone',
+      'se puede ocultar al responsable',
+      'vodafone',
+      asesor,
+      { ...propia, guardado: 'ninguno' },
+      'ninguno',
+    ],
+    [
+      'supervisor ve su equipo',
       'vodafone',
       supervisor,
-      undefined,
+      { esDeSuEquipo: true },
       'editar',
     ],
-    ['el permiso guardado manda', 'vodafone', asesor, 'ver', 'ver'],
-    ['se puede quitar Vodafone', 'vodafone', asesor, 'ninguno', 'ninguno'],
-    ['otro cargo no usa Vodafone', 'vodafone', otro, 'editar', 'ninguno'],
+    ['supervisor no ve otro equipo', 'vodafone', supervisor, {}, 'ninguno'],
     [
-      'tabla nueva empieza cerrada',
-      'personalizada',
-      asesor,
-      undefined,
-      'ninguno',
+      'supervisor también ve las demás tablas de su equipo',
+      'subida',
+      supervisor,
+      { esDeSuEquipo: true },
+      'editar',
     ],
-    ['otro cargo con permiso', 'personalizada', otro, 'editar', 'editar'],
     [
-      'practicante no usa Vodafone',
+      'otro cargo no usa Vodafone',
       'vodafone',
-      { rol: 'Practicante' },
-      'editar',
+      otro,
+      { guardado: 'editar' },
       'ninguno',
     ],
-    ['Subida empieza cerrada', 'subida', asesor, undefined, 'ninguno'],
-    ['Subida para cualquier cargo', 'subida', otro, 'editar', 'editar'],
-  ])('%s', (_, tipo, persona, guardado, esperado) => {
-    expect(nivelEfectivo(tipo, persona, guardado)).toBe(esperado);
+    [
+      'otro cargo con permiso',
+      'subida',
+      otro,
+      { guardado: 'editar' },
+      'editar',
+    ],
+  ])('%s', (_, tipo, quien, contexto, esperado) => {
+    expect(nivelEfectivo(tipo, quien, contexto)).toBe(esperado);
+  });
+});
+
+describe('conSeguimiento', () => {
+  it('sin lista no filtra', () => {
+    expect(conSeguimiento([])).toEqual({});
+  });
+
+  it('filtra por estados e incluye sin estado con el 0', () => {
+    expect(conSeguimiento([0, 3])).toEqual({
+      formulario: {
+        OR: [{ id_seguimiento: { in: [3] } }, { id_seguimiento: null }],
+      },
+    });
   });
 });

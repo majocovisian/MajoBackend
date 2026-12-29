@@ -15,15 +15,14 @@ import {
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { BasesService } from './bases.service';
+import { exigirAdmin } from './exigir-admin';
+import { AccesosService } from './tablas/accesos.service';
 import {
-  ActualizarEstadoDto,
   AsignarRegistrosDto,
-  CrearEstadoDto,
   CrearComentarioDto,
   DiasPermitidosDto,
   EditarRegistroDto,
   ListarRegistrosDto,
-  OrdenEstadosDto,
   ReasignarMasivoDto,
   ReasignarRegistroDto,
   VentasDesdeDto,
@@ -32,63 +31,15 @@ import {
 
 @Controller('bases')
 export class BasesController {
-  constructor(private readonly service: BasesService) {}
-
-  private exigirAdmin(user: JwtPayload) {
-    if (user.rol !== 'Admin') {
-      throw new ForbiddenException('Solo el administrador puede hacer esto');
-    }
-  }
+  constructor(
+    private readonly service: BasesService,
+    private readonly accesos: AccesosService,
+  ) {}
 
   private exigirAdminOSupervisor(user: JwtPayload) {
     if (user.rol !== 'Admin' && user.rol !== 'Supervisor') {
       throw new ForbiddenException('Acceso denegado');
     }
-  }
-
-  @Get('estados')
-  estados() {
-    return this.service.listarEstados();
-  }
-
-  @Get('estados/catalogo')
-  catalogoEstados(@CurrentUser() user: JwtPayload) {
-    this.exigirAdmin(user);
-    return this.service.listarCatalogoEstados();
-  }
-
-  @Post('estados')
-  crearEstado(@CurrentUser() user: JwtPayload, @Body() dto: CrearEstadoDto) {
-    this.exigirAdmin(user);
-    return this.service.crearEstado(dto.nombre, dto.color);
-  }
-
-  @Patch('estados/orden')
-  ordenarEstados(
-    @CurrentUser() user: JwtPayload,
-    @Body() dto: OrdenEstadosDto,
-  ) {
-    this.exigirAdmin(user);
-    return this.service.ordenarEstados(dto.ids);
-  }
-
-  @Patch('estados/:id')
-  actualizarEstado(
-    @CurrentUser() user: JwtPayload,
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: ActualizarEstadoDto,
-  ) {
-    this.exigirAdmin(user);
-    return this.service.actualizarEstado(id, dto);
-  }
-
-  @Delete('estados/:id')
-  eliminarEstado(
-    @CurrentUser() user: JwtPayload,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
-    this.exigirAdmin(user);
-    return this.service.eliminarEstado(id);
   }
 
   @Post('verificar-numeros')
@@ -97,13 +48,13 @@ export class BasesController {
     @CurrentUser() user: JwtPayload,
     @Body() dto: VerificarNumerosDto,
   ) {
-    this.exigirAdmin(user);
+    exigirAdmin(user);
     return this.service.verificarNumeros(dto.numeros);
   }
 
   @Post('asignar')
   asignar(@CurrentUser() user: JwtPayload, @Body() dto: AsignarRegistrosDto) {
-    this.exigirAdmin(user);
+    exigirAdmin(user);
     return this.service.asignar(dto, user);
   }
 
@@ -116,8 +67,10 @@ export class BasesController {
   }
 
   @Get('filtros')
-  opcionesFiltro(@CurrentUser() user: JwtPayload) {
-    this.exigirAdminOSupervisor(user);
+  async opcionesFiltro(@CurrentUser() user: JwtPayload) {
+    if (!(await this.accesos.esVendedorVodafone(user))) {
+      this.exigirAdminOSupervisor(user);
+    }
     return this.service.opcionesFiltro(user);
   }
 
@@ -141,7 +94,7 @@ export class BasesController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: DiasPermitidosDto,
   ) {
-    this.exigirAdmin(user);
+    exigirAdmin(user);
     return this.service.guardarDiasPermitidos(id, dto.fechas, user);
   }
 
@@ -159,7 +112,7 @@ export class BasesController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: VentasDesdeDto,
   ) {
-    this.exigirAdmin(user);
+    exigirAdmin(user);
     return this.service.guardarVentasDesde(id, dto.desde, user);
   }
 
@@ -201,7 +154,7 @@ export class BasesController {
     @CurrentUser() user: JwtPayload,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    this.exigirAdmin(user);
+    exigirAdmin(user);
     return this.service.eliminarRegistro(id, user);
   }
 

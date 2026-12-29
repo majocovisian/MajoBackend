@@ -2730,6 +2730,7 @@ export class EstadisticasService {
     );
     const top5Mes = rankingAsistencia.slice(0, 5).map((r: any, idx: number) => ({
       pos: idx + 1,
+      empleadoId: r.empleadoId,
       nombre: r.nombre,
       porcentaje: Math.round(r.porcentajeAsistencia),
     }));

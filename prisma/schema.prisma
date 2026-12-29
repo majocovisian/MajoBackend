@@ -90,6 +90,7 @@ model campana {
   equipo          equipo[]
   meta            meta[]
   usuario_detalle usuario_detalle[]
+  venta_plantilla venta_plantilla[]
 }
 
 model carrera {
@@ -643,6 +644,8 @@ model usuario {
   horario_cambio_log_empleado                        horario_cambio_log[]      @relation("horario_cambio_log_empleado")
   horario_cambio_log_autor                           horario_cambio_log[]      @relation("horario_cambio_log_autor")
   es_admin_chat                                      Boolean                   @default(false)
+  es_vendedor_vodafone                               Boolean                   @default(false)
+  vendedor_vodafone_seguimientos                     Int[]                     @default([])
   equipo_supervisor                                  equipo[]                  @relation("equipo_supervisor")
   equipo_miembro                                     equipo_miembro[]
   factura_pago                                       factura_pago[]
@@ -673,10 +676,13 @@ model usuario {
   venta_formulario_supervisor                        venta_formulario[]        @relation("venta_formulario_supervisor")
   venta_formulario_agente                            venta_formulario[]        @relation("venta_formulario_agente")
   base_comentario                                    base_comentario[]
-  asesor_dia_permitido                               asesor_dia_permitido[]
-  asesor_ventas_desde                                asesor_ventas_desde?
+  asesor_dia_permitido                               asesor_dia_permitido[]    @relation("asesor_dia_permitido_asesor")
+  asesor_dias_otorgados                              asesor_dia_permitido[]    @relation("asesor_dia_permitido_otorgante")
+  asesor_ventas_desde                                asesor_ventas_desde?      @relation("asesor_ventas_desde_asesor")
+  asesor_ventas_otorgadas                            asesor_ventas_desde[]     @relation("asesor_ventas_desde_otorgante")
   venta_tabla_fila                                   venta_tabla_fila[]
   venta_tabla_permiso                                venta_tabla_permiso[]
+  venta_tablas                                       venta_tabla[]             @relation("venta_tabla_responsable")
   venta_tabla_historial                              venta_tabla_historial[]
 
   @@index([correo_empresarial], map: "idx_usuario_correo")
@@ -1066,6 +1072,17 @@ model venta_provincia {
   formularios    venta_formulario[]
 }
 
+model venta_seguimiento {
+  id             BigInt             @id @default(autoincrement())
+  nombre         String             @unique @db.VarChar(60)
+  color          String             @db.VarChar(7)
+  orden          Int                @default(0)
+  activo         Boolean            @default(true)
+  creado_en      DateTime?          @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime?          @default(now()) @db.Timestamp(6)
+  formularios    venta_formulario[]
+}
+
 model venta_formulario {
   id                        BigInt                  @id @default(autoincrement())
   id_registro               BigInt                  @unique
@@ -1076,11 +1093,8 @@ model venta_formulario {
   fecha_recupero            DateTime                @db.Date
   id_tipo_cliente           BigInt
   id_tipo_documento         BigInt
-  nro_documento             String                  @db.VarChar(20)
-  nombre_cliente            String                  @db.VarChar(200)
   fecha_nacimiento          DateTime                @db.Date
   email                     String?                 @db.VarChar(150)
-  movil_contacto            String                  @db.VarChar(9)
   id_entidad_bancaria       BigInt?
   cuenta                    String?                 @db.VarChar(34)
   direccion                 String                  @db.VarChar(500)
@@ -1088,7 +1102,7 @@ model venta_formulario {
   localidad                 String                  @db.VarChar(150)
   movil_contacto_2          String?                 @db.VarChar(9)
   cambio_titularidad_nombre String?                 @db.VarChar(200)
-  seguimiento               Int?                    @db.SmallInt
+  id_seguimiento            BigInt?
   creado_en                 DateTime?               @default(now()) @db.Timestamp(6)
   actualizado_en            DateTime?               @default(now()) @db.Timestamp(6)
   registro                  base_registro           @relation(fields: [id_registro], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_venta_formulario_registro")
@@ -1099,23 +1113,46 @@ model venta_formulario {
   entidad_bancaria          venta_entidad_bancaria? @relation(fields: [id_entidad_bancaria], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_entidad_bancaria")
   provincia                 venta_provincia         @relation(fields: [id_provincia], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_provincia")
 
+  seguimiento venta_seguimiento? @relation(fields: [id_seguimiento], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_formulario_seguimiento")
+
+  @@index([id_seguimiento], map: "idx_venta_formulario_seguimiento")
   @@index([id_supervisor], map: "idx_venta_formulario_supervisor")
   @@index([id_agente], map: "idx_venta_formulario_agente")
   @@index([creado_en(sort: Desc)], map: "idx_venta_formulario_creado_en")
 }
 
+model venta_plantilla {
+  id             BigInt        @id @default(autoincrement())
+  nombre         String        @db.VarChar(60)
+  color          String        @db.VarChar(7)
+  tipo           String        @default("personalizada") @db.VarChar(20)
+  columnas       Json          @default("[]")
+  id_campana     BigInt?
+  orden          Int           @default(0)
+  activo         Boolean       @default(true)
+  creado_en      DateTime      @default(now()) @db.Timestamp(6)
+  actualizado_en DateTime      @default(now()) @db.Timestamp(6)
+  tablas         venta_tabla[]
+  campana        campana?      @relation(fields: [id_campana], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_plantilla_campana")
+
+  @@index([id_campana], map: "idx_venta_plantilla_campana")
+}
+
 model venta_tabla {
   id             BigInt                @id @default(autoincrement())
+  id_plantilla   BigInt
+  id_responsable BigInt?
   nombre         String                @db.VarChar(60)
-  color          String                @db.VarChar(7)
-  tipo           String                @default("personalizada") @db.VarChar(20)
-  columnas       Json                  @default("[]")
-  orden          Int                   @default(0)
   activo         Boolean               @default(true)
   creado_en      DateTime              @default(now()) @db.Timestamp(6)
   actualizado_en DateTime              @default(now()) @db.Timestamp(6)
+  plantilla      venta_plantilla       @relation(fields: [id_plantilla], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_tabla_plantilla")
+  responsable    usuario?              @relation("venta_tabla_responsable", fields: [id_responsable], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_tabla_responsable")
   filas          venta_tabla_fila[]
   permisos       venta_tabla_permiso[]
+
+  @@index([id_plantilla], map: "idx_venta_tabla_plantilla")
+  @@index([id_responsable], map: "idx_venta_tabla_responsable")
 }
 
 model venta_tabla_fila {
@@ -1136,12 +1173,14 @@ model venta_tabla_fila {
 model venta_tabla_permiso {
   id_tabla       BigInt
   id_usuario     BigInt
+  seccion        String      @default("general") @db.VarChar(12)
   nivel          String      @db.VarChar(10)
+  seguimientos   Int[]       @default([])
   actualizado_en DateTime    @default(now()) @db.Timestamp(6)
   tabla          venta_tabla @relation(fields: [id_tabla], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_venta_tabla_permiso_tabla")
   usuario        usuario     @relation(fields: [id_usuario], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_venta_tabla_permiso_usuario")
 
-  @@id([id_tabla, id_usuario])
+  @@id([id_tabla, id_usuario, seccion])
   @@index([id_usuario], map: "idx_venta_tabla_permiso_usuario")
 }
 
@@ -1161,9 +1200,10 @@ model venta_tabla_historial {
 model asesor_dia_permitido {
   id_asesor    BigInt
   fecha        DateTime  @db.Date
-  otorgado_por BigInt
+  otorgado_por BigInt?
   creado_en    DateTime? @default(now()) @db.Timestamp(6)
-  asesor       usuario   @relation(fields: [id_asesor], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_asesor_dia_permitido_asesor")
+  asesor       usuario   @relation("asesor_dia_permitido_asesor", fields: [id_asesor], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_asesor_dia_permitido_asesor")
+  otorgante    usuario?  @relation("asesor_dia_permitido_otorgante", fields: [otorgado_por], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_asesor_dia_permitido_otorgante")
 
   @@id([id_asesor, fecha], map: "pk_asesor_dia_permitido")
 }
@@ -1171,7 +1211,8 @@ model asesor_dia_permitido {
 model asesor_ventas_desde {
   id_asesor    BigInt    @id(map: "pk_asesor_ventas_desde")
   desde        DateTime  @db.Date
-  otorgado_por BigInt
+  otorgado_por BigInt?
   creado_en    DateTime? @default(now()) @db.Timestamp(6)
-  asesor       usuario   @relation(fields: [id_asesor], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_asesor_ventas_desde_asesor")
+  asesor       usuario   @relation("asesor_ventas_desde_asesor", fields: [id_asesor], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_asesor_ventas_desde_asesor")
+  otorgante    usuario?  @relation("asesor_ventas_desde_otorgante", fields: [otorgado_por], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_asesor_ventas_desde_otorgante")
 }

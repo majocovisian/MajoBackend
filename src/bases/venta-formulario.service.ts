@@ -6,7 +6,9 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../core/prisma/prisma.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
-import { BasesService, nombreUsuario } from './bases.service';
+import { BasesService } from './bases.service';
+import { nombreUsuario } from './nombre-usuario';
+import { AccesosService } from './tablas/accesos.service';
 import { esCargoAsesor } from './cargos';
 import { VentasGateway } from './ventas.gateway';
 import { GuardarVentaFormularioDto } from './dto/venta-formulario.dto';
@@ -39,17 +41,15 @@ function aTexto(fecha: Date) {
   return fecha.toISOString().slice(0, 10);
 }
 
-const nombreSeguimiento = (dia: number | null) =>
-  dia === null ? 'SIN ESTADO' : `Seguimiento Día ${dia}`;
-
-const textoSeguimiento = (anterior: number | null, nuevo: number | null) =>
-  `Estado: ${nombreSeguimiento(anterior)} → ${nombreSeguimiento(nuevo)}`;
+const textoSeguimiento = (anterior?: string, nuevo?: string) =>
+  `Estado: ${anterior ?? 'SIN ESTADO'} → ${nuevo ?? 'SIN ESTADO'}`;
 
 @Injectable()
 export class VentaFormularioService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly bases: BasesService,
+    private readonly accesos: AccesosService,
     private readonly gateway: VentasGateway,
   ) {}
 
@@ -78,9 +78,9 @@ export class VentaFormularioService {
 
     if (user.rol === 'Supervisor') {
       idsSupervisores = [BigInt(user.id)];
-      idsAgentes = [
-        ...(await this.bases.idsEquipoSupervisor(BigInt(user.id))),
-      ].map((id) => BigInt(id));
+      idsAgentes = [...(await this.accesos.idsEquipo(BigInt(user.id)))].map(
+        (id) => BigInt(id),
+      );
     } else if (user.rol !== 'Admin') {
       const equipos = await this.equiposDe(BigInt(user.id));
       const filas = equipos.length
@@ -227,11 +227,11 @@ export class VentaFormularioService {
             tipo_cliente: f.tipo_cliente.nombre,
             id_tipo_documento: Number(f.id_tipo_documento),
             tipo_documento: f.tipo_documento.nombre,
-            nro_documento: f.nro_documento,
-            nombre_cliente: f.nombre_cliente,
+            nro_documento: registro.dni ?? '',
+            nombre_cliente: registro.nombre ?? '',
             fecha_nacimiento: aTexto(f.fecha_nacimiento),
             email: f.email,
-            movil_contacto: f.movil_contacto,
+            movil_contacto: registro.numero,
             id_entidad_bancaria:
               f.id_entidad_bancaria === null
                 ? null
@@ -244,7 +244,8 @@ export class VentaFormularioService {
             localidad: f.localidad,
             movil_contacto_2: f.movil_contacto_2,
             cambio_titularidad_nombre: f.cambio_titularidad_nombre,
-            seguimiento: f.seguimiento,
+            seguimiento:
+              f.id_seguimiento === null ? null : Number(f.id_seguimiento),
           }
         : null,
     };
@@ -256,7 +257,11 @@ export class VentaFormularioService {
     guardado: bigint | null | undefined,
     etiqueta: string,
   ) {
-    if (guardado !== null && guardado !== undefined && Number(guardado) === valor) {
+    if (
+      guardado !== null &&
+      guardado !== undefined &&
+      Number(guardado) === valor
+    ) {
       return;
     }
     const delegado = this.prisma[modelo] as unknown as {
@@ -289,11 +294,31 @@ export class VentaFormularioService {
       throw new ForbiddenException('Agente no permitido');
     }
 
-    await this.validarCatalogo('venta_tipo_cliente', dto.id_tipo_cliente, previo?.id_tipo_cliente, 'Tipo de cliente');
-    await this.validarCatalogo('venta_tipo_documento', dto.id_tipo_documento, previo?.id_tipo_documento, 'Tipo de documento');
-    await this.validarCatalogo('venta_provincia', dto.id_provincia, previo?.id_provincia, 'Provincia');
+    await this.validarCatalogo(
+      'venta_tipo_cliente',
+      dto.id_tipo_cliente,
+      previo?.id_tipo_cliente,
+      'Tipo de cliente',
+    );
+    await this.validarCatalogo(
+      'venta_tipo_documento',
+      dto.id_tipo_documento,
+      previo?.id_tipo_documento,
+      'Tipo de documento',
+    );
+    await this.validarCatalogo(
+      'venta_provincia',
+      dto.id_provincia,
+      previo?.id_provincia,
+      'Provincia',
+    );
     if (dto.id_entidad_bancaria) {
-      await this.validarCatalogo('venta_entidad_bancaria', dto.id_entidad_bancaria, previo?.id_entidad_bancaria, 'Entidad bancaria');
+      await this.validarCatalogo(
+        'venta_entidad_bancaria',
+        dto.id_entidad_bancaria,
+        previo?.id_entidad_bancaria,
+        'Entidad bancaria',
+      );
     }
 
     const actual = await this.prisma.base_registro.findUniqueOrThrow({
@@ -303,7 +328,7 @@ export class VentaFormularioService {
     const cambiaEstado =
       dto.id_estado !== undefined &&
       (actual.id_estado === null ? null : Number(actual.id_estado)) !==
-      dto.id_estado;
+        dto.id_estado;
     if (cambiaEstado) {
       await this.bases.editarRegistro(
         idRegistro,
@@ -321,11 +346,8 @@ export class VentaFormularioService {
       fecha_recupero: aFecha(dto.fecha_recupero),
       id_tipo_cliente: BigInt(dto.id_tipo_cliente),
       id_tipo_documento: BigInt(dto.id_tipo_documento),
-      nro_documento: dto.nro_documento,
-      nombre_cliente: dto.nombre_cliente,
       fecha_nacimiento: aFecha(dto.fecha_nacimiento),
       email: dto.email ?? null,
-      movil_contacto: dto.movil_contacto,
       id_entidad_bancaria: dto.id_entidad_bancaria
         ? BigInt(dto.id_entidad_bancaria)
         : null,
@@ -336,13 +358,13 @@ export class VentaFormularioService {
       movil_contacto_2: dto.movil_contacto_2 ?? null,
       cambio_titularidad_nombre: dto.cambio_titularidad_nombre ?? null,
       actualizado_en: new Date(),
-      ...(dto.seguimiento !== undefined
-        ? { seguimiento: dto.seguimiento }
-        : {}),
     };
-    const anterior = previo?.seguimiento ?? null;
-    const cambiaSeguimiento =
-      dto.seguimiento !== undefined && dto.seguimiento !== anterior;
+    const anterior = previo?.id_seguimiento ?? null;
+    const cambio =
+      dto.seguimiento === undefined
+        ? null
+        : await this.cambioSeguimiento(anterior, dto.seguimiento);
+    if (cambio) Object.assign(datos, { id_seguimiento: cambio.id });
 
     try {
       await this.prisma.$transaction([
@@ -361,13 +383,13 @@ export class VentaFormularioService {
           create: { id_registro: id, ...datos },
           update: datos,
         }),
-        ...(cambiaSeguimiento
+        ...(cambio
           ? [
               this.prisma.base_comentario.create({
                 data: {
                   id_registro: id,
                   id_usuario: BigInt(user.id),
-                  texto: textoSeguimiento(anterior, dto.seguimiento ?? null),
+                  texto: cambio.texto,
                 },
               }),
             ]
@@ -387,11 +409,35 @@ export class VentaFormularioService {
       id: Number(id),
       id_estado: dto.id_estado,
       seguimiento:
-        dto.seguimiento !== undefined ? dto.seguimiento : anterior,
+        dto.seguimiento !== undefined
+          ? dto.seguimiento
+          : anterior === null
+            ? null
+            : Number(anterior),
       dni: dto.nro_documento,
       nombre: dto.nombre_cliente,
       numero: dto.movil_contacto,
       operador: dto.operador_donante,
+    };
+  }
+
+  private async cambioSeguimiento(
+    anterior: bigint | null,
+    nuevo: number | null,
+  ) {
+    const id = nuevo === null ? null : BigInt(nuevo);
+    if (anterior === id) return null;
+    const opciones = await this.prisma.venta_seguimiento.findMany({
+      where: { id: { in: [anterior, id].filter((v) => v !== null) } },
+    });
+    const opcion = (valor: bigint | null) =>
+      opciones.find((o) => o.id === valor);
+    if (id !== null && !opcion(id)?.activo) {
+      throw new BadRequestException('Seguimiento no válido');
+    }
+    return {
+      id,
+      texto: textoSeguimiento(opcion(anterior)?.nombre, opcion(id)?.nombre),
     };
   }
 
@@ -403,17 +449,21 @@ export class VentaFormularioService {
     const id = await this.bases.registroVisible(idRegistro, user, 'editar');
     const previo = await this.prisma.venta_formulario.findUnique({
       where: { id_registro: id },
-      select: { seguimiento: true },
+      select: { id_seguimiento: true },
     });
     if (!previo) {
       throw new BadRequestException('La venta todavía no se ha enviado');
     }
-    if (previo.seguimiento !== seguimiento) {
+    const cambio = await this.cambioSeguimiento(
+      previo.id_seguimiento,
+      seguimiento,
+    );
+    if (cambio) {
       const ahora = new Date();
       await this.prisma.$transaction([
         this.prisma.venta_formulario.update({
           where: { id_registro: id },
-          data: { seguimiento, actualizado_en: ahora },
+          data: { id_seguimiento: cambio.id, actualizado_en: ahora },
         }),
         this.prisma.base_registro.update({
           where: { id },
@@ -423,7 +473,7 @@ export class VentaFormularioService {
           data: {
             id_registro: id,
             id_usuario: BigInt(user.id),
-            texto: textoSeguimiento(previo.seguimiento, seguimiento),
+            texto: cambio.texto,
             creado_en: ahora,
           },
         }),

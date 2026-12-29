@@ -13,12 +13,14 @@ import {
   MAX_REGISTROS_POR_ASIGNACION,
 } from './dto/bases.dto';
 import { CARGOS_ASESOR, esCargoAsesor, normalizarCargo } from './cargos';
-import { AccesosService, type Nivel } from './tablas/accesos.service';
+import { nombreUsuario } from './nombre-usuario';
 import {
-  inicioDiaLima,
-  inicioMesVisible,
-  inicioSemanaVisible,
-} from './hojas';
+  AccesosService,
+  conSeguimiento,
+  type Nivel,
+  type Seccion,
+} from './tablas/accesos.service';
+import { inicioDiaLima, inicioMesVisible, inicioSemanaVisible } from './hojas';
 import { VentasGateway } from './ventas.gateway';
 
 const CLAVE_CANCELADO = 'cancelado';
@@ -46,15 +48,29 @@ export class BasesService {
   ) {}
 
   async listarDiasPermitidos(idAsesor: number, user: JwtPayload) {
-    if (user.rol === 'Empleado' && Number(user.id) !== idAsesor) {
-      throw new ForbiddenException('Acceso denegado');
-    }
+    await this.exigirCartera(idAsesor, user, 'base');
+    return this.diasDe(idAsesor);
+  }
+
+  private async diasDe(idAsesor: number) {
     const dias = await this.prisma.asesor_dia_permitido.findMany({
       where: { id_asesor: BigInt(idAsesor) },
       orderBy: { fecha: 'desc' },
       select: { fecha: true },
     });
     return dias.map((d) => d.fecha.toISOString().slice(0, 10));
+  }
+
+  private async exigirCartera(
+    idAsesor: number,
+    user: JwtPayload,
+    seccion: Exclude<Seccion, 'general'>,
+  ) {
+    if (user.rol !== 'Empleado' || Number(user.id) === idAsesor) return;
+    const propietarios = await this.accesos.propietariosVodafone(user, 'ver');
+    if (!propietarios[seccion].includes(BigInt(idAsesor))) {
+      throw new ForbiddenException('Acceso denegado');
+    }
   }
 
   async guardarDiasPermitidos(
@@ -79,9 +95,11 @@ export class BasesService {
   }
 
   async obtenerVentasDesde(idAsesor: number, user: JwtPayload) {
-    if (user.rol === 'Empleado' && Number(user.id) !== idAsesor) {
-      throw new ForbiddenException('Acceso denegado');
-    }
+    await this.exigirCartera(idAsesor, user, 'canceladas');
+    return this.desdeDe(idAsesor);
+  }
+
+  private async desdeDe(idAsesor: number) {
     const permiso = await this.prisma.asesor_ventas_desde.findUnique({
       where: { id_asesor: BigInt(idAsesor) },
       select: { desde: true },
@@ -115,139 +133,11 @@ export class BasesService {
     return { desde };
   }
 
-  private async limiteVentasAsesor(user: JwtPayload) {
+  private async limiteVentasAsesor(idAsesor: number) {
     const mes = inicioMesVisible();
-    const { desde } = await this.obtenerVentasDesde(Number(user.id), user);
+    const { desde } = await this.desdeDe(idAsesor);
     const permitido = desde ? inicioDiaLima(desde) : null;
     return permitido && permitido < mes ? permitido : mes;
-  }
-
-  async listarEstados() {
-    const estados = await this.prisma.base_estado.findMany({
-      where: { activo: true },
-      orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-      select: { id: true, nombre: true, clave: true, color: true, orden: true },
-    });
-    return estados.map((e) => ({ ...e, id: Number(e.id) }));
-  }
-
-  async listarCatalogoEstados() {
-    const estados = await this.prisma.base_estado.findMany({
-      orderBy: [{ orden: 'asc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        nombre: true,
-        color: true,
-        orden: true,
-        activo: true,
-        _count: { select: { base_registro: true } },
-      },
-    });
-    return estados.map((e) => ({
-      id: Number(e.id),
-      nombre: e.nombre,
-      color: e.color,
-      orden: e.orden,
-      activo: e.activo,
-      registros: e._count.base_registro,
-    }));
-  }
-
-  private async nombreEstadoLibre(nombre: string, excluirId?: bigint) {
-    const limpio = nombre.replace(/\s+/g, ' ').trim().toUpperCase();
-    const existente = await this.prisma.base_estado.findFirst({
-      where: {
-        nombre: { equals: limpio, mode: 'insensitive' },
-        ...(excluirId ? { id: { not: excluirId } } : {}),
-      },
-      select: { id: true },
-    });
-    if (existente) {
-      throw new BadRequestException(`Ya existe un estado llamado "${limpio}"`);
-    }
-    return limpio;
-  }
-
-  async crearEstado(nombre: string, color: string) {
-    const limpio = await this.nombreEstadoLibre(nombre);
-    const ultimo = await this.prisma.base_estado.aggregate({
-      _max: { orden: true },
-    });
-    const creado = await this.prisma.base_estado.create({
-      data: {
-        nombre: limpio,
-        color: color.toUpperCase(),
-        orden: (ultimo._max.orden ?? 0) + 1,
-      },
-    });
-    return { ...creado, id: Number(creado.id) };
-  }
-
-  async actualizarEstado(
-    id: number,
-    cambios: { nombre?: string; color?: string; activo?: boolean },
-  ) {
-    const existe = await this.prisma.base_estado.findUnique({
-      where: { id: BigInt(id) },
-      select: { id: true },
-    });
-    if (!existe) throw new NotFoundException('Estado no encontrado');
-
-    const data: Prisma.base_estadoUpdateInput = { actualizado_en: new Date() };
-    if (cambios.nombre !== undefined) {
-      data.nombre = await this.nombreEstadoLibre(cambios.nombre, existe.id);
-    }
-    if (cambios.color !== undefined) data.color = cambios.color.toUpperCase();
-    if (cambios.activo !== undefined) data.activo = cambios.activo;
-
-    const actualizado = await this.prisma.base_estado.update({
-      where: { id: existe.id },
-      data,
-    });
-    return { ...actualizado, id: Number(actualizado.id) };
-  }
-
-  async ordenarEstados(ids: number[]) {
-    const unicos = [...new Set(ids)];
-    const total = await this.prisma.base_estado.count();
-    if (unicos.length !== ids.length || unicos.length !== total) {
-      throw new BadRequestException(
-        'El orden debe incluir todos los estados una vez',
-      );
-    }
-    await this.prisma.$transaction(
-      unicos.map((id, i) =>
-        this.prisma.base_estado.update({
-          where: { id: BigInt(id) },
-          data: { orden: i + 1 },
-        }),
-      ),
-    );
-    return { ordenados: unicos.length };
-  }
-
-  async eliminarEstado(id: number) {
-    const estado = await this.prisma.base_estado.findUnique({
-      where: { id: BigInt(id) },
-      select: {
-        id: true,
-        clave: true,
-        _count: { select: { base_registro: true } },
-      },
-    });
-    if (!estado) throw new NotFoundException('Estado no encontrado');
-    if (estado.clave) {
-      throw new BadRequestException(
-        'Este estado lo usa el sistema y no se puede eliminar',
-      );
-    }
-    if (estado._count.base_registro > 0) {
-      throw new BadRequestException(
-        `Hay ${estado._count.base_registro} registros con este estado. Desactívalo en lugar de eliminarlo.`,
-      );
-    }
-    await this.prisma.base_estado.delete({ where: { id: estado.id } });
-    return { eliminado: true };
   }
 
   async verificarNumeros(numeros: string[]) {
@@ -280,36 +170,6 @@ export class BasesService {
     };
   }
 
-  async idsEquipoSupervisor(idSupervisor: bigint) {
-    const equipos = await this.prisma.equipo.findMany({
-      where: { supervisor_id: idSupervisor },
-      select: { id: true },
-    });
-    const equipoIds = equipos.map((e) => e.id);
-    if (equipoIds.length === 0) return new Set<string>();
-
-    const fusionados = await this.prisma.grupo_fusionado_equipo.findMany({
-      where: {
-        grupo_fusionado: {
-          grupo_fusionado_equipo: { some: { id_equipo: { in: equipoIds } } },
-        },
-      },
-      select: { id_equipo: true },
-    });
-
-    const miembros = await this.prisma.equipo_miembro.findMany({
-      where: {
-        id_equipo: {
-          in: [
-            ...new Set([...equipoIds, ...fusionados.map((f) => f.id_equipo)]),
-          ],
-        },
-      },
-      select: { id_empleado: true },
-    });
-    return new Set(miembros.map((m) => m.id_empleado.toString()));
-  }
-
   private async validarAsesores(ids: number[], user: JwtPayload) {
     const asesores = await this.prisma.usuario.findMany({
       where: { id: { in: ids.map((id) => BigInt(id)) }, estado: 'activo' },
@@ -339,7 +199,7 @@ export class BasesService {
     }
 
     if (user.rol === 'Supervisor') {
-      const equipo = await this.idsEquipoSupervisor(BigInt(user.id));
+      const equipo = await this.accesos.idsEquipo(BigInt(user.id));
       const fuera = ids.filter((id) => !equipo.has(String(id)));
       if (fuera.length > 0) {
         throw new ForbiddenException(
@@ -451,6 +311,10 @@ export class BasesService {
       return filas;
     });
 
+    await this.accesos.asegurarTablasVodafone([
+      ...new Set(creados.map((c) => c.id_asesor)),
+    ]);
+
     const guardados = new Set(creados.map((c) => c.numero));
     data.forEach((d) => {
       if (!guardados.has(d.numero)) {
@@ -480,17 +344,48 @@ export class BasesService {
   async alcance(
     user: JwtPayload,
     nivel: Nivel,
+    seccion?: Exclude<Seccion, 'general'>,
+    vista?: 'general' | 'tabla',
   ): Promise<Prisma.base_registroWhereInput> {
     if (user.rol === 'Admin') return {};
-    await this.accesos.exigirVodafone(user, nivel);
-    if (user.rol === 'Supervisor') {
-      const equipo = await this.idsEquipoSupervisor(BigInt(user.id));
-      return { id_asesor: { in: [...equipo].map((id) => BigInt(id)) } };
-    }
-    if (user.rol === 'Empleado' && esCargoAsesor(user.cargo)) {
-      return { id_asesor: BigInt(user.id) };
-    }
-    throw new ForbiddenException('Acceso denegado');
+    const propietarios = await this.accesos.propietariosVodafone(user, nivel);
+    const base: Prisma.base_registroWhereInput = {
+      id_asesor: { in: propietarios.base },
+    };
+    const vendedor =
+      nivel === 'ver' && vista !== 'tabla'
+        ? await this.accesos.seguimientosVendedor(user)
+        : null;
+    const filtrados = (id: bigint) => propietarios.seguimientos.get(id) ?? [];
+    const porTabla: Prisma.base_registroWhereInput[] = [
+      {
+        id_asesor: {
+          in: propietarios.canceladas.filter(
+            (id) => filtrados(id).length === 0,
+          ),
+        },
+      },
+      ...propietarios.canceladas
+        .filter((id) => filtrados(id).length > 0)
+        .map((id) => ({ id_asesor: id, ...conSeguimiento(filtrados(id)) })),
+    ];
+    const soloGeneral =
+      vendedor !== null && (vista === 'general' || vendedor.length === 0);
+    const canceladas: Prisma.base_registroWhereInput = {
+      AND: [
+        { formulario: { isNot: null } },
+        soloGeneral
+          ? conSeguimiento(vendedor)
+          : {
+              OR: [
+                ...porTabla,
+                ...(vendedor ? [conSeguimiento(vendedor)] : []),
+              ],
+            },
+      ],
+    };
+    if (seccion) return seccion === 'base' ? base : canceladas;
+    return { OR: [base, canceladas] };
   }
 
   async registroVisible(id: number, user: JwtPayload, nivel: Nivel) {
@@ -498,7 +393,11 @@ export class BasesService {
       where: { AND: [{ id: BigInt(id) }, await this.alcance(user, nivel)] },
       select: { id: true },
     });
-    if (!registro) throw new NotFoundException('Registro no encontrado');
+    if (!registro) {
+      throw new NotFoundException(
+        'Registro no encontrado o sin permiso para esta acción',
+      );
+    }
     return registro.id;
   }
 
@@ -609,6 +508,7 @@ export class BasesService {
     const ahora = new Date();
 
     if (aMover.length > 0) {
+      await this.accesos.asegurarTablasVodafone([destino]);
       await this.prisma.$transaction([
         this.prisma.base_registro.updateMany({
           where: { id: { in: aMover.map((r) => r.id) } },
@@ -672,6 +572,7 @@ export class BasesService {
     });
 
     const ahora = new Date();
+    await this.accesos.asegurarTablasVodafone([BigInt(idAsesor)]);
     await this.prisma.$transaction([
       this.prisma.base_registro.update({
         where: { id },
@@ -714,15 +615,19 @@ export class BasesService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const filtros: Prisma.base_registroWhereInput[] = [
-      // Sin formulario es la vista Base, que exige permiso de edición.
-      await this.alcance(user, query.con_formulario ? 'ver' : 'editar'),
+      await this.alcance(
+        user,
+        'ver',
+        query.con_formulario ? 'canceladas' : 'base',
+        query.general ? 'general' : 'tabla',
+      ),
     ];
 
     let termino = (query.search ?? '').trim();
     if (/\bsin\s+estado\b/i.test(termino)) {
       filtros.push(
         query.con_formulario
-          ? { formulario: { seguimiento: null } }
+          ? { formulario: { id_seguimiento: null } }
           : { id_estado: null },
       );
       termino = termino.replace(/\bsin\s+estado\b/gi, ' ').trim();
@@ -738,20 +643,26 @@ export class BasesService {
     if (query.seguimiento) {
       filtros.push({
         formulario: {
-          seguimiento:
-            query.seguimiento === 'sin' ? null : Number(query.seguimiento),
+          id_seguimiento:
+            query.seguimiento === 'sin' ? null : BigInt(query.seguimiento),
         },
       });
     }
-    if (query.id_asesor) filtros.push({ id_asesor: BigInt(query.id_asesor) });
+    const vendedor =
+      Boolean(query.con_formulario) &&
+      (await this.accesos.esVendedorVodafone(user));
+    const cartera =
+      query.id_asesor ??
+      (user.rol === 'Empleado' && !query.ids && !(vendedor && query.general)
+        ? Number(user.id)
+        : undefined);
+    if (cartera) filtros.push({ id_asesor: BigInt(cartera) });
     if (query.id_supervisor) {
-      const equipo = await this.idsEquipoSupervisor(
-        BigInt(query.id_supervisor),
-      );
+      const equipo = await this.accesos.idsEquipo(BigInt(query.id_supervisor));
       filtros.push({ id_asesor: { in: [...equipo].map((id) => BigInt(id)) } });
     }
     if (!query.con_formulario && user.rol === 'Empleado') {
-      const dias = await this.listarDiasPermitidos(Number(user.id), user);
+      const dias = await this.diasDe(cartera ?? Number(user.id));
       filtros.push({
         OR: [
           { asignado_en: { gte: inicioSemanaVisible() } },
@@ -793,12 +704,14 @@ export class BasesService {
 
     if (query.con_formulario) {
       filtros.push({ formulario: { isNot: null } });
-      if (user.rol !== 'Admin') {
+      const sinLimite =
+        user.rol === 'Admin' || user.rol === 'Supervisor' || vendedor;
+      if (!sinLimite) {
         filtros.push(
           enFechas({
             gte:
               user.rol === 'Empleado'
-                ? await this.limiteVentasAsesor(user)
+                ? await this.limiteVentasAsesor(cartera ?? Number(user.id))
                 : inicioSemanaVisible(),
           }),
         );
@@ -870,7 +783,11 @@ export class BasesService {
             select: { texto: true, creado_en: true },
           },
           _count: { select: { comentarios: true } },
-          formulario: { select: { seguimiento: true } },
+          formulario: {
+            select: {
+              seguimiento: { select: { id: true, nombre: true, color: true } },
+            },
+          },
         },
       }),
     ]);
@@ -892,7 +809,13 @@ export class BasesService {
         asignado_en: f.asignado_en,
         actualizado_en: f.actualizado_en,
         enviado: f.formulario !== null,
-        seguimiento: f.formulario?.seguimiento ?? null,
+        seguimiento: f.formulario?.seguimiento
+          ? {
+              id: Number(f.formulario.seguimiento.id),
+              nombre: f.formulario.seguimiento.nombre,
+              color: f.formulario.seguimiento.color,
+            }
+          : null,
         estado: f.estado
           ? {
               id: Number(f.estado.id),
@@ -937,7 +860,7 @@ export class BasesService {
 
     const equipos = new Map<string, Set<string>>();
     for (const s of supervisores) {
-      equipos.set(s.id.toString(), await this.idsEquipoSupervisor(s.id));
+      equipos.set(s.id.toString(), await this.accesos.idsEquipo(s.id));
     }
 
     const candidatos = await this.prisma.usuario.findMany({
@@ -997,7 +920,7 @@ export class BasesService {
 
     const equipo =
       user.rol === 'Supervisor'
-        ? [...(await this.idsEquipoSupervisor(BigInt(user.id)))].map((id) =>
+        ? [...(await this.accesos.idsEquipo(BigInt(user.id)))].map((id) =>
             BigInt(id),
           )
         : null;
@@ -1180,15 +1103,4 @@ function condicionesBusqueda(
   }
 
   return condiciones;
-}
-
-export function nombreUsuario(u: {
-  usuario: string;
-  usuario_detalle: { nombres: string; apellidos: string } | null;
-}) {
-  return u.usuario_detalle
-    ? `${u.usuario_detalle.nombres} ${u.usuario_detalle.apellidos}`
-        .replace(/\s+/g, ' ')
-        .trim()
-    : u.usuario;
 }

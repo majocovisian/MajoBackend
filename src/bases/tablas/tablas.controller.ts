@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -13,65 +12,36 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
-import {
-  ActualizarTablaDto,
-  CrearTablaDto,
-  GuardarFilaDto,
-  ListarFilasDto,
-  PermisoDto,
-} from './tablas.dto';
+import { exigirAdmin } from '../exigir-admin';
+import { GuardarFilaDto, ListarFilasDto, PermisoDto } from './tablas.dto';
 import { TablasService } from './tablas.service';
 
 @Controller('ventas-tablas')
 export class TablasController {
   constructor(private readonly service: TablasService) {}
 
-  private exigirAdmin(user: JwtPayload) {
-    if (user.rol !== 'Admin') {
-      throw new ForbiddenException('Solo el administrador puede hacer esto');
-    }
-  }
-
   @Get()
   listar(@CurrentUser() user: JwtPayload) {
     return this.service.listar(user);
   }
 
-  @Post()
-  crear(@CurrentUser() user: JwtPayload, @Body() dto: CrearTablaDto) {
-    this.exigirAdmin(user);
-    return this.service.crear(dto);
-  }
-
-  @Get('permisos')
-  permisos(@CurrentUser() user: JwtPayload) {
-    this.exigirAdmin(user);
-    return this.service.listarPermisos();
-  }
-
-  @Put('permisos')
-  guardarPermiso(@CurrentUser() user: JwtPayload, @Body() dto: PermisoDto) {
-    this.exigirAdmin(user);
-    return this.service.guardarPermiso(dto);
-  }
-
-  @Patch(':id')
-  actualizar(
-    @CurrentUser() user: JwtPayload,
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: ActualizarTablaDto,
-  ) {
-    this.exigirAdmin(user);
-    return this.service.actualizar(id, dto);
-  }
-
-  @Delete(':id')
-  eliminar(
+  @Get(':id/permisos')
+  permisos(
     @CurrentUser() user: JwtPayload,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    this.exigirAdmin(user);
-    return this.service.eliminar(id);
+    exigirAdmin(user);
+    return this.service.listarPermisos(id);
+  }
+
+  @Put(':id/permisos')
+  guardarPermiso(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: PermisoDto,
+  ) {
+    exigirAdmin(user);
+    return this.service.guardarPermiso(id, dto);
   }
 
   @Get(':id/responsables')

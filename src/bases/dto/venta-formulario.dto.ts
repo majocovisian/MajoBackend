@@ -5,7 +5,6 @@ import {
   IsOptional,
   IsString,
   Matches,
-  Max,
   MaxLength,
   Min,
   MinLength,
@@ -38,13 +37,18 @@ export class GuardarVentaFormularioDto {
   @ValidateIf((_, valor) => valor !== undefined && valor !== null)
   @IsInt()
   @Min(1)
-  @Max(7)
   seguimiento?: number | null;
 
-  @Transform(mayus) @IsString() @MinLength(1) @MaxLength(250)
+  @Transform(mayus)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(250)
   nombre_comercial: string;
 
-  @Transform(mayus) @IsString() @MinLength(1) @MaxLength(50)
+  @Transform(mayus)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
   codigo_asesor: string;
 
   @Matches(PATRON_FECHA, { message: 'Fecha de recupero no válida' })
@@ -53,10 +57,16 @@ export class GuardarVentaFormularioDto {
   @IsInt() @Min(1) id_tipo_cliente: number;
   @IsInt() @Min(1) id_tipo_documento: number;
 
-  @Transform(mayus) @IsString() @MinLength(1) @MaxLength(20)
+  @Transform(mayus)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(20)
   nro_documento: string;
 
-  @Transform(mayus) @IsString() @MinLength(1) @MaxLength(200)
+  @Transform(mayus)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
   nombre_cliente: string;
 
   @Matches(PATRON_FECHA, { message: 'Fecha de nacimiento no válida' })
@@ -85,12 +95,18 @@ export class GuardarVentaFormularioDto {
   @MaxLength(34)
   cuenta?: string | null;
 
-  @Transform(mayus) @IsString() @MinLength(1) @MaxLength(500)
+  @Transform(mayus)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
   direccion: string;
 
   @IsInt() @Min(1) id_provincia: number;
 
-  @Transform(mayus) @IsString() @MinLength(1) @MaxLength(150)
+  @Transform(mayus)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(150)
   localidad: string;
 
   @IsOptional()

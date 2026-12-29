@@ -15,7 +15,7 @@ export class CampanasService extends CatalogoBaseService {
         yaExisteOtro: (n) => `Ya existe otra campaña con el nombre '${n}'.`,
         noEncontrado: (id) => `Campaña con ID ${id} no encontrada`,
         eliminado: 'Campaña eliminada correctamente',
-        enUso: 'No se puede eliminar: hay equipos asignados a esta campaña.',
+        enUso: 'No se puede eliminar: la usan equipos o plantillas.',
       },
     });
   }

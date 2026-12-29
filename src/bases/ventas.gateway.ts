@@ -35,6 +35,11 @@ export class VentasGateway {
     this.server?.emit('ventas:tablas');
   }
 
+  avisarCatalogos() {
+    this.server?.emit('ventas:catalogos');
+    this.avisarCambio();
+  }
+
   avisarFilas(idTabla: number) {
     this.server?.emit('ventas:filas', idTabla);
   }
