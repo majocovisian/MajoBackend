@@ -8,19 +8,24 @@ import { Prisma } from '@prisma/client';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { nombreUsuario } from '../nombre-usuario';
+import { aHistorial, autoria, textoCambio } from '../historial';
 import { inicioDiaLima, inicioSemanaVisible } from '../hojas';
 import { VentasGateway } from '../ventas.gateway';
 import {
   AccesosService,
+  alcanza,
   DATOS_PERSONA,
+  esTablaGeneral,
   nivelEfectivo,
   persona,
   puedeUsarTabla,
   seccionesDe,
+  type Accesos,
 } from './accesos.service';
 import { CATALOGOS_COLUMNA } from './catalogos-columna';
 import {
   entradasHistorial,
+  entradasTimeline,
   LARGO_MAXIMO,
   mismoHistorial,
   validarEtapas,
@@ -32,12 +37,27 @@ import type { GuardarFilaDto, ListarFilasDto, PermisoDto } from './tablas.dto';
 
 type Tabla = {
   id: bigint;
+  id_plantilla: bigint;
   id_responsable: bigint | null;
   plantilla: { tipo: string; columnas: Prisma.JsonValue };
+  accesos: Accesos;
 };
 
 const columnasDe = (tabla: Tabla) =>
   tabla.plantilla.columnas as unknown as Columna[];
+const esSubida = (tabla: Tabla) => tabla.plantilla.tipo === 'subida';
+const esGeneral = (tabla: Tabla) =>
+  esTablaGeneral(tabla.plantilla.tipo, tabla.id_responsable);
+const filasDe = (tabla: Tabla) =>
+  esGeneral(tabla)
+    ? { tabla: { id_plantilla: tabla.id_plantilla } }
+    : { id_tabla: tabla.id };
+const entradasDe = (tabla: Tabla, previos: Datos, cambios: Datos) =>
+  (esSubida(tabla) ? entradasTimeline : entradasHistorial)(
+    columnasDe(tabla),
+    previos,
+    cambios,
+  );
 const esGestor = ({ rol }: JwtPayload) =>
   rol === 'Admin' || rol === 'Supervisor';
 
@@ -69,6 +89,7 @@ export class TablasService {
   // ── Filas ───────────────────────────────────────────────────
 
   private async usuariosVisibles(tabla: Tabla, user: JwtPayload) {
+    if (!alcanza(tabla.accesos.general, 'ver')) return [BigInt(user.id)];
     const sinLimite =
       user.rol === 'Admin' ||
       tabla.plantilla.tipo === 'subida' ||
@@ -81,14 +102,18 @@ export class TablasService {
     return [...equipo.add(String(user.id))].map((id) => BigInt(id));
   }
 
+  private limitaSemana(tabla: Tabla, user: JwtPayload) {
+    return user.rol !== 'Admin' && alcanza(tabla.accesos.general, 'ver');
+  }
+
   private async filaVisible(tabla: Tabla, idFila: number, user: JwtPayload) {
     const usuarios = await this.usuariosVisibles(tabla, user);
     const fila = await this.prisma.venta_tabla_fila.findFirst({
       where: {
         id: BigInt(idFila),
-        id_tabla: tabla.id,
+        ...filasDe(tabla),
         ...(usuarios ? { id_usuario: { in: usuarios } } : {}),
-        ...(user.rol !== 'Admin'
+        ...(this.limitaSemana(tabla, user)
           ? { creado_en: { gte: inicioSemanaVisible() } }
           : {}),
       },
@@ -99,6 +124,9 @@ export class TablasService {
 
   async responsables(id: number, user: JwtPayload) {
     const tabla = await this.accesos.exigirTabla(id, user, 'editar');
+    if (esGeneral(tabla)) {
+      return this.personas((p) => puedeUsarTabla('subida', p));
+    }
     const visibles = await this.usuariosVisibles(tabla, user);
     const usuarios = await this.prisma.usuario.findMany({
       where: {
@@ -125,29 +153,36 @@ export class TablasService {
     return this.personas();
   }
 
-  private async personas() {
+  private async personas(
+    incluye: (p: ReturnType<typeof persona>) => boolean = () => true,
+  ) {
     const usuarios = await this.prisma.usuario.findMany({
       where: { estado: 'activo', usuario_detalle: { isNot: null } },
       select: DATOS_PERSONA,
     });
     return usuarios
+      .filter((u) => incluye(persona(u)))
       .map((u) => ({ id: Number(u.id), nombre: nombreUsuario(u) }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }
 
   async listarFilas(id: number, query: ListarFilasDto, user: JwtPayload) {
-    const tabla = await this.accesos.exigirTabla(id, user, 'ver');
+    const tabla = await this.accesos.exigirTabla(id, user, 'registrar');
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const fecha = (valor: Date) =>
       Prisma.sql`${valor.toISOString()}::timestamp`;
-    const condiciones = [Prisma.sql`f.id_tabla = ${tabla.id}`];
+    const condiciones = [
+      esGeneral(tabla)
+        ? Prisma.sql`f.id_tabla IN (SELECT t.id FROM venta_tabla t WHERE t.id_plantilla = ${tabla.id_plantilla})`
+        : Prisma.sql`f.id_tabla = ${tabla.id}`,
+    ];
 
     const usuarios = await this.usuariosVisibles(tabla, user);
     if (usuarios) {
       condiciones.push(Prisma.sql`f.id_usuario IN (${Prisma.join(usuarios)})`);
     }
-    if (user.rol !== 'Admin') {
+    if (this.limitaSemana(tabla, user)) {
       condiciones.push(
         Prisma.sql`f.creado_en >= ${fecha(inicioSemanaVisible())}`,
       );
@@ -303,37 +338,36 @@ export class TablasService {
   async historial(
     id: number,
     idFila: number,
-    idColumna: string,
+    idColumna: string | null,
     user: JwtPayload,
   ) {
-    const tabla = await this.accesos.exigirTabla(id, user, 'ver');
+    const tabla = await this.accesos.exigirTabla(id, user, 'registrar');
     const fila = await this.filaVisible(tabla, idFila, user);
     const columnas = columnasDe(tabla);
     const columna = columnas.find((c) => c.id === idColumna);
-    if (!columna) throw new NotFoundException('Columna no encontrada');
+    if (idColumna ? !columna : !esSubida(tabla)) {
+      throw new NotFoundException('Historial no encontrado');
+    }
     const entradas = await this.prisma.venta_tabla_historial.findMany({
       where: {
         id_fila: fila.id,
-        columna: { in: mismoHistorial(columnas, columna) },
+        ...(columna
+          ? { columna: { in: mismoHistorial(columnas, columna) } }
+          : {}),
       },
       orderBy: [{ creado_en: 'desc' }, { id: 'desc' }],
       include: { usuario: { select: DATOS_PERSONA } },
     });
-    return entradas.map((e) => {
-      const autor = e.usuario && persona(e.usuario);
-      return {
-        id: Number(e.id),
-        texto: e.texto,
-        creado_en: e.creado_en,
-        autor: e.usuario ? nombreUsuario(e.usuario) : 'Autor no registrado',
-        rol: autor ? (autor.cargo ?? autor.rol) : null,
-      };
-    });
+    return entradas.map((e) => aHistorial(e, user));
   }
 
   async crearFila(id: number, dto: GuardarFilaDto, user: JwtPayload) {
-    const tabla = await this.accesos.exigirTabla(id, user, 'editar');
-    const datos = await this.validarDatos(columnasDe(tabla), dto.datos, {});
+    const tabla = await this.accesos.exigirTabla(id, user, 'registrar');
+    const columnas = columnasDe(tabla);
+    const permitidas = alcanza(tabla.accesos.general, 'editar')
+      ? columnas
+      : columnas.filter((c) => !c.etapa || c.etapa === 'Registro');
+    const datos = await this.validarDatos(permitidas, dto.datos, {});
     const porDefecto = Number(tabla.id_responsable ?? user.id);
     const responsable = tabla.id_responsable
       ? porDefecto
@@ -341,14 +375,16 @@ export class TablasService {
     await this.validarResponsable(id, porDefecto, responsable, user);
     const fila = await this.prisma.venta_tabla_fila.create({
       data: {
-        id_tabla: tabla.id,
+        id_tabla: esGeneral(tabla)
+          ? await this.tablaPropia(tabla, responsable)
+          : tabla.id,
         id_usuario: BigInt(responsable),
         datos,
         historial: {
-          create: entradasHistorial(columnasDe(tabla), {}, datos).map((e) => ({
-            ...e,
-            id_usuario: BigInt(user.id),
-          })),
+          create: (esSubida(tabla)
+            ? [{ columna: '_registro', texto: 'Registro creado' }]
+            : entradasDe(tabla, {}, datos)
+          ).map((e) => ({ ...e, ...autoria(user) })),
         },
       },
     });
@@ -372,28 +408,58 @@ export class TablasService {
     const actual = Number(fila.id_usuario);
     const responsable = dto.id_usuario ?? actual;
     await this.validarResponsable(id, actual, responsable, user);
+    const entradas = entradasDe(tabla, fila.datos as Datos, cambios);
+    let destino = fila.id_tabla;
+    if (responsable !== actual && esSubida(tabla)) {
+      entradas.push(await this.cambioResponsable(actual, responsable));
+      destino = await this.tablaPropia(tabla, responsable);
+    }
     // Se combina en la base de datos para no pisar lo que otra persona guarde a la vez.
     await this.prisma.$transaction([
       this.prisma.$executeRaw`
         UPDATE venta_tabla_fila
         SET datos = datos || ${JSON.stringify(cambios)}::jsonb,
             id_usuario = ${BigInt(responsable)},
+            id_tabla = ${destino},
             actualizado_en = ${new Date().toISOString()}::timestamp
         WHERE id = ${fila.id}`,
       this.prisma.venta_tabla_historial.createMany({
-        data: entradasHistorial(
-          columnasDe(tabla),
-          fila.datos as Datos,
-          cambios,
-        ).map((e) => ({
+        data: entradas.map((e) => ({
           ...e,
           id_fila: fila.id,
-          id_usuario: BigInt(user.id),
+          ...autoria(user),
         })),
       }),
     ]);
     this.gateway.avisarFilas(id);
     return { id: idFila };
+  }
+
+  private async tablaPropia(tabla: Tabla, idUsuario: number) {
+    const propia = await this.prisma.venta_tabla.findFirst({
+      where: {
+        id_plantilla: tabla.id_plantilla,
+        id_responsable: BigInt(idUsuario),
+        activo: true,
+      },
+      select: { id: true },
+    });
+    return propia?.id ?? tabla.id;
+  }
+
+  private async cambioResponsable(anterior: number, nuevo: number) {
+    const usuarios = await this.prisma.usuario.findMany({
+      where: { id: { in: [BigInt(anterior), BigInt(nuevo)] } },
+      select: DATOS_PERSONA,
+    });
+    const nombre = (id: number) => {
+      const usuario = usuarios.find((u) => Number(u.id) === id);
+      return usuario ? nombreUsuario(usuario) : '—';
+    };
+    return {
+      columna: '_usuario',
+      texto: textoCambio('Teleoperador', nombre(anterior), nombre(nuevo)),
+    };
   }
 
   async eliminarFila(id: number, idFila: number, user: JwtPayload) {
@@ -449,7 +515,7 @@ export class TablasService {
         seguimientos:
           u.venta_tabla_permiso.find((p) => p.seccion === 'canceladas')
             ?.seguimientos ?? [],
-        niveles: Object.fromEntries(
+        niveles: Object.fromEntries<string>(
           seccionesDe(tipo).map((seccion) => [
             seccion,
             nivelEfectivo(tipo, persona(u), {
@@ -482,6 +548,17 @@ export class TablasService {
       throw new BadRequestException('Esta persona no puede usar esa tabla');
     }
     const clave = { id_tabla: tabla.id, id_usuario: usuario.id, seccion };
+    if (tipo === 'subida' && nivel === 'ver') {
+      throw new BadRequestException('En Subida solo se puede editar u ocultar');
+    }
+    if (nivel === 'registrar') {
+      if (tipo !== 'subida' || usuario.id !== tabla.id_responsable) {
+        throw new BadRequestException('Esa tabla no admite ese permiso');
+      }
+      await this.prisma.venta_tabla_permiso.deleteMany({ where: clave });
+      this.gateway.avisarTablas();
+      return { id_usuario, seccion, nivel, seguimientos: [] };
+    }
     const seguimientos =
       seccion === 'canceladas' && nivel !== 'ninguno'
         ? [...new Set(dto.seguimientos ?? [])]

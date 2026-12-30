@@ -39,6 +39,21 @@ describe('nivelEfectivo', () => {
       { esDeSuEquipo: true },
       'editar',
     ],
+    ['la tabla general empieza oculta', 'subida', otro, {}, 'ninguno'],
+    [
+      'en su tabla de Subida solo registra',
+      'subida',
+      otro,
+      propia,
+      'registrar',
+    ],
+    [
+      'un practicante no entra a la tabla general',
+      'subida',
+      { rol: 'Practicante' },
+      { guardado: 'editar' },
+      'ninguno',
+    ],
     [
       'otro cargo no usa Vodafone',
       'vodafone',

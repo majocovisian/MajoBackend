@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { DATOS_PERSONA } from './tablas/accesos.service';
+import { aHistorial, autoria, textoCambio } from './historial';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../core/prisma/prisma.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
@@ -308,6 +310,15 @@ export class BasesService {
       if (comentarios.length > 0) {
         await tx.base_comentario.createMany({ data: comentarios });
       }
+      await tx.base_historial.createMany({
+        data: filas.map((f) => ({
+          id_registro: f.id,
+          campo: 'registro',
+          texto: 'Registro asignado',
+          creado_en: asignadoEn,
+          ...autoria(user),
+        })),
+      });
       return filas;
     });
 
@@ -454,6 +465,22 @@ export class BasesService {
           actualizado_en: ahora,
         },
       }),
+      ...(cambiaEstado
+        ? [
+            this.prisma.base_historial.create({
+              data: {
+                id_registro: id,
+                campo: 'estado',
+                texto: textoCambio(
+                  'Estado de base',
+                  actual.estado?.nombre,
+                  nuevoEstado?.nombre,
+                ),
+                ...autoria(user),
+              },
+            }),
+          ]
+        : []),
       this.prisma.base_comentario.createMany({
         data: comentarios.map((texto, i) => ({
           id_registro: id,
@@ -519,6 +546,14 @@ export class BasesService {
             actualizado_en: ahora,
           },
         }),
+        this.prisma.base_historial.createMany({
+          data: aMover.map((r) => ({
+            id_registro: r.id,
+            campo: 'asesor',
+            texto: textoCambio('Asesor', nombreUsuario(r.asesor), nombreNuevo),
+            ...autoria(user),
+          })),
+        }),
         this.prisma.base_comentario.createMany({
           data: aMover.map((r) => ({
             id_registro: r.id,
@@ -581,6 +616,18 @@ export class BasesService {
           asignado_por: BigInt(user.id),
           asignado_en: ahora,
           actualizado_en: ahora,
+        },
+      }),
+      this.prisma.base_historial.create({
+        data: {
+          id_registro: id,
+          campo: 'asesor',
+          texto: textoCambio(
+            'Asesor',
+            nombreUsuario(actual.asesor),
+            nombreUsuario(nuevo),
+          ),
+          ...autoria(user),
         },
       }),
       this.prisma.base_comentario.create({
@@ -1001,6 +1048,20 @@ export class BasesService {
         c.usuario.usuario_detalle?.rol.nombre ??
         null,
     }));
+  }
+
+  async listarHistorial(
+    idRegistro: number,
+    campo: string | undefined,
+    user: JwtPayload,
+  ) {
+    const id = await this.registroVisible(idRegistro, user, 'ver');
+    const entradas = await this.prisma.base_historial.findMany({
+      where: { id_registro: id, ...(campo ? { campo } : {}) },
+      orderBy: [{ creado_en: 'desc' }, { id: 'desc' }],
+      include: { usuario: { select: DATOS_PERSONA } },
+    });
+    return entradas.map((e) => aHistorial(e, user));
   }
 
   async agregarComentario(

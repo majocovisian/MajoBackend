@@ -684,6 +684,7 @@ model usuario {
   venta_tabla_permiso                                venta_tabla_permiso[]
   venta_tablas                                       venta_tabla[]             @relation("venta_tabla_responsable")
   venta_tabla_historial                              venta_tabla_historial[]
+  base_historial                                     base_historial[]
 
   @@index([correo_empresarial], map: "idx_usuario_correo")
   @@index([estado], map: "idx_usuario_estado")
@@ -1014,6 +1015,7 @@ model base_registro {
   estado              base_estado?      @relation(fields: [id_estado], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_estado")
   asesor              usuario           @relation("base_registro_asesor", fields: [id_asesor], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_asesor")
   comentarios         base_comentario[]
+  historial           base_historial[]
   formulario          venta_formulario?
   asignador           usuario           @relation("base_registro_asignador", fields: [asignado_por], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_registro_asignador")
 
@@ -1034,6 +1036,20 @@ model base_comentario {
   usuario     usuario       @relation(fields: [id_usuario], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_comentario_usuario")
 
   @@index([id_registro, creado_en(sort: Desc)], map: "idx_base_comentario_registro")
+}
+
+model base_historial {
+  id          BigInt        @id @default(autoincrement())
+  id_registro BigInt
+  id_usuario  BigInt
+  campo       String        @db.VarChar(40)
+  texto       String
+  ip          String?       @db.VarChar(45)
+  creado_en   DateTime      @default(now()) @db.Timestamp(6)
+  registro    base_registro @relation(fields: [id_registro], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_base_historial_registro")
+  usuario     usuario       @relation(fields: [id_usuario], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_base_historial_usuario")
+
+  @@index([id_registro, creado_en(sort: Desc)], map: "idx_base_historial_registro")
 }
 
 model venta_tipo_cliente {
@@ -1190,6 +1206,7 @@ model venta_tabla_historial {
   id_usuario BigInt?
   columna    String           @db.VarChar(40)
   texto      String
+  ip         String?          @db.VarChar(45)
   creado_en  DateTime         @default(now()) @db.Timestamp(6)
   fila       venta_tabla_fila @relation(fields: [id_fila], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_venta_tabla_historial_fila")
   usuario    usuario?         @relation(fields: [id_usuario], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_venta_tabla_historial_usuario")

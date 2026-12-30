@@ -166,6 +166,15 @@ export class BasesController {
     return this.service.listarComentarios(id, user);
   }
 
+  @Get('registros/:id/historial')
+  listarHistorial(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('campo') campo?: string,
+  ) {
+    return this.service.listarHistorial(id, campo, user);
+  }
+
   @Post('registros/:id/comentarios')
   agregarComentario(
     @CurrentUser() user: JwtPayload,

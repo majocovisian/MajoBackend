@@ -240,9 +240,8 @@ export class PlantillasService {
     return usuarios
       .filter(
         (u) =>
-          plantilla.tipo !== 'vodafone' ||
-          (persona(u).rol === 'Empleado' &&
-            puedeUsarTabla(plantilla.tipo, persona(u))),
+          puedeUsarTabla(plantilla.tipo, persona(u)) &&
+          (plantilla.tipo !== 'vodafone' || persona(u).rol === 'Empleado'),
       )
       .map((u) => ({
         id: Number(u.id),

@@ -9,7 +9,7 @@ import { PrismaService } from '../../core/prisma/prisma.service';
 import { esCargoAsesor } from '../cargos';
 import { nombreUsuario } from '../nombre-usuario';
 
-export const NIVELES = ['ninguno', 'ver', 'editar'] as const;
+export const NIVELES = ['ninguno', 'registrar', 'ver', 'editar'] as const;
 export type Nivel = (typeof NIVELES)[number];
 
 export const SECCIONES = ['general', 'base', 'canceladas'] as const;
@@ -25,8 +25,14 @@ export const alcanza = (nivel: Nivel | undefined, minimo: Nivel) =>
 export const seccionesDe = (tipo: string): Seccion[] =>
   tipo === 'vodafone' ? ['base', 'canceladas'] : ['general'];
 
-/** Vodafone reparte clientes entre asesores: solo ellos y sus supervisores pueden usarla. Las demás se abren a cualquiera. */
+export const esTablaGeneral = (tipo: string, idResponsable: unknown) =>
+  tipo === 'subida' && idResponsable === null;
+
+/** Vodafone reparte clientes entre asesores: solo ellos y sus supervisores. En Subida no entran practicantes. */
 export function puedeUsarTabla(tipo: string, { rol, cargo }: Persona) {
+  if (tipo === 'subida') {
+    return ['Admin', 'Supervisor', 'Empleado'].includes(rol);
+  }
   if (rol === 'Admin' || rol === 'Supervisor' || tipo !== 'vodafone') {
     return true;
   }
@@ -57,8 +63,9 @@ export function nivelEfectivo(
   if (persona.rol === 'Admin') return 'editar';
   if (!puedeUsarTabla(tipo, persona)) return 'ninguno';
   if (guardado) return guardado as Nivel;
-  const porEquipo = persona.rol === 'Supervisor' && esDeSuEquipo;
-  return esResponsable || porEquipo ? 'editar' : 'ninguno';
+  if (persona.rol === 'Supervisor' && esDeSuEquipo) return 'editar';
+  if (!esResponsable) return 'ninguno';
+  return tipo === 'subida' ? 'registrar' : 'editar';
 }
 
 export const DATOS_PERSONA = {
@@ -162,7 +169,7 @@ export class AccesosService {
         return { ...tabla, accesos, seguimientos };
       })
       .filter((t) =>
-        Object.values(t.accesos).some((nivel) => alcanza(nivel, 'ver')),
+        Object.values(t.accesos).some((nivel) => alcanza(nivel, 'registrar')),
       );
   }
 
@@ -172,7 +179,9 @@ export class AccesosService {
     );
     if (!tabla) throw new NotFoundException('Tabla no encontrada');
     if (!alcanza(tabla.accesos.general, minimo)) {
-      throw new ForbiddenException('Solo tienes permiso para ver esta tabla');
+      throw new ForbiddenException(
+        'No tienes permiso para hacer esto en la tabla',
+      );
     }
     return tabla;
   }

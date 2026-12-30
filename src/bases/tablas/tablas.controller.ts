@@ -78,6 +78,15 @@ export class TablasController {
     return this.service.crearFila(id, dto, user);
   }
 
+  @Get(':id/filas/:fila/historial')
+  timeline(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('fila', ParseIntPipe) fila: number,
+  ) {
+    return this.service.historial(id, fila, null, user);
+  }
+
   @Get(':id/filas/:fila/historial/:columna')
   historial(
     @CurrentUser() user: JwtPayload,

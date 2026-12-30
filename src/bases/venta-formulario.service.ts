@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../core/prisma/prisma.service';
 import type { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { BasesService } from './bases.service';
+import { autoria, textoCambio } from './historial';
 import { nombreUsuario } from './nombre-usuario';
 import { AccesosService } from './tablas/accesos.service';
 import { esCargoAsesor } from './cargos';
@@ -43,6 +44,29 @@ function aTexto(fecha: Date) {
 
 const textoSeguimiento = (anterior?: string, nuevo?: string) =>
   `Estado: ${anterior ?? 'SIN ESTADO'} → ${nuevo ?? 'SIN ESTADO'}`;
+
+const CAMPOS_HISTORIAL = {
+  dni: 'DNI',
+  nombre: 'Nombre cliente',
+  numero: 'Contacto cliente',
+  operador: 'Operador donante',
+  supervisor: 'Supervisor',
+  agente: 'Agente',
+  nombre_comercial: 'Nombre comercial',
+  codigo_asesor: 'Código de asesor',
+  fecha_recupero: 'Fecha de recupero',
+  tipo_cliente: 'Tipo de cliente',
+  tipo_documento: 'Tipo de documento',
+  fecha_nacimiento: 'Fecha de nacimiento',
+  email: 'Email',
+  entidad_bancaria: 'Entidad bancaria',
+  cuenta: 'Cuenta',
+  direccion: 'Dirección',
+  provincia: 'Provincia',
+  localidad: 'Localidad',
+  movil_contacto_2: 'Móvil de contacto 2',
+  cambio_titularidad_nombre: 'Cambio de titularidad',
+};
 
 @Injectable()
 export class VentaFormularioService {
@@ -282,6 +306,7 @@ export class VentaFormularioService {
     const previo = await this.prisma.venta_formulario.findUnique({
       where: { id_registro: id },
     });
+    const antes = await this.obtener(idRegistro, user);
 
     const { supervisores, agentes } = await this.personas(user);
     const permitido = (lista: Opcion[], valor: number, guardado?: bigint) =>
@@ -385,6 +410,14 @@ export class VentaFormularioService {
         }),
         ...(cambio
           ? [
+              this.prisma.base_historial.create({
+                data: {
+                  id_registro: id,
+                  campo: 'seguimiento',
+                  texto: cambio.texto,
+                  ...autoria(user),
+                },
+              }),
               this.prisma.base_comentario.create({
                 data: {
                   id_registro: id,
@@ -403,6 +436,7 @@ export class VentaFormularioService {
       }
       throw error;
     }
+    await this.registrarCambios(id, antes, user);
     this.gateway.avisarCambio();
 
     return {
@@ -419,6 +453,34 @@ export class VentaFormularioService {
       numero: dto.movil_contacto,
       operador: dto.operador_donante,
     };
+  }
+
+  private async registrarCambios(
+    id: bigint,
+    antes: Awaited<ReturnType<VentaFormularioService['obtener']>>,
+    user: JwtPayload,
+  ) {
+    const despues = await this.obtener(Number(id), user);
+    const plano = (r: typeof antes): Record<string, unknown> => ({
+      ...r.formulario,
+      ...r.base,
+    });
+    const [previo, nuevo] = [plano(antes), plano(despues)];
+    const texto = (valor: unknown) => (typeof valor === 'string' ? valor : '');
+    await this.prisma.base_historial.createMany({
+      data: Object.entries(CAMPOS_HISTORIAL)
+        .filter(([campo]) => texto(previo[campo]) !== texto(nuevo[campo]))
+        .map(([campo, etiqueta]) => ({
+          id_registro: id,
+          campo,
+          texto: textoCambio(
+            etiqueta,
+            texto(previo[campo]),
+            texto(nuevo[campo]),
+          ),
+          ...autoria(user),
+        })),
+    });
   }
 
   private async cambioSeguimiento(
@@ -468,6 +530,15 @@ export class VentaFormularioService {
         this.prisma.base_registro.update({
           where: { id },
           data: { actualizado_en: ahora },
+        }),
+        this.prisma.base_historial.create({
+          data: {
+            id_registro: id,
+            campo: 'seguimiento',
+            texto: cambio.texto,
+            creado_en: ahora,
+            ...autoria(user),
+          },
         }),
         this.prisma.base_comentario.create({
           data: {

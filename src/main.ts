@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import { join } from 'path';
 import { json, urlencoded } from 'express';
 import helmet from 'helmet';
+import { recordarIp } from './core/common/utils/ip-actual';
 
 (BigInt.prototype as any).toJSON = function () {
   return this.toString();
@@ -22,6 +23,7 @@ async function bootstrap() {
   app.use(urlencoded({ limit: bodyLimit, extended: true }));
 
   app.use(cookieParser());
+  app.use(recordarIp);
 
   const rawOrigins = process.env.CORS_ORIGINS ?? 'https://api.majocovisian.es,https://app.majocovisian.es';
   const allowedOrigins = rawOrigins.split(',').map((o) => o.trim()).filter(Boolean);

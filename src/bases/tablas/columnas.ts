@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { textoCambio } from '../historial';
 
 export type TipoColumna =
   'texto' | 'comentario' | 'seleccion' | 'opciones' | 'estado' | 'usuario';
@@ -64,6 +65,19 @@ export function entradasHistorial(
       return [{ columna: id, texto }];
     }
     return [];
+  });
+}
+
+export function entradasTimeline(
+  columnas: Columna[],
+  previos: Datos,
+  cambios: Datos,
+) {
+  return columnas.flatMap(({ id, nombre }) => {
+    const nuevo = cambios[id];
+    const anterior = previos[id] ?? '';
+    if (nuevo === undefined || nuevo === anterior) return [];
+    return [{ columna: id, texto: textoCambio(nombre, anterior, nuevo) }];
   });
 }
 
